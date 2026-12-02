@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Issue #577: preserve project-local tool methods that are only reached
+     by reflection in a built Player. Copy this file into your project
+     (e.g. Assets/link.xml) and add a <type> entry per assembly that
+     declares [UnityCliTool] methods with Targets including Player,
+     for example:
+     <assembly fullname="Assembly-CSharp">
+       <type fullname="YourNamespace.YourTools" preserve="all"/>
+     </assembly>
+     Without this, Managed Stripping (Medium/High) may remove the tools
+     and the Player will report an empty tool list. -->
+<linker>
+</linker>
