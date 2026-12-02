@@ -893,7 +893,12 @@ async fn discover_for_cli(cli: &Cli) -> Result<Vec<DiscoveredTool>> {
     if cli.timeout_ms.is_none() {
         config.timeout = config.timeout.min(std::time::Duration::from_secs(2));
     }
-    match discovery::discover_tool_specs(&config).await {
+    let kind = cli
+        .target
+        .map(|target| target.endpoint_kind())
+        .or_else(crate::core::endpoint::EndpointKind::from_env)
+        .unwrap_or_default();
+    match discovery::discover_tool_specs_for_kind(&config, kind).await {
         Ok(tools) => Ok(tools),
         Err(error)
             if matches!(
@@ -901,6 +906,10 @@ async fn discover_for_cli(cli: &Cli) -> Result<Vec<DiscoveredTool>> {
                 Some(FailureKind::Unreachable)
             ) =>
         {
+            // A Player has no offline builtin catalog (design §4.6).
+            if kind == crate::core::endpoint::EndpointKind::Player {
+                return Ok(Vec::new());
+            }
             Ok(discovery::builtin_tool_specs())
         }
         Err(error) => Err(error),
@@ -933,6 +942,12 @@ async fn execute_custom_tool(cli: &Cli, name: &str, params: Value) -> Result<Val
 }
 
 pub(crate) async fn execute_tool(cli: &Cli, tool_name: &str, mut params: Value) -> Result<Value> {
+    let kind = cli
+        .target
+        .map(|target| target.endpoint_kind())
+        .or_else(crate::core::endpoint::EndpointKind::from_env)
+        .unwrap_or_default();
+    discovery::ensure_tool_allowed_for_kind(tool_name, kind).context(FailureKind::Usage)?;
     if !is_known_tool(tool_name) {
         return execute_custom_tool(cli, tool_name, params).await;
     }
@@ -1244,6 +1259,7 @@ pub(crate) fn runtime_overrides_from_cli(cli: &Cli) -> RuntimeOverrides {
         timeout_ms: cli.timeout_ms,
         dry_run: cli.dry_run,
         project_root: cli.project_path.clone(),
+        target: cli.target.map(|target| target.endpoint_kind()),
     }
 }
 
@@ -1899,6 +1915,7 @@ mod tests {
             host: Some("127.0.0.1".to_string()),
             port: Some(9),
             project_path: None,
+            target: None,
             timeout_ms: Some(20),
             verbose: 0,
             dry_run: false,
