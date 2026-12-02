@@ -8,5 +8,6 @@ pub mod endpoint;
 pub mod failure;
 pub mod instances;
 pub mod managed_binaries;
+pub mod player_discovery;
 pub mod runtime_paths;
 pub mod self_update;

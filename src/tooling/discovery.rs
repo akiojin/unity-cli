@@ -55,6 +55,18 @@ pub fn builtin_tool_specs() -> Vec<DiscoveredTool> {
 /// endpoint changes cannot leave a stale custom schema behind. No custom code
 /// is invoked by discovery. Old bridges without `list_tools` remain usable.
 pub async fn discover_tool_specs(config: &RuntimeConfig) -> Result<Vec<DiscoveredTool>> {
+    discover_tool_specs_for_kind(config, crate::core::endpoint::EndpointKind::Editor).await
+}
+
+/// Issue #577 §4.6: for a Player endpoint the endpoint's own `list_tools`
+/// result is authoritative — builtin (Editor) tools are NOT merged in, so
+/// the CLI never advertises commands a Player cannot run. `eval_csharp`
+/// is rejected for Players with `EVAL_NOT_SUPPORTED_IN_PLAYER` (see
+/// [`ensure_tool_allowed_for_kind`]).
+pub async fn discover_tool_specs_for_kind(
+    config: &RuntimeConfig,
+    kind: crate::core::endpoint::EndpointKind,
+) -> Result<Vec<DiscoveredTool>> {
     let mut client = UnityClient::connect(config).await?;
     let result = match client.call_tool("list_tools", json!({})).await {
         Ok(value) => value,
@@ -63,7 +75,12 @@ pub async fn discover_tool_specs(config: &RuntimeConfig) -> Result<Vec<Discovere
                 .downcast_ref::<UnityCommandError>()
                 .is_some_and(|failure| failure.response["code"] == "UNKNOWN_COMMAND") =>
         {
-            return Ok(builtin_tool_specs())
+            // A Player without list_tools has no authoritative catalog;
+            // falling back to Editor builtins would advertise dead tools.
+            if kind == crate::core::endpoint::EndpointKind::Player {
+                return Ok(Vec::new());
+            }
+            return Ok(builtin_tool_specs());
         }
         Err(error) => return Err(error),
     };
@@ -73,7 +90,64 @@ pub async fn discover_tool_specs(config: &RuntimeConfig) -> Result<Vec<Discovere
         .ok_or_else(|| anyhow!("Invalid list_tools response: expected a tools array"))?;
     let custom: Vec<DiscoveredTool> = serde_json::from_value(custom.clone())
         .context("Invalid custom tool descriptor from list_tools")?;
+    if kind == crate::core::endpoint::EndpointKind::Player {
+        return merge_player_tool_specs(custom);
+    }
     merge_tool_specs(custom)
+}
+
+/// Tools a Player endpoint may expose (design §4.5 minimum set plus any
+/// project-local custom tools). Anything else in a Player's `list_tools`
+/// response is dropped rather than advertised.
+pub const PLAYER_BUILTIN_TOOLS: &[&str] = &[
+    "ping",
+    "list_tools",
+    "get_logs",
+    "clear_logs",
+    "get_hierarchy",
+    "find_gameobject",
+    "get_gameobject_details",
+    "get_component_values",
+    "take_screenshot",
+    "quit_player",
+];
+
+/// Guard for tool calls: `eval_csharp` must never reach a Player.
+pub fn ensure_tool_allowed_for_kind(
+    tool_name: &str,
+    kind: crate::core::endpoint::EndpointKind,
+) -> Result<()> {
+    if kind == crate::core::endpoint::EndpointKind::Player && tool_name == "eval_csharp" {
+        bail!("EVAL_NOT_SUPPORTED_IN_PLAYER: eval_csharp is not available in a built Player")
+    }
+    Ok(())
+}
+
+fn merge_player_tool_specs(mut tools: Vec<DiscoveredTool>) -> Result<Vec<DiscoveredTool>> {
+    let mut names: HashSet<String> = HashSet::new();
+    tools.sort_by(|a, b| a.name.cmp(&b.name));
+    for tool in &tools {
+        if !valid_tool_name(&tool.name) || tool.executor != ToolExecutor::Remote {
+            bail!("Invalid player tool descriptor: {}", tool.name);
+        }
+        if tool.name == "eval_csharp" {
+            bail!("Invalid player tool descriptor: eval_csharp must not be exposed by a Player");
+        }
+        if tool.source == ToolSource::Builtin && !PLAYER_BUILTIN_TOOLS.contains(&tool.name.as_str())
+        {
+            bail!(
+                "Invalid player tool descriptor: {} is not in the runtime minimum set",
+                tool.name
+            );
+        }
+        if !names.insert(tool.name.to_ascii_lowercase()) {
+            bail!(
+                "Player tool name conflicts with another tool: {}",
+                tool.name
+            );
+        }
+    }
+    Ok(tools)
 }
 
 fn merge_tool_specs(mut custom: Vec<DiscoveredTool>) -> Result<Vec<DiscoveredTool>> {
@@ -194,6 +268,48 @@ mod tests {
             crate::tool_catalog::TOOL_NAMES,
             "run scripts/generate-builtin-tool-names.py after changing TOOL_NAMES"
         );
+    }
+
+    #[test]
+    fn player_catalog_is_authoritative_and_excludes_editor_builtins() {
+        let custom = vec![DiscoveredTool {
+            name: "npc_talk".into(),
+            description: "Talk to an NPC".into(),
+            mutating: false,
+            executor: ToolExecutor::Remote,
+            params_schema: json!({"type":"object", "properties":{}}),
+            response_schema: json!({}),
+            source: ToolSource::Custom,
+        }];
+        let tools = merge_player_tool_specs(custom).unwrap();
+        assert_eq!(tools.len(), 1);
+        assert_eq!(tools[0].name, "npc_talk");
+    }
+
+    #[test]
+    fn player_catalog_rejects_eval_and_non_minimum_builtins() {
+        let eval = vec![DiscoveredTool {
+            name: "eval_csharp".into(),
+            description: "eval".into(),
+            mutating: true,
+            executor: ToolExecutor::Remote,
+            params_schema: json!({"type":"object"}),
+            response_schema: json!({}),
+            source: ToolSource::Custom,
+        }];
+        assert!(merge_player_tool_specs(eval).is_err());
+        assert!(ensure_tool_allowed_for_kind(
+            "eval_csharp",
+            crate::core::endpoint::EndpointKind::Player
+        )
+        .unwrap_err()
+        .to_string()
+        .contains("EVAL_NOT_SUPPORTED_IN_PLAYER"));
+        assert!(ensure_tool_allowed_for_kind(
+            "eval_csharp",
+            crate::core::endpoint::EndpointKind::Editor
+        )
+        .is_ok());
     }
 
     #[test]

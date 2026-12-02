@@ -123,6 +123,10 @@ pub fn classify(error: &Error) -> Failure {
         (code.to_owned(), data)
     } else if let Some(target) = error.downcast_ref::<TargetError>() {
         (target.code().to_owned(), target.to_json()["data"].clone())
+    } else if let Some(target) =
+        error.downcast_ref::<crate::core::player_discovery::PlayerTargetError>()
+    {
+        (target.code().to_owned(), target.to_json()["data"].clone())
     } else if matches!(
         error.downcast_ref::<FailureKind>(),
         Some(FailureKind::Unreachable | FailureKind::Usage)
@@ -139,9 +143,15 @@ pub fn classify(error: &Error) -> Failure {
     } else {
         ("GENERAL_ERROR".to_owned(), Value::Null)
     };
-    let exit = error
-        .downcast_ref::<TargetError>()
-        .map_or_else(|| code_exit(&code), TargetError::exit_code);
+    let exit = if let Some(target) = error.downcast_ref::<TargetError>() {
+        target.exit_code()
+    } else if let Some(target) =
+        error.downcast_ref::<crate::core::player_discovery::PlayerTargetError>()
+    {
+        target.exit_code()
+    } else {
+        code_exit(&code)
+    };
     Failure {
         exit,
         code,

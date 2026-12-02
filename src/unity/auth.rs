@@ -47,6 +47,18 @@ pub(crate) fn token_for(config: &RuntimeConfig) -> Result<Option<String>> {
     if matches.len() == 1 {
         return read_token(&matches[0].lockfile);
     }
+    // Issue #577: a Player endpoint carries its token in its own lockfile
+    // (`~/.unity-cli/players/`), with the same endpoint-scoped rule.
+    let players = crate::core::player_discovery::discover_players();
+    let player_matches: Vec<_> = players
+        .iter()
+        .filter(|player| {
+            player.is_live() && player.lock.port == config.port && player.lock.host == host
+        })
+        .collect();
+    if player_matches.len() == 1 {
+        return read_token(&player_matches[0].lockfile);
+    }
     // The Bridge rejects a missing credential. Keeping this on the wire also
     // preserves its structured UNAUTHORIZED response and the opt-out handshake.
     Ok(None)

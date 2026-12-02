@@ -26,6 +26,21 @@ mod test_command_tests {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum TargetKind {
+    Editor,
+    Player,
+}
+
+impl TargetKind {
+    pub fn endpoint_kind(&self) -> crate::core::endpoint::EndpointKind {
+        match self {
+            Self::Editor => crate::core::endpoint::EndpointKind::Editor,
+            Self::Player => crate::core::endpoint::EndpointKind::Player,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, ValueEnum, Default)]
 pub enum OutputFormat {
     #[default]
@@ -49,6 +64,13 @@ pub struct Cli {
 
     #[arg(long, global = true)]
     pub port: Option<u16>,
+
+    /// Target a running Editor (default) or a built Player with the runtime
+    /// bridge (Issue #577). Also read from UNITY_CLI_TARGET.
+    // clap's `env` feature is not enabled in this crate, so UNITY_CLI_TARGET
+    // is honoured by EndpointKind::from_env during endpoint resolution.
+    #[arg(long, global = true, value_enum)]
+    pub target: Option<TargetKind>,
 
     /// Target the Unity Editor that has this project open (default: the
     /// project containing the current directory). Also read from UNITY_PROJECT_ROOT.
