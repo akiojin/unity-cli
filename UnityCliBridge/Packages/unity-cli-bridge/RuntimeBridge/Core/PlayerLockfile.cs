@@ -127,7 +127,7 @@ namespace UnityCliBridge.RuntimeBridge
             }
             catch (Exception ex)
             {
-                Debug.LogWarning($"[unity-cli] Failed to write Player lockfile: {ex.Message}");
+                UnityEngine.Debug.LogWarning($"[unity-cli] Failed to write Player lockfile: {ex.Message}");
             }
         }
 
@@ -143,7 +143,7 @@ namespace UnityCliBridge.RuntimeBridge
                 }
                 catch (Exception ex)
                 {
-                    Debug.LogWarning($"[unity-cli] Failed to delete Player lockfile: {ex.Message}");
+                    UnityEngine.Debug.LogWarning($"[unity-cli] Failed to delete Player lockfile: {ex.Message}");
                 }
             }
         }
