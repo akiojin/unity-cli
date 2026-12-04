@@ -7,10 +7,11 @@ namespace UnityCliBridge.RuntimeBridge
 {
     /// <summary>
     /// Player command router: the design §4.5 minimum set only. Everything is
-    /// synchronous on the main thread (the host's Update pump calls this);
-    /// take_screenshot and quit_player are intercepted by the host because
-    /// one needs an end-of-frame coroutine and the other must quit only
-    /// after its response has been flushed.
+    /// synchronous on the main thread (the host's Update pump calls this).
+    /// take_screenshot is intercepted by the host before routing because it
+    /// needs an end-of-frame coroutine; quit_player is answered here with a
+    /// success result and the host starts the actual quit only after that
+    /// response has been flushed.
     /// </summary>
     internal static class RuntimeCommandRouter
     {
@@ -64,8 +65,15 @@ namespace UnityCliBridge.RuntimeBridge
                     return RuntimeResponse.ErrorResult(command.Id,
                         "eval_csharp is not supported in a built Player", "EVAL_NOT_SUPPORTED_IN_PLAYER",
                         new { commandType = command.Type });
-                case "take_screenshot":
                 case "quit_player":
+                    // Success here is the acknowledgement: the host quits the
+                    // Player only after this response has been flushed.
+                    return RuntimeResponse.SuccessResult(command.Id, new
+                    {
+                        message = "Player is quitting",
+                        timestamp = DateTime.UtcNow.ToString("o")
+                    });
+                case "take_screenshot":
                     return RuntimeResponse.ErrorResult(command.Id,
                         $"Command '{type}' must be handled by the runtime bridge host", "INTERNAL_ERROR",
                         new { commandType = command.Type });
