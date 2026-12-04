@@ -5,11 +5,10 @@ namespace UnityCliBridge.Tools
     /// <summary>
     /// Which endpoints a project-local tool may run on (Issue #577).
     /// The default is Editor-only, preserving the pre-runtime behaviour.
-    /// NOTE: this file is scheduled to move to the shared Runtime assembly
-    /// (`Runtime/Tools/`) together with <see cref="UnityCliArgAttribute"/>
-    /// and CustomToolParameter; the namespace stays `UnityCliBridge.Tools`
-    /// so user code does not change. The move itself is deferred until it
-    /// can be compile-verified in a Unity Editor (see plan Phase 2).
+    /// This file lives in the shared Runtime assembly (`Runtime/Tools/`)
+    /// together with <see cref="UnityCliArgAttribute"/> and
+    /// CustomToolParameter; the namespace stays `UnityCliBridge.Tools`
+    /// so user code does not change.
     /// </summary>
     [Flags]
     public enum ToolTargets
@@ -20,9 +19,12 @@ namespace UnityCliBridge.Tools
     }
 
     /// <summary>
-    /// Exposes a public static Editor method as a project-local unity-cli tool.
-    /// Methods run synchronously on the Unity main thread. Put them in an Editor
-    /// folder or an Editor-only assembly; no CLI rebuild is needed.
+    /// Exposes a public static method as a project-local unity-cli tool.
+    /// Methods run synchronously on the Unity main thread. Editor-targeted
+    /// tools belong in an Editor folder or an Editor-only assembly;
+    /// Player-targeted tools belong in a runtime assembly and must be
+    /// reachable under UNITY_CLI_RUNTIME (see design §4.2). No CLI rebuild
+    /// is needed either way.
     /// </summary>
     [AttributeUsage(AttributeTargets.Method, AllowMultiple = false, Inherited = false)]
     public sealed class UnityCliToolAttribute : Attribute
