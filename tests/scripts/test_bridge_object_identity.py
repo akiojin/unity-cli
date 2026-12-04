@@ -12,7 +12,7 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[2]
-HELPER = Path("Packages/unity-cli-bridge/Editor/Helpers/ObjectIdentity.cs")
+HELPER = Path("Packages/unity-cli-bridge/Runtime/Helpers/ObjectIdentity.cs")
 LEGACY_CALL = re.compile(r"\b(GetInstanceID|InstanceIDToObject)\s*\(")
 
 

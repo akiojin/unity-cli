@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using Newtonsoft.Json.Linq;
+using UnityCliBridge.Helpers;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
@@ -51,7 +52,7 @@ namespace UnityCliBridge.RuntimeBridge
                     {
                         results.Add(new
                         {
-                            id = GetInstanceId(obj),
+                            id = ObjectIdentity.GetInstanceId(obj),
                             name = obj.name,
                             path = GetGameObjectPath(obj),
                             tag = obj.tag,
@@ -427,23 +428,6 @@ namespace UnityCliBridge.RuntimeBridge
         }
 
         // ----- shared helpers -----
-
-        /// <summary>
-        /// Same legacy integer ID projection as the Editor bridge's
-        /// ObjectIdentity (Editor/Helpers/ObjectIdentity.cs): GetInstanceID
-        /// is a compile error on Unity 6000.5+, so the EntityId low-32-bits
-        /// projection is used there.
-        /// </summary>
-        private static int GetInstanceId(UnityEngine.Object target)
-        {
-#if UNITY_6000_5_OR_NEWER
-            return unchecked((int)EntityId.ToULong(target.GetEntityId()));
-#else
-#pragma warning disable CS0618 // Still supported (warning only) in 6000.4 and earlier.
-            return target.GetInstanceID();
-#pragma warning restore CS0618
-#endif
-        }
 
         private static IEnumerable<GameObject> AllSceneObjects()
         {
