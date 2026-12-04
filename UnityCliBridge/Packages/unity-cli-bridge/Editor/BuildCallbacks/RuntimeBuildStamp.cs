@@ -34,7 +34,7 @@ namespace UnityCliBridge
                 return;
             }
 
-            var package = PackageInfo.FindForAssembly(typeof(RuntimeBuildStamp).Assembly);
+            var package = UnityEditor.PackageManager.PackageInfo.FindForAssembly(typeof(RuntimeBuildStamp).Assembly);
             var stamp = new JObject
             {
                 ["bridgeVersion"] = package?.version,
