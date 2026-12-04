@@ -10,7 +10,8 @@ use crate::core::player_discovery::{self, DiscoveredPlayer, PlayerTargetError};
 /// Which Unity endpoint a command targets (Issue #577). Editor is the
 /// historical default; Player is only ever selected explicitly via
 /// `--target player` / `UNITY_CLI_TARGET=player`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum EndpointKind {
     #[default]
     Editor,

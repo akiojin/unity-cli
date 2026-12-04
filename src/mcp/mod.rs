@@ -5,7 +5,8 @@ use crate::{
     app::{output, runner},
     cli::Cli,
     config::RuntimeConfig,
-    discovery::{builtin_tool_specs, discover_tool_specs, DiscoveredTool},
+    core::endpoint::EndpointKind,
+    discovery::{builtin_tool_specs, discover_tool_specs_for_kind, DiscoveredTool},
     tool_catalog,
 };
 use anyhow::Result;
@@ -32,14 +33,24 @@ fn project_catalog(specs: &[DiscoveredTool]) -> Value {
 }
 
 async fn snapshot(cli: &Cli) -> (bool, Vec<DiscoveredTool>) {
+    let kind = runner::endpoint_kind(cli);
+    let offline = || match kind {
+        EndpointKind::Editor => (false, builtin_tool_specs()),
+        EndpointKind::Player => (false, Vec::new()),
+    };
     let Ok(mut config) = RuntimeConfig::from_overrides(&runner::runtime_overrides_from_cli(cli))
     else {
-        return (false, builtin_tool_specs());
+        return offline();
     };
     config.timeout = Duration::from_millis(500);
-    match tokio::time::timeout(Duration::from_millis(600), discover_tool_specs(&config)).await {
+    match tokio::time::timeout(
+        Duration::from_millis(600),
+        discover_tool_specs_for_kind(&config, kind),
+    )
+    .await
+    {
         Ok(Ok(tools)) => (true, tools),
-        _ => (false, builtin_tool_specs()),
+        _ => offline(),
     }
 }
 
@@ -50,18 +61,20 @@ struct Session {
     published_catalog: Value,
 }
 
-impl Default for Session {
-    fn default() -> Self {
+impl Session {
+    fn new(kind: EndpointKind) -> Self {
+        let tools = match kind {
+            EndpointKind::Editor => builtin_tool_specs(),
+            EndpointKind::Player => Vec::new(),
+        };
         Self {
             negotiated: false,
             initialized: false,
             available: false,
-            published_catalog: project_catalog(&builtin_tool_specs()),
+            published_catalog: project_catalog(&tools),
         }
     }
-}
 
-impl Session {
     fn update_catalog(&mut self, available: bool, tools: &[DiscoveredTool]) -> bool {
         let catalog = project_catalog(tools);
         let changed = self.available != available || self.published_catalog != catalog;
@@ -136,7 +149,9 @@ impl Session {
                 let Some(name) = params["name"].as_str() else {
                     return Some(rpc_error(id, -32602, "Missing tool name"));
                 };
-                if !tool_catalog::is_known_tool(name) {
+                if runner::endpoint_kind(cli) == EndpointKind::Editor
+                    && !tool_catalog::is_known_tool(name)
+                {
                     let (_, tools) = snapshot(cli).await;
                     if !tools.iter().any(|tool| tool.name == name) {
                         return Some(rpc_error(id, -32602, "Unknown tool"));
@@ -185,7 +200,7 @@ async fn send(out: &mut tokio::io::Stdout, message: Value) -> Result<()> {
 pub async fn serve(cli: &Cli) -> Result<()> {
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     let mut out = tokio::io::stdout();
-    let mut session = Session::default();
+    let mut session = Session::new(runner::endpoint_kind(cli));
     let mut interval = tokio::time::interval(Duration::from_secs(2));
     interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
@@ -229,6 +244,7 @@ mod tests {
             params_schema: schema.clone(),
             response_schema: json!({"type":"object"}),
             source: ToolSource::Custom,
+            target: None,
         };
         let value = project_catalog(&[tool]);
         assert_eq!(value["tools"][0]["name"], "spawn_light");
