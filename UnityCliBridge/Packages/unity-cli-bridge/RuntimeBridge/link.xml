@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Issue #577: preserve code that is only reached by reflection or by
+     Unity's runtime-initialization scan in a built Player. Copy this file
+     into your project (e.g. Assets/link.xml) and add a <type> entry per
+     assembly that declares [UnityCliTool] methods with Targets including
+     Player, for example:
+     <assembly fullname="Assembly-CSharp">
+       <type fullname="YourNamespace.YourTools" preserve="all"/>
+     </assembly>
+     Without this, Managed Stripping (Medium/High) may remove the tools
+     and the Player will report an empty tool list. -->
+<linker>
+  <!-- The bridge host itself: only reached via RuntimeInitializeOnLoadMethod
+       (it also carries [Preserve]; this entry is the belt-and-braces copy
+       for projects that strip with link.xml-driven rules). -->
+  <assembly fullname="UnityCliBridge.RuntimeBridge" preserve="all"/>
+</linker>

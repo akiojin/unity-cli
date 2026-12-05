@@ -214,6 +214,14 @@ fn index_entry(name: &str) -> Option<(&'static str, &'static str)> {
         .map(|(_, category, summary)| (*category, *summary))
 }
 
+pub(crate) fn player_tool_category(name: &str) -> Option<&'static str> {
+    match name {
+        "get_logs" | "clear_logs" | "quit_player" => Some("System"),
+        "take_screenshot" => Some("Screenshots & Video"),
+        _ => index_entry(name).map(|(category, _)| category),
+    }
+}
+
 /// Filters the catalog in `TOOL_NAMES` order. `query` matches the tool name or
 /// summary case-insensitively; `category` accepts a heading or its slug.
 pub fn filter_tools(filter: &ToolListFilter<'_>) -> Result<Vec<ToolSummary>, String> {
