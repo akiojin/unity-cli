@@ -173,6 +173,13 @@ unity -batchmode -nographics -projectPath UnityCliBridge -runTests -testPlatform
 unity -batchmode -nographics -projectPath UnityCliBridge -runTests -testPlatform editmode -testResults test-results/editmode-unity2022.xml
 ```
 
+The Player runtime bridge tests (`UnityCliBridge.RuntimeBridge.Tests`, under
+`Tests/Editor/RuntimeBridge/`) compile only when the project defines
+`UNITY_CLI_RUNTIME` for the active build target, the same constraint as the
+`UnityCliBridge.RuntimeBridge` assembly they test. Without the define they are
+absent rather than skipped, so run them in a project that sets it:
+`-testFilter UnityCliBridge.Tests.RuntimeBridge`.
+
 Rust coverage gate is enforced at repository level (all Rust targets, line >= 90%).
 
 ### Pre-push Hook
@@ -1095,6 +1102,13 @@ unity -batchmode -nographics -projectPath UnityCliBridge -runTests -testPlatform
 ./scripts/switch-unity-manifest.sh 2022
 unity -batchmode -nographics -projectPath UnityCliBridge -runTests -testPlatform editmode -testResults test-results/editmode-unity2022.xml
 ```
+
+Player ランタイムブリッジのテスト（`Tests/Editor/RuntimeBridge/` の
+`UnityCliBridge.RuntimeBridge.Tests`）は、対象の `UnityCliBridge.RuntimeBridge`
+アセンブリと同じく、アクティブなビルドターゲットに `UNITY_CLI_RUNTIME` を定義した
+プロジェクトでだけコンパイルされます。定義が無い場合はスキップではなく存在しない扱いに
+なるため、定義済みのプロジェクトで `-testFilter UnityCliBridge.Tests.RuntimeBridge` を
+指定して実行します。
 
 ### プッシュ前フック
 
