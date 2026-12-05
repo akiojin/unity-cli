@@ -30,6 +30,24 @@ namespace UnityCliBridge.Tests
             Assert.AreEqual("INVALID_BUILD_PARAMETERS", (string)response["code"]);
         }
 
+        // Issue #578: a background Editor does not pump delayCall, so an accepted
+        // build stayed queued forever and every later command got BUILD_BUSY.
+        [UnityTest]
+        public IEnumerator AcceptedBuild_StartsFromEditorUpdateNotDelayCall()
+        {
+            var delayCallBefore = EditorApplication.delayCall;
+            var runs = 0;
+            PlayerBuildHandler.ScheduleOnNextUpdate(() => runs++);
+            Assert.AreEqual(delayCallBefore, EditorApplication.delayCall,
+                "Background Editors must not depend on an inspector delayCall");
+            Assert.AreEqual(0, runs, "The accepting command must return before the build blocks the main thread");
+            for (var frame = 0; frame < 10 && runs == 0; frame++) yield return null;
+            Assert.AreEqual(1, runs);
+            yield return null;
+            yield return null;
+            Assert.AreEqual(1, runs, "The build must start exactly once");
+        }
+
         [UnityTest]
         public IEnumerator Status_CanRespondOnBackgroundThreadWithoutUnityApi() => TaskTestUtility.Await(async () =>
         {
