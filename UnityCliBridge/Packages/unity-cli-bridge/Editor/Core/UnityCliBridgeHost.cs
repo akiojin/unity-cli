@@ -33,6 +33,12 @@ namespace UnityCliBridge.Core
         private static CancellationTokenSource cancellationTokenSource;
         private static Task listenerTask;
         private static bool isProcessingCommand;
+
+        /// <summary>
+        /// True while queued commands are being executed from EditorApplication.update,
+        /// which runs between player frames rather than inside the player loop.
+        /// </summary>
+        internal static bool IsProcessingCommandQueue => isProcessingCommand;
         private static Task pendingCommand;
         private static int exitRequested;
         private static readonly Action ExitEditorOnMainThread = () => EditorApplication.Exit(0);
