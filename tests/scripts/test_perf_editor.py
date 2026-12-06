@@ -73,6 +73,18 @@ class EditorPerfTests(unittest.TestCase):
         self.assertFalse(self.bench.focus_matches("background", 123, None))
         self.assertFalse(self.bench.focus_matches("background", 123, 123))
 
+    def test_frontmost_pid_reads_both_lsappinfo_formats(self):
+        legacy = '"pid"=761\n'
+        # macOS 27 prints the whole record even with `-only pid`.
+        macos27 = ('[ NULL ]  [ NULL ]  \n    bundleID=[ NULL ] \n    executable path=[ NULL ] \n'
+                   '    pid = 761 !cgsConnection !signalled type=[ NULL ]  Arch=!!none \n')
+        for output, expected in ((legacy, 761), (macos27, 761), ("", None), ("pid = none", None)):
+            runs = [SimpleNamespace(stdout="ASN:0x0-0x20020:\n"), SimpleNamespace(stdout=output)]
+            with self.subTest(output=output), \
+                 patch.object(self.bench._focus.platform, "system", return_value="Darwin"), \
+                 patch.object(self.bench._focus.subprocess, "run", side_effect=runs):
+                self.assertEqual(self.bench._focus.frontmost_pid(), expected)
+
     def test_focus_activation_waits_for_the_requested_pid(self):
         with patch.object(self.bench._focus, "frontmost_pid", side_effect=[321, 321, 123]), \
              patch.object(self.bench._focus, "activate") as activate, \

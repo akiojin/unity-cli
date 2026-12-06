@@ -27,6 +27,7 @@ import argparse
 import json
 import os
 import platform
+import re
 import statistics
 import subprocess
 import sys
@@ -80,7 +81,9 @@ def frontmost_pid() -> int | None:
     try:
         front = subprocess.run(["lsappinfo", "front"], capture_output=True, text=True, timeout=5).stdout.strip()
         pid = subprocess.run(["lsappinfo", "info", "-only", "pid", front], capture_output=True, text=True, timeout=5).stdout
-        return int(pid.split("=", 1)[1]) if "=" in pid else None
+        # `"pid"=761` up to macOS 26; macOS 27 prints the whole record with `pid = 761`.
+        match = re.search(r'"?\bpid"?\s*=\s*(\d+)', pid)
+        return int(match.group(1)) if match else None
     except (OSError, ValueError, subprocess.SubprocessError):
         return None
 
