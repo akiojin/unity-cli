@@ -117,6 +117,7 @@ namespace UnityCliBridge.Handlers
             InputSystem.onBeforeUpdate += DeliverPendingStateChanges;
             EditorApplication.playModeStateChanged += OnTouchPlayModeChanged;
             EditorApplication.playModeStateChanged += OnPendingStateChangesPlayModeChanged;
+            EditorApplication.playModeStateChanged += OnVirtualDevicesPlayModeChanged;
         }
 
         /// <summary>
@@ -702,7 +703,12 @@ namespace UnityCliBridge.Handlers
             T device = null;
             if (Application.isPlaying)
             {
-                device = InputSystem.AddDevice<T>(GetVirtualDeviceName<T>(deviceName));
+                // The cache above is lost on a domain reload while the device stays in the
+                // Input System, so look for the device before adding another one (#584).
+                string virtualName = GetVirtualDeviceName<T>(deviceName);
+                device = InputSystem.devices.OfType<T>()
+                             .FirstOrDefault(d => d.added && IsVirtualDeviceNamed(d, virtualName))
+                         ?? InputSystem.AddDevice<T>(virtualName);
                 device.MakeCurrent();
             }
 
@@ -738,6 +744,52 @@ namespace UnityCliBridge.Handlers
             }
 
             return string.IsNullOrWhiteSpace(deviceName) ? typeof(T).Name : deviceName;
+        }
+
+        /// <summary>
+        /// True for a device named <paramref name="virtualName"/>, including the numbered
+        /// names ("UnityCliVirtualMouse1") the Input System gives to duplicates.
+        /// </summary>
+        private static bool IsVirtualDeviceNamed(InputDevice device, string virtualName)
+        {
+            string name = device?.name;
+            if (string.IsNullOrEmpty(name) || !name.StartsWith(virtualName, StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            for (int i = virtualName.Length; i < name.Length; i++)
+            {
+                if (!char.IsDigit(name[i]))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Removes the virtual mouse / gamepad / touchscreen added for simulation in Play
+        /// Mode. They exist only to feed the running game, and would otherwise stay in the
+        /// Input System after Play Mode ends (#584).
+        /// </summary>
+        private static void OnVirtualDevicesPlayModeChanged(PlayModeStateChange state)
+        {
+            if (state != PlayModeStateChange.ExitingPlayMode)
+            {
+                return;
+            }
+
+            foreach (var device in InputSystem.devices.ToArray())
+            {
+                if ((device is Mouse && IsVirtualDeviceNamed(device, VirtualMouseName)) ||
+                    (device is Gamepad && IsVirtualDeviceNamed(device, VirtualGamepadName)) ||
+                    (device is Touchscreen && IsVirtualDeviceNamed(device, VirtualTouchscreenName)))
+                {
+                    InputSystem.RemoveDevice(device);
+                }
+            }
         }
 
         private static void OnDeviceChange(InputDevice device, InputDeviceChange change)
