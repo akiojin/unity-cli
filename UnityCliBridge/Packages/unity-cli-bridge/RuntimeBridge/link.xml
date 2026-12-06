@@ -8,10 +8,12 @@
        <type fullname="YourNamespace.YourTools" preserve="all"/>
      </assembly>
      Without this, Managed Stripping (Medium/High) may remove the tools
-     and the Player will report an empty tool list. -->
+     and the Player will report an empty tool list.
+     The bridge assembly is absent from non-Development builds, hence
+     ignoreIfMissing. -->
 <linker>
   <!-- The bridge host itself: only reached via RuntimeInitializeOnLoadMethod
        (it also carries [Preserve]; this entry is the belt-and-braces copy
        for projects that strip with link.xml-driven rules). -->
-  <assembly fullname="UnityCliBridge.RuntimeBridge" preserve="all"/>
+  <assembly fullname="UnityCliBridge.RuntimeBridge" preserve="all" ignoreIfMissing="1"/>
 </linker>

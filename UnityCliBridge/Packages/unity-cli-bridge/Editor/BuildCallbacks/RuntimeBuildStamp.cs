@@ -27,7 +27,7 @@ namespace UnityCliBridge
             }
 
             var defines = PlayerSettings.GetScriptingDefineSymbols(target);
-            if (!Array.Exists(defines.Split(';'), define => define.Trim() == RuntimeDefine))
+            if (!IncludesRuntime(defines, summary.options))
             {
                 DeleteStamp();
                 Debug.Log($"[unity-cli] Runtime bridge NOT included in this build ({summary.platform}).");
@@ -50,6 +50,15 @@ namespace UnityCliBridge
         public void OnPostprocessBuild(BuildReport report)
         {
             DeleteStamp();
+        }
+
+        // Mirrors the RuntimeBridge asmdef constraints: the assembly is compiled
+        // into a Player only with the define and in a Development Build, so the
+        // stamp must not ship in any other build either (Issue #581).
+        internal static bool IncludesRuntime(string defines, BuildOptions options)
+        {
+            return (options & BuildOptions.Development) != 0 &&
+                Array.Exists((defines ?? string.Empty).Split(';'), define => define.Trim() == RuntimeDefine);
         }
 
         private static void DeleteStamp()
