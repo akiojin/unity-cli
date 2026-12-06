@@ -13,7 +13,8 @@
     ],
     "autoReferenced": true,
     "defineConstraints": [
-        "UNITY_CLI_RUNTIME"
+        "UNITY_CLI_RUNTIME",
+        "DEVELOPMENT_BUILD || UNITY_EDITOR"
     ],
     "versionDefines": [],
     "noEngineReferences": false

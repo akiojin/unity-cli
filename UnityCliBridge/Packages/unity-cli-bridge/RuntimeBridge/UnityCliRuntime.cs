@@ -6,15 +6,17 @@ namespace UnityCliBridge.RuntimeBridge
     /// set these from game code before the first scene loads if the defaults
     /// are not enough. Environment variables UNITY_CLI_HOST / UNITY_CLI_PORT /
     /// UNITY_CLI_PORT_OVERRIDE take precedence, mirroring the Editor bridge.
+    /// This type exists only in the Editor and in Development Builds; wrap
+    /// game code that uses it in <c>#if DEVELOPMENT_BUILD || UNITY_EDITOR</c>.
     /// </summary>
     public static class UnityCliRuntime
     {
         /// <summary>
-        /// The bridge starts automatically only in Development Builds
-        /// (<see cref="UnityEngine.Debug.isDebugBuild"/>). Set this to true to
-        /// also start it in non-Development builds; a warning is logged and
-        /// stamped into the build log whenever this path is taken.
+        /// No effect. This assembly is compiled only into Development Builds
+        /// (asmdef constraint <c>DEVELOPMENT_BUILD || UNITY_EDITOR</c>), so the
+        /// bridge cannot be enabled in a non-Development build (Issue #581).
         /// </summary>
+        [System.Obsolete("Has no effect: the runtime bridge is not compiled into non-Development builds.")]
         public static bool AllowInNonDevelopmentBuilds { get; set; }
 
         /// <summary>

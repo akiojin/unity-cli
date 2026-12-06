@@ -18,5 +18,32 @@ namespace UnityCliBridge.Tests.Editor
             Assert.That(callback, Is.Not.Null);
             Assert.That(Activator.CreateInstance(callback), Is.InstanceOf<IPostprocessBuildWithReport>());
         }
+
+        [TestCase("UNITY_CLI_RUNTIME", BuildOptions.Development, true)]
+        [TestCase("FOO; UNITY_CLI_RUNTIME ;BAR", BuildOptions.Development | BuildOptions.AllowDebugging, true)]
+        [TestCase("UNITY_CLI_RUNTIME", BuildOptions.None, false)]
+        [TestCase("UNITY_CLI_RUNTIME", BuildOptions.AllowDebugging, false)]
+        [TestCase("", BuildOptions.Development, false)]
+        [TestCase("UNITY_CLI_RUNTIME_X", BuildOptions.Development, false)]
+        public void IncludesRuntime_RequiresDefineAndDevelopmentBuild(string defines, BuildOptions options, bool expected)
+        {
+            Assert.That(RuntimeBuildStamp.IncludesRuntime(defines, options), Is.EqualTo(expected));
+        }
+
+        // Issue #581: a non-Development Player must not contain the runtime
+        // bridge assembly, so its asmdef has to be constrained on the build kind.
+        [Test]
+        public void RuntimeBridgeAssembly_IsExcludedFromNonDevelopmentPlayers()
+        {
+            // Resolved through the package: the assembly itself is not compiled
+            // in projects that do not define UNITY_CLI_RUNTIME.
+            var package = UnityEditor.PackageManager.PackageInfo.FindForAssembly(typeof(RuntimeBuildStamp).Assembly);
+            var path = System.IO.Path.Combine(package.resolvedPath, "RuntimeBridge", "UnityCliBridge.RuntimeBridge.asmdef");
+            var asmdef = Newtonsoft.Json.Linq.JObject.Parse(System.IO.File.ReadAllText(path));
+            var constraints = asmdef["defineConstraints"].Select(token => (string)token).ToArray();
+
+            Assert.That(constraints, Does.Contain("UNITY_CLI_RUNTIME"));
+            Assert.That(constraints, Does.Contain("DEVELOPMENT_BUILD || UNITY_EDITOR"));
+        }
     }
 }

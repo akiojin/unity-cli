@@ -65,17 +65,12 @@ namespace UnityCliBridge.RuntimeBridge
         private static void Bootstrap()
         {
             if (bootstrapCreated) return;
-            if (!Debug.isDebugBuild && !UnityCliRuntime.AllowInNonDevelopmentBuilds)
+            // The asmdef already keeps this assembly out of non-Development
+            // Players (Issue #581); this is the runtime half of the same rule.
+            if (!Debug.isDebugBuild)
             {
-                Debug.Log("[unity-cli] Runtime bridge not started: this is not a Development Build " +
-                    "(set UnityCliRuntime.AllowInNonDevelopmentBuilds = true to override).");
+                Debug.Log("[unity-cli] Runtime bridge not started: this is not a Development Build.");
                 return;
-            }
-            if (!Debug.isDebugBuild && UnityCliRuntime.AllowInNonDevelopmentBuilds)
-            {
-                Debug.LogWarning("[unity-cli] Runtime bridge is ENABLED in a non-Development build " +
-                    "via UnityCliRuntime.AllowInNonDevelopmentBuilds. The bridge listens with token " +
-                    "authentication only; do not ship this to untrusted environments.");
             }
             bootstrapCreated = true;
             var host = new GameObject("UnityCliRuntimeBridge") { hideFlags = HideFlags.HideAndDontSave };
