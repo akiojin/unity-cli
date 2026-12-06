@@ -142,8 +142,21 @@ namespace UnityCliBridge.Handlers
                 scenes = paths, target = target, locationPathName = output,
                 options = BuildOptions.DetailedBuildReport | ((bool?)p["development"] == true ? BuildOptions.Development : BuildOptions.None)
             };
-            EditorApplication.delayCall += () => Run(id, options);
+            ScheduleOnNextUpdate(() => Run(id, options));
             return Success(command.Id, (JObject)snapshot.DeepClone());
+        }
+
+        // update keeps ticking while the Editor is in the background; delayCall is
+        // not pumped there, which left an accepted build queued forever (Issue #578).
+        internal static void ScheduleOnNextUpdate(Action action)
+        {
+            EditorApplication.CallbackFunction once = null;
+            once = () =>
+            {
+                EditorApplication.update -= once;
+                action();
+            };
+            EditorApplication.update += once;
         }
 
         internal static string ValidateOutput(string path, BuildTarget target)
