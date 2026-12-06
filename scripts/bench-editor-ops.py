@@ -154,11 +154,14 @@ var type = assembly.GetType("UnityEditor.PlayModeView", true);
 var property = type.GetProperty("enterPlayModeBehavior");
 var settings = new System.Collections.Generic.Dictionary<int, string> { SETTINGS };
 var values = new System.Collections.Generic.Dictionary<string, string>();
+// Called by reflection: a direct GetInstanceID() call is a compile error (CS0619) from Unity 6000.5.
+var identity = typeof(UnityEngine.Object).GetMethod("GetInstanceID", System.Type.EmptyTypes);
 foreach (var view in UnityEngine.Resources.FindObjectsOfTypeAll(type)) {
     string mode;
-    if (settings.TryGetValue(view.GetInstanceID(), out mode))
+    var id = (int)identity.Invoke(view, null);
+    if (settings.TryGetValue(id, out mode))
         property.SetValue(view, System.Enum.Parse(property.PropertyType, mode));
-    values[view.GetInstanceID().ToString()] = property.GetValue(view).ToString();
+    values[id.ToString()] = property.GetValue(view).ToString();
 }
 return values;
 """.replace("SETTINGS", entries)
