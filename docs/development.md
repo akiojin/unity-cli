@@ -674,7 +674,7 @@ Percentiles use the nearest rank; failed operations never count as fast samples.
 | Gate                   | Environment                                 | Samples per operation                                   | Evidence                                               |
 | ---------------------- | ------------------------------------------- | ------------------------------------------------------- | ------------------------------------------------------ |
 | CLI Latency (required) | Linux CI, deterministic loopback TCP Bridge | 50 after 3 warmups                                      | `cli-latency` artifact: normal and injected-delay JSON |
-| Editor `perf` suite    | macOS GUI, 6000.3.25f1 and 2022.3.62f3      | 30 after 3 complete warmup cycles, each focus condition | `matrix.json`, `perf.json`, `perf.log`                 |
+| Editor `perf` suite    | macOS GUI, 6000.3.30f1 and 6000.6.12f1      | 30 after 3 complete warmup cycles, each focus condition | `matrix.json`, `perf.json`, `perf.log`                 |
 | `editor_eval`          | macOS GUI, Editor frontmost                 | 100 after 3 warmups                                     | `bench-eval.py --budget editor_eval` JSON              |
 
 CI measures startup, tool list, and ping/state/batch-of-five over both direct TCP
@@ -722,6 +722,17 @@ observations and calibration rationale. Frontmost and all p95 budgets are unchan
 This leaves initial host variance headroom while the separate history gate still rejects p50 degradation
 greater than 20%. Existing `editor_eval` and mock CLI budgets are unchanged.
 
+The gate moved to 6000.3.30f1 and 6000.6.12f1 on macOS 27 for v0.20.0
+([`perf-baseline-0.20.0.json`](verification/perf-baseline-0.20.0.json)). On that host
+ten frontmost operations show delayed samples of about 120-160 ms with v0.19.1 as well
+as with the release candidate, so the cause is the environment. Only the metrics that
+exceeded their budget in five quiet runs were recalculated with the same formula
+(`add_component`, `remove_component`, `delete_gameobject`, `scene_save`, `console`,
+`material_search`, `asset_move`, `asset_delete`, `import_settings`, `time_settings`).
+The other frontmost metrics and every background budget are unchanged. The absolute
+frontmost p95 of those ten operations no longer detects a slowdown below roughly
+100-850 ms; the relative p50 gate still applies to them.
+
 ### Run
 
 ```bash
@@ -736,8 +747,8 @@ python3 scripts/bench-cli-latency.py --delay-ms 30 --out /tmp/cli-latency-delaye
 # Release prerequisite: both Editors, frontmost AND background, isolated GUI projects
 UNITY_CLI_PERF_REGRESSION_PERCENT=20 python3 scripts/e2e-matrix.py --suites perf \
   --unity-cli "$PWD/target/release/unity-cli" \
-  --editor /Applications/Unity/Hub/Editor/6000.3.25f1/Unity.app/Contents/MacOS/Unity \
-  --editor /Applications/Unity/Hub/Editor/2022.3.62f3/Unity.app/Contents/MacOS/Unity \
+  --editor /Applications/Unity/Hub/Editor/6000.3.30f1/Unity.app/Contents/MacOS/Unity \
+  --editor /Applications/Unity/Hub/Editor/6000.6.12f1/Unity.app/Contents/MacOS/Unity \
   --output /tmp/unity-cli-release-perf
 
 # Repeat against an already-open project owned by the perf matrix
@@ -789,8 +800,14 @@ with fewer than five matching runs; absolute budgets still apply. A gap no wider
 threshold is a single phase and keeps the plain last-five median, so an operation that
 has only shown one phase still fails on its first slow value. The threshold, the five-run
 baseline, the sample counts and all absolute budgets are unchanged. C# `read` (local), Play/Stop (polled across many
-updates), 2022.3.62f3 background and both frontmost conditions are not declared; their
-judgments are identical to the plain rule.
+updates), 2022.3.62f3 background and the 6000.3.25f1 frontmost condition are not declared;
+their judgments are identical to the plain rule.
+
+6000.3.30f1 and 6000.6.12f1 show the same two background phases and declare the same 20
+operations. On macOS 27 their frontmost `console`, `material_search` and `time_settings`
+also split (p50 near 8 ms in some runs, 30-100 ms in others, same binary), so these three
+are declared for the frontmost condition of both versions. The 6000.3.25f1 declaration
+stays for its recorded history.
 
 A uniform 30% slowdown of either established phase fails. Three limits remain, and the
 absolute budgets bound them: a fast-phase run that slows past the midpoint (about +35%
@@ -1345,7 +1362,7 @@ unity-cli tool list --host 127.0.0.1 --port 6400 --output json | jq -r '.data[].
   リモート操作は直接 TCP と warm unityd の両方を測り、接続数で経路も確認します。
   応答に 30 ms の遅延を加えて失敗を確認した JSON も artifact に保存します。
 - 実機の **perf スイート**はスタッフ調査の 23 操作（#371 AC-6）を各 30 回、
-  warmup 3 サイクル後に測ります。6000.3.25f1 / 2022.3.62f3 の GUI Editor を
+  warmup 3 サイクル後に測ります。6000.3.30f1 / 6000.6.12f1 の GUI Editor を
   最前面・背景の両条件で動かし、条件別予算を適用します。
 - Editor と unityd は常駐・warm ですが、CLI は操作ごとに起動します。
   計測はプロセス起動から終了までで、Play/Stop は状態確認までを含みます。
@@ -1369,6 +1386,16 @@ Editor の初期予算は [4 条件の実測](verification/issue-394-baseline.js
 ベースライン JSON に比較値と校正理由を記録します。最前面と全 p95 予算は変更しません。
 別途、履歴比で p50 が 20% を超えて劣化した場合も失敗とします。
 既存の `editor_eval` と mock CLI の予算は変更していません。
+
+v0.20.0 でゲート対象を macOS 27 上の 6000.3.30f1 / 6000.6.12f1 に移しました
+（[`perf-baseline-0.20.0.json`](verification/perf-baseline-0.20.0.json)）。このホストでは
+最前面の 10 操作に 120〜160 ms 程度の遅延サンプルが出ます。v0.19.1 でも同じように出るため、
+原因は環境です。静かな 5 回の計測で予算を超えた指標だけを同じ式で取り直しました
+（`add_component`、`remove_component`、`delete_gameobject`、`scene_save`、`console`、
+`material_search`、`asset_move`、`asset_delete`、`import_settings`、`time_settings`）。
+それ以外の最前面の指標と背景の予算は変更していません。この 10 操作の最前面 p95 の
+絶対予算は、およそ 100〜850 ms 未満の遅延を検出できなくなります。p50 の相対比較は
+引き続き適用します。
 
 実行コマンドは英語版の [Run](#run) に記載しています。
 `cargo build --release --bin unity-cli` 後、
@@ -1403,8 +1430,13 @@ Unity・フォーカス・Play Mode 設定・計測方式で完全に計測で�
 （絶対予算は適用します）。境目の比がしきい値以下なら一相とみなし、従来どおり直近 5 回の
 中央値で判定します。一相しか出ていない操作が初めて遅くなった場合は、これまでどおり失敗です。
 しきい値、基準に使う 5 回、サンプル数、絶対予算は変えていません。
-C# 読取（ローカル）、Play/Stop（複数回の更新をまたぐ）、2022.3.62f3 背景、最前面の
+C# 読取（ローカル）、Play/Stop（複数回の更新をまたぐ）、2022.3.62f3 背景、6000.3.25f1 最前面の
 各条件は宣言しておらず、判定結果は従来と同じです。
+
+6000.3.30f1 と 6000.6.12f1 の背景も同じ二相を示すため、同じ 20 操作を宣言します。
+macOS 27 では両版の最前面でも `console`、`material_search`、`time_settings` が同じバイナリで
+二つに割れる（p50 が約 8 ms の回と 30〜100 ms の回がある）ため、この 3 操作を両版の最前面に
+宣言します。6000.3.25f1 の宣言は、記録済みの履歴のために残します。
 
 基準が確立した相は、一様に 30% 遅くなれば失敗します。次の 3 点は限界として残り、絶対予算で抑えます。
 速い相の回が境目（75/150 ms の相なら約 +35%）を超えて遅くなると、遅い相と区別できません。

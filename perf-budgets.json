@@ -27,6 +27,76 @@
         "material_modify",
         "time_settings"
       ]
+    },
+    {
+      "description": "Same two background phases as 6000.3.25f1, measured on this version (docs/verification/perf-baseline-0.20.0.json).",
+      "conditions": { "unity": "6000.3.30f1", "focus": "background" },
+      "operations": [
+        "editor_state",
+        "hierarchy",
+        "find_gameobject",
+        "transform",
+        "position",
+        "create_cube",
+        "add_component",
+        "remove_component",
+        "delete_gameobject",
+        "scene_info",
+        "scene_save",
+        "console",
+        "screenshot",
+        "material_search",
+        "asset_copy",
+        "asset_move",
+        "asset_delete",
+        "import_settings",
+        "material_modify",
+        "time_settings"
+      ]
+    },
+    {
+      "description": "Same two background phases as 6000.3.25f1, measured on this version (docs/verification/perf-baseline-0.20.0.json).",
+      "conditions": { "unity": "6000.6.12f1", "focus": "background" },
+      "operations": [
+        "editor_state",
+        "hierarchy",
+        "find_gameobject",
+        "transform",
+        "position",
+        "create_cube",
+        "add_component",
+        "remove_component",
+        "delete_gameobject",
+        "scene_info",
+        "scene_save",
+        "console",
+        "screenshot",
+        "material_search",
+        "asset_copy",
+        "asset_move",
+        "asset_delete",
+        "import_settings",
+        "material_modify",
+        "time_settings"
+      ]
+    },
+    {
+      "description": "On macOS 27 these frontmost operations report p50 near 8 ms in some runs and near 30-100 ms in others for the same binary (docs/verification/perf-baseline-0.20.0.json). The regression threshold is unchanged.",
+      "conditions": { "unity": "6000.3.30f1", "focus": "frontmost" },
+      "operations": [
+        "console",
+        "material_search",
+        "time_settings"
+      ]
+    },
+    {
+      "description": "On macOS 27 these frontmost operations report p50 near 8 ms in some runs and near 30-100 ms in others for the same binary (docs/verification/perf-baseline-0.20.0.json). The regression threshold is unchanged.",
+      "conditions": { "unity": "6000.6.12f1", "focus": "frontmost" },
+      "operations": [
+        "console",
+        "material_search",
+        "time_settings"
+      ]
     }
   ],
   "budgets": {
@@ -115,21 +185,21 @@
     },
     "editor_frontmost_add_component": {
       "condition": "macOS GUI, frontmost, warm unityd (C# read local), 30 samples after 3 warmups; suite_version 3",
-      "baseline": "docs/verification/issue-394-baseline.json",
+      "baseline": "docs/verification/perf-baseline-0.20.0.json",
       "p50_ms": 15,
-      "p95_ms": 25
+      "p95_ms": 150
     },
     "editor_frontmost_remove_component": {
       "condition": "macOS GUI, frontmost, warm unityd (C# read local), 30 samples after 3 warmups; suite_version 3",
-      "baseline": "docs/verification/issue-394-baseline.json",
+      "baseline": "docs/verification/perf-baseline-0.20.0.json",
       "p50_ms": 15,
-      "p95_ms": 25
+      "p95_ms": 105
     },
     "editor_frontmost_delete_gameobject": {
       "condition": "macOS GUI, frontmost, warm unityd (C# read local), 30 samples after 3 warmups; suite_version 3",
-      "baseline": "docs/verification/issue-394-baseline.json",
+      "baseline": "docs/verification/perf-baseline-0.20.0.json",
       "p50_ms": 15,
-      "p95_ms": 25
+      "p95_ms": 100
     },
     "editor_frontmost_scene_info": {
       "condition": "macOS GUI, frontmost, warm unityd (C# read local), 30 samples after 3 warmups; suite_version 3",
@@ -139,15 +209,15 @@
     },
     "editor_frontmost_scene_save": {
       "condition": "macOS GUI, frontmost, warm unityd (C# read local), 30 samples after 3 warmups; suite_version 3",
-      "baseline": "docs/verification/issue-394-baseline.json",
+      "baseline": "docs/verification/perf-baseline-0.20.0.json",
       "p50_ms": 70,
-      "p95_ms": 130
+      "p95_ms": 860
     },
     "editor_frontmost_console": {
       "condition": "macOS GUI, frontmost, warm unityd (C# read local), 30 samples after 3 warmups; suite_version 3",
-      "baseline": "docs/verification/issue-394-baseline.json",
-      "p50_ms": 15,
-      "p95_ms": 20
+      "baseline": "docs/verification/perf-baseline-0.20.0.json",
+      "p50_ms": 145,
+      "p95_ms": 265
     },
     "editor_frontmost_screenshot": {
       "condition": "macOS GUI, frontmost, warm unityd (C# read local), 30 samples after 3 warmups; suite_version 3",
@@ -157,9 +227,9 @@
     },
     "editor_frontmost_material_search": {
       "condition": "macOS GUI, frontmost, warm unityd (C# read local), 30 samples after 3 warmups; suite_version 3",
-      "baseline": "docs/verification/issue-394-baseline.json",
-      "p50_ms": 15,
-      "p95_ms": 25
+      "baseline": "docs/verification/perf-baseline-0.20.0.json",
+      "p50_ms": 130,
+      "p95_ms": 260
     },
     "editor_frontmost_asset_copy": {
       "condition": "macOS GUI, frontmost, warm unityd (C# read local), 30 samples after 3 warmups; suite_version 3",
@@ -169,21 +239,21 @@
     },
     "editor_frontmost_asset_move": {
       "condition": "macOS GUI, frontmost, warm unityd (C# read local), 30 samples after 3 warmups; suite_version 3",
-      "baseline": "docs/verification/issue-394-baseline.json",
-      "p50_ms": 45,
-      "p95_ms": 65
+      "baseline": "docs/verification/perf-baseline-0.20.0.json",
+      "p50_ms": 75,
+      "p95_ms": 320
     },
     "editor_frontmost_asset_delete": {
       "condition": "macOS GUI, frontmost, warm unityd (C# read local), 30 samples after 3 warmups; suite_version 3",
-      "baseline": "docs/verification/issue-394-baseline.json",
+      "baseline": "docs/verification/perf-baseline-0.20.0.json",
       "p50_ms": 45,
-      "p95_ms": 65
+      "p95_ms": 325
     },
     "editor_frontmost_import_settings": {
       "condition": "macOS GUI, frontmost, warm unityd (C# read local), 30 samples after 3 warmups; suite_version 3",
-      "baseline": "docs/verification/issue-394-baseline.json",
+      "baseline": "docs/verification/perf-baseline-0.20.0.json",
       "p50_ms": 15,
-      "p95_ms": 20
+      "p95_ms": 265
     },
     "editor_frontmost_material_modify": {
       "condition": "macOS GUI, frontmost, warm unityd (C# read local), 30 samples after 3 warmups; suite_version 3",
@@ -193,9 +263,9 @@
     },
     "editor_frontmost_time_settings": {
       "condition": "macOS GUI, frontmost, warm unityd (C# read local), 30 samples after 3 warmups; suite_version 3",
-      "baseline": "docs/verification/issue-394-baseline.json",
-      "p50_ms": 10,
-      "p95_ms": 25
+      "baseline": "docs/verification/perf-baseline-0.20.0.json",
+      "p50_ms": 25,
+      "p95_ms": 190
     },
     "editor_frontmost_read_csharp": {
       "condition": "macOS GUI, frontmost, warm unityd (C# read local), 30 samples after 3 warmups; suite_version 3",

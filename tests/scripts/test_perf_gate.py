@@ -176,6 +176,13 @@ class PerfGateTests(unittest.TestCase):
                       {"unity": "6000.3.26f1", "focus": "background"}, {"focus": "background"}):
             self.assertEqual(self.gate.two_phase_operations(declarations, other), set(), other)
         self.assertEqual(self.gate.two_phase_operations([], conditions), set())
+        # The v0.20.0 gate Editors (docs/verification/perf-baseline-0.20.0.json).
+        split_frontmost = {"console", "material_search", "time_settings"}
+        for unity in ("6000.3.30f1", "6000.6.12f1"):
+            current = dict(conditions, unity=unity)
+            self.assertEqual(self.gate.two_phase_operations(declarations, current), remote, unity)
+            self.assertEqual(self.gate.two_phase_operations(declarations, dict(current, focus="frontmost")),
+                             split_frontmost, unity)
         for invalid in ({"conditions": {}, "operations": ["ping"]}, {"conditions": {"focus": "background"}},
                         {"conditions": {"focus": "background"}, "operations": []}, {"operations": ["ping"]}):
             with self.assertRaises(ValueError):

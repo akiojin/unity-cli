@@ -3,7 +3,7 @@
 ## Quick Start
 
 Before preparing a release, require a fresh PASS of the real Editor performance
-matrix on macOS (6000.3.25f1 and 2022.3.62f3, frontmost and background), including
+matrix on macOS (6000.3.30f1 and 6000.6.12f1, frontmost and background), including
 the accompanying frontmost eval gate. Follow the commands and evidence checklist
 in [Benchmark Policy](docs/development.md#benchmark-policy). Do not substitute
 unit tests or a PASS from before the last product/benchmark change.

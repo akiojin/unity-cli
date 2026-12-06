@@ -71,8 +71,8 @@ git pull --ff-only origin develop
 cargo build --release --bin unity-cli
 UNITY_CLI_PERF_REGRESSION_PERCENT=20 python3 scripts/e2e-matrix.py --suites perf --perf-focus both \
   --unity-cli "$PWD/target/release/unity-cli" \
-  --editor /Applications/Unity/Hub/Editor/6000.3.25f1/Unity.app/Contents/MacOS/Unity \
-  --editor /Applications/Unity/Hub/Editor/2022.3.62f3/Unity.app/Contents/MacOS/Unity \
+  --editor /Applications/Unity/Hub/Editor/6000.3.30f1/Unity.app/Contents/MacOS/Unity \
+  --editor /Applications/Unity/Hub/Editor/6000.6.12f1/Unity.app/Contents/MacOS/Unity \
   --output /tmp/unity-cli-release-perf
 ```
 

@@ -1,0 +1,2787 @@
+{
+ "schema_version": 1,
+ "purpose": "Editor perf gate moved from Unity 6000.3.25f1 / 2022.3.62f3 to 6000.3.30f1 / 6000.6.12f1 (owner decision 2026-12-06).",
+ "host": "Apple M5 Max, macOS 27.2.1, arm64",
+ "measured_commit": "0a82edc (v0.20.0 release candidate before rebase onto #585; product code = 3b0d40a)",
+ "command": "UNITY_CLI_PERF_REGRESSION_PERCENT=20 python3 scripts/e2e-matrix.py --suites perf --perf-focus both --unity-cli target/release/unity-cli --editor <6000.3.30f1> --editor <6000.6.12f1> --output <new dir>",
+ "calibration_runs": "Five consecutive complete matrix runs (cal5-cal9) with host load average 2.5-4.8. Three earlier runs (cal2-cal4, load average 4-27, another session was compiling) stay in the history but are not used here.",
+ "budget_policy": "Issue #394 formula on the affected metrics only: where the largest measurement across both Unity versions and the five runs exceeds the existing budget, p50 = max x 1.5 and p95 = max x 2, rounded up to 5 ms. Every other frontmost metric and all background budgets are unchanged (no background measurement exceeded its budget).",
+ "frontmost_budget_changes": {
+  "add_component": {
+   "max_measured": [
+    8.1,
+    72.8
+   ],
+   "old": [
+    15,
+    25
+   ],
+   "new": [
+    15,
+    150
+   ]
+  },
+  "remove_component": {
+   "max_measured": [
+    9.6,
+    50.3
+   ],
+   "old": [
+    15,
+    25
+   ],
+   "new": [
+    15,
+    105
+   ]
+  },
+  "delete_gameobject": {
+   "max_measured": [
+    7.3,
+    48.3
+   ],
+   "old": [
+    15,
+    25
+   ],
+   "new": [
+    15,
+    100
+   ]
+  },
+  "scene_save": {
+   "max_measured": [
+    49.8,
+    427.7
+   ],
+   "old": [
+    70,
+    130
+   ],
+   "new": [
+    70,
+    860
+   ]
+  },
+  "console": {
+   "max_measured": [
+    96.6,
+    130.2
+   ],
+   "old": [
+    15,
+    20
+   ],
+   "new": [
+    145,
+    265
+   ]
+  },
+  "material_search": {
+   "max_measured": [
+    86.4,
+    128.2
+   ],
+   "old": [
+    15,
+    25
+   ],
+   "new": [
+    130,
+    260
+   ]
+  },
+  "asset_move": {
+   "max_measured": [
+    47.9,
+    158.5
+   ],
+   "old": [
+    45,
+    65
+   ],
+   "new": [
+    75,
+    320
+   ]
+  },
+  "asset_delete": {
+   "max_measured": [
+    28.4,
+    160.7
+   ],
+   "old": [
+    45,
+    65
+   ],
+   "new": [
+    45,
+    325
+   ]
+  },
+  "import_settings": {
+   "max_measured": [
+    7.1,
+    131.8
+   ],
+   "old": [
+    15,
+    20
+   ],
+   "new": [
+    15,
+    265
+   ]
+  },
+  "time_settings": {
+   "max_measured": [
+    13.9,
+    94.4
+   ],
+   "old": [
+    10,
+    25
+   ],
+   "new": [
+    25,
+    190
+   ]
+  }
+ },
+ "cause": "Environment, not a product change: on this host and Unity 6000.3.30f1 the frontmost suite shows the same delayed samples (about 120-160 ms) on the same operations with v0.19.1 (plus the linker fix c5eece4), with the commit before the Player runtime work (7f06d51) and with the 0.20.0 candidate. macOS 27 and the Editor patch were not separated.",
+ "comparison_frontmost_6000.3.30f1": {
+  "v0.19.1+c5eece4": [
+   {
+    "run": "tag1",
+    "started_at": "2026-12-06T12:03:25.553751+00:00",
+    "unity": "6000.3.30f1",
+    "focus": "frontmost",
+    "discarded_focus_cycles": 0,
+    "results": {
+     "editor_state": [
+      6.6,
+      10.8
+     ],
+     "hierarchy": [
+      6.9,
+      10.5
+     ],
+     "find_gameobject": [
+      6.4,
+      9.8
+     ],
+     "transform": [
+      7.2,
+      10.6
+     ],
+     "position": [
+      6.9,
+      10.0
+     ],
+     "create_cube": [
+      6.8,
+      11.5
+     ],
+     "add_component": [
+      7.3,
+      71.7
+     ],
+     "remove_component": [
+      7.3,
+      44.6
+     ],
+     "delete_gameobject": [
+      7.1,
+      31.5
+     ],
+     "scene_info": [
+      6.8,
+      15.8
+     ],
+     "scene_save": [
+      42.8,
+      306.8
+     ],
+     "console": [
+      9.7,
+      128.1
+     ],
+     "screenshot": [
+      25.8,
+      36.2
+     ],
+     "material_search": [
+      10.6,
+      112.2
+     ],
+     "asset_copy": [
+      29.1,
+      44.0
+     ],
+     "asset_move": [
+      89.7,
+      157.8
+     ],
+     "asset_delete": [
+      26.8,
+      157.2
+     ],
+     "import_settings": [
+      6.9,
+      39.9
+     ],
+     "material_modify": [
+      16.0,
+      23.9
+     ],
+     "time_settings": [
+      22.9,
+      89.2
+     ],
+     "read_csharp": [
+      5.8,
+      8.2
+     ],
+     "play_until_ready": [
+      571.0,
+      608.9
+     ],
+     "stop_until_ready": [
+      281.3,
+      334.6
+     ]
+    }
+   },
+   {
+    "run": "tag2",
+    "started_at": "2026-12-06T12:05:21.844630+00:00",
+    "unity": "6000.3.30f1",
+    "focus": "frontmost",
+    "discarded_focus_cycles": 0,
+    "results": {
+     "editor_state": [
+      6.6,
+      16.6
+     ],
+     "hierarchy": [
+      6.8,
+      10.7
+     ],
+     "find_gameobject": [
+      6.5,
+      9.5
+     ],
+     "transform": [
+      7.2,
+      10.3
+     ],
+     "position": [
+      6.7,
+      12.7
+     ],
+     "create_cube": [
+      7.0,
+      15.6
+     ],
+     "add_component": [
+      7.2,
+      76.1
+     ],
+     "remove_component": [
+      7.9,
+      42.0
+     ],
+     "delete_gameobject": [
+      7.1,
+      53.1
+     ],
+     "scene_info": [
+      6.6,
+      12.3
+     ],
+     "scene_save": [
+      43.0,
+      88.8
+     ],
+     "console": [
+      28.6,
+      128.1
+     ],
+     "screenshot": [
+      25.5,
+      33.1
+     ],
+     "material_search": [
+      17.3,
+      101.1
+     ],
+     "asset_copy": [
+      29.0,
+      43.4
+     ],
+     "asset_move": [
+      69.3,
+      156.5
+     ],
+     "asset_delete": [
+      26.7,
+      39.7
+     ],
+     "import_settings": [
+      6.6,
+      59.7
+     ],
+     "material_modify": [
+      15.7,
+      21.6
+     ],
+     "time_settings": [
+      9.1,
+      85.6
+     ],
+     "read_csharp": [
+      5.7,
+      8.7
+     ],
+     "play_until_ready": [
+      573.6,
+      624.7
+     ],
+     "stop_until_ready": [
+      289.1,
+      333.5
+     ]
+    }
+   },
+   {
+    "run": "tag3",
+    "started_at": "2026-12-06T12:07:18.885866+00:00",
+    "unity": "6000.3.30f1",
+    "focus": "frontmost",
+    "discarded_focus_cycles": 0,
+    "results": {
+     "editor_state": [
+      6.6,
+      10.1
+     ],
+     "hierarchy": [
+      6.8,
+      8.8
+     ],
+     "find_gameobject": [
+      6.5,
+      9.7
+     ],
+     "transform": [
+      7.2,
+      13.6
+     ],
+     "position": [
+      6.9,
+      10.4
+     ],
+     "create_cube": [
+      6.6,
+      10.5
+     ],
+     "add_component": [
+      7.0,
+      39.3
+     ],
+     "remove_component": [
+      8.3,
+      52.7
+     ],
+     "delete_gameobject": [
+      7.0,
+      20.2
+     ],
+     "scene_info": [
+      6.9,
+      11.9
+     ],
+     "scene_save": [
+      43.0,
+      260.8
+     ],
+     "console": [
+      15.7,
+      127.5
+     ],
+     "screenshot": [
+      25.6,
+      38.8
+     ],
+     "material_search": [
+      12.6,
+      121.9
+     ],
+     "asset_copy": [
+      29.0,
+      43.3
+     ],
+     "asset_move": [
+      42.5,
+      159.3
+     ],
+     "asset_delete": [
+      26.9,
+      152.2
+     ],
+     "import_settings": [
+      6.8,
+      124.5
+     ],
+     "material_modify": [
+      15.5,
+      22.7
+     ],
+     "time_settings": [
+      25.3,
+      85.8
+     ],
+     "read_csharp": [
+      5.7,
+      8.4
+     ],
+     "play_until_ready": [
+      569.8,
+      618.1
+     ],
+     "stop_until_ready": [
+      287.4,
+      315.1
+     ]
+    }
+   }
+  ],
+  "7f06d51": [
+   {
+    "run": "base1",
+    "started_at": "2026-12-06T11:56:36.413539+00:00",
+    "unity": "6000.3.30f1",
+    "focus": "frontmost",
+    "discarded_focus_cycles": 0,
+    "results": {
+     "editor_state": [
+      6.7,
+      11.2
+     ],
+     "hierarchy": [
+      7.0,
+      14.7
+     ],
+     "find_gameobject": [
+      6.6,
+      12.9
+     ],
+     "transform": [
+      7.2,
+      8.8
+     ],
+     "position": [
+      6.9,
+      10.8
+     ],
+     "create_cube": [
+      6.8,
+      17.8
+     ],
+     "add_component": [
+      7.8,
+      71.2
+     ],
+     "remove_component": [
+      12.1,
+      43.9
+     ],
+     "delete_gameobject": [
+      6.9,
+      53.7
+     ],
+     "scene_info": [
+      6.7,
+      9.8
+     ],
+     "scene_save": [
+      42.7,
+      71.9
+     ],
+     "console": [
+      7.6,
+      127.1
+     ],
+     "screenshot": [
+      25.7,
+      29.4
+     ],
+     "material_search": [
+      13.0,
+      113.0
+     ],
+     "asset_copy": [
+      29.1,
+      36.7
+     ],
+     "asset_move": [
+      35.9,
+      159.3
+     ],
+     "asset_delete": [
+      26.8,
+      153.8
+     ],
+     "import_settings": [
+      6.8,
+      110.9
+     ],
+     "material_modify": [
+      15.8,
+      20.6
+     ],
+     "time_settings": [
+      15.0,
+      80.8
+     ],
+     "read_csharp": [
+      5.9,
+      7.1
+     ],
+     "play_until_ready": [
+      574.9,
+      587.6
+     ],
+     "stop_until_ready": [
+      285.5,
+      313.9
+     ]
+    }
+   },
+   {
+    "run": "base2",
+    "started_at": "2026-12-06T11:58:26.852010+00:00",
+    "unity": "6000.3.30f1",
+    "focus": "frontmost",
+    "discarded_focus_cycles": 0,
+    "results": {
+     "editor_state": [
+      6.7,
+      11.4
+     ],
+     "hierarchy": [
+      6.9,
+      16.2
+     ],
+     "find_gameobject": [
+      6.4,
+      9.8
+     ],
+     "transform": [
+      7.4,
+      10.1
+     ],
+     "position": [
+      6.8,
+      10.0
+     ],
+     "create_cube": [
+      6.7,
+      8.4
+     ],
+     "add_component": [
+      7.2,
+      38.0
+     ],
+     "remove_component": [
+      7.8,
+      57.8
+     ],
+     "delete_gameobject": [
+      6.8,
+      24.4
+     ],
+     "scene_info": [
+      6.6,
+      14.3
+     ],
+     "scene_save": [
+      43.0,
+      155.4
+     ],
+     "console": [
+      105.9,
+      125.2
+     ],
+     "screenshot": [
+      25.9,
+      32.0
+     ],
+     "material_search": [
+      20.0,
+      112.6
+     ],
+     "asset_copy": [
+      29.0,
+      32.9
+     ],
+     "asset_move": [
+      31.5,
+      156.6
+     ],
+     "asset_delete": [
+      26.9,
+      155.8
+     ],
+     "import_settings": [
+      6.6,
+      126.0
+     ],
+     "material_modify": [
+      15.9,
+      18.1
+     ],
+     "time_settings": [
+      8.5,
+      74.5
+     ],
+     "read_csharp": [
+      5.8,
+      7.5
+     ],
+     "play_until_ready": [
+      567.7,
+      602.9
+     ],
+     "stop_until_ready": [
+      281.1,
+      321.7
+     ]
+    }
+   },
+   {
+    "run": "base3",
+    "started_at": "2026-12-06T12:00:19.522890+00:00",
+    "unity": "6000.3.30f1",
+    "focus": "frontmost",
+    "discarded_focus_cycles": 0,
+    "results": {
+     "editor_state": [
+      6.6,
+      12.9
+     ],
+     "hierarchy": [
+      7.1,
+      9.8
+     ],
+     "find_gameobject": [
+      6.7,
+      13.1
+     ],
+     "transform": [
+      7.3,
+      10.1
+     ],
+     "position": [
+      7.0,
+      9.8
+     ],
+     "create_cube": [
+      6.9,
+      10.4
+     ],
+     "add_component": [
+      7.4,
+      71.6
+     ],
+     "remove_component": [
+      9.9,
+      25.0
+     ],
+     "delete_gameobject": [
+      7.3,
+      48.6
+     ],
+     "scene_info": [
+      6.7,
+      16.8
+     ],
+     "scene_save": [
+      42.8,
+      422.6
+     ],
+     "console": [
+      107.0,
+      124.6
+     ],
+     "screenshot": [
+      26.2,
+      33.1
+     ],
+     "material_search": [
+      77.4,
+      120.0
+     ],
+     "asset_copy": [
+      29.5,
+      39.1
+     ],
+     "asset_move": [
+      30.2,
+      159.7
+     ],
+     "asset_delete": [
+      28.1,
+      154.3
+     ],
+     "import_settings": [
+      6.7,
+      126.1
+     ],
+     "material_modify": [
+      16.3,
+      20.4
+     ],
+     "time_settings": [
+      7.4,
+      84.6
+     ],
+     "read_csharp": [
+      5.7,
+      7.6
+     ],
+     "play_until_ready": [
+      575.0,
+      591.9
+     ],
+     "stop_until_ready": [
+      288.6,
+      323.7
+     ]
+    }
+   }
+  ]
+ },
+ "two_phase": "Background: both versions report remote p50 near 75-125 ms in some runs and near 150 ms in others for the same binary. Frontmost: console, material_search and time_settings split the same way (for example console 8.4 / 96.6 ms). Declared in perf-budgets.json two_phase_p50; the +20% threshold is unchanged.",
+ "runs": [
+  {
+   "run": "cal5",
+   "started_at": "2026-12-06T11:03:49.184090+00:00",
+   "unity": "6000.3.30f1",
+   "focus": "frontmost",
+   "discarded_focus_cycles": 3,
+   "results": {
+    "editor_state": [
+     6.6,
+     8.6
+    ],
+    "hierarchy": [
+     6.9,
+     13.4
+    ],
+    "find_gameobject": [
+     6.4,
+     10.4
+    ],
+    "transform": [
+     7.2,
+     10.0
+    ],
+    "position": [
+     6.7,
+     9.0
+    ],
+    "create_cube": [
+     6.7,
+     11.7
+    ],
+    "add_component": [
+     7.2,
+     21.4
+    ],
+    "remove_component": [
+     7.2,
+     13.9
+    ],
+    "delete_gameobject": [
+     7.0,
+     14.8
+    ],
+    "scene_info": [
+     6.8,
+     8.1
+    ],
+    "scene_save": [
+     43.2,
+     328.7
+    ],
+    "console": [
+     8.4,
+     51.0
+    ],
+    "screenshot": [
+     26.3,
+     32.3
+    ],
+    "material_search": [
+     7.6,
+     9.2
+    ],
+    "asset_copy": [
+     28.9,
+     34.5
+    ],
+    "asset_move": [
+     47.4,
+     75.4
+    ],
+    "asset_delete": [
+     26.9,
+     31.1
+    ],
+    "import_settings": [
+     6.8,
+     52.8
+    ],
+    "material_modify": [
+     15.6,
+     18.0
+    ],
+    "time_settings": [
+     6.5,
+     24.1
+    ],
+    "read_csharp": [
+     5.7,
+     7.0
+    ],
+    "play_until_ready": [
+     557.3,
+     594.3
+    ],
+    "stop_until_ready": [
+     252.3,
+     267.7
+    ]
+   }
+  },
+  {
+   "run": "cal5",
+   "started_at": "2026-12-06T11:05:02.768902+00:00",
+   "unity": "6000.3.30f1",
+   "focus": "background",
+   "discarded_focus_cycles": 0,
+   "results": {
+    "editor_state": [
+     130.1,
+     174.4
+    ],
+    "hierarchy": [
+     148.3,
+     178.5
+    ],
+    "find_gameobject": [
+     168.5,
+     176.8
+    ],
+    "transform": [
+     76.1,
+     176.0
+    ],
+    "position": [
+     74.2,
+     180.5
+    ],
+    "create_cube": [
+     159.6,
+     192.0
+    ],
+    "add_component": [
+     151.2,
+     177.9
+    ],
+    "remove_component": [
+     150.7,
+     177.9
+    ],
+    "delete_gameobject": [
+     74.2,
+     176.6
+    ],
+    "scene_info": [
+     156.9,
+     181.0
+    ],
+    "scene_save": [
+     125.2,
+     242.2
+    ],
+    "console": [
+     90.1,
+     121.2
+    ],
+    "screenshot": [
+     121.7,
+     225.0
+    ],
+    "material_search": [
+     58.9,
+     194.4
+    ],
+    "asset_copy": [
+     144.3,
+     235.5
+    ],
+    "asset_move": [
+     120.7,
+     181.6
+    ],
+    "asset_delete": [
+     121.6,
+     183.2
+    ],
+    "import_settings": [
+     96.7,
+     150.5
+    ],
+    "material_modify": [
+     169.0,
+     214.2
+    ],
+    "time_settings": [
+     109.5,
+     160.6
+    ],
+    "read_csharp": [
+     6.3,
+     7.9
+    ],
+    "play_until_ready": [
+     870.1,
+     975.9
+    ],
+    "stop_until_ready": [
+     449.0,
+     570.8
+    ]
+   }
+  },
+  {
+   "run": "cal5",
+   "started_at": "2026-12-06T11:08:50.315223+00:00",
+   "unity": "6000.6.12f1",
+   "focus": "frontmost",
+   "discarded_focus_cycles": 2,
+   "results": {
+    "editor_state": [
+     6.4,
+     9.3
+    ],
+    "hierarchy": [
+     6.7,
+     8.0
+    ],
+    "find_gameobject": [
+     6.4,
+     8.1
+    ],
+    "transform": [
+     7.0,
+     9.0
+    ],
+    "position": [
+     6.7,
+     8.0
+    ],
+    "create_cube": [
+     6.6,
+     8.2
+    ],
+    "add_component": [
+     7.0,
+     24.8
+    ],
+    "remove_component": [
+     6.9,
+     8.9
+    ],
+    "delete_gameobject": [
+     6.7,
+     8.3
+    ],
+    "scene_info": [
+     6.6,
+     7.9
+    ],
+    "scene_save": [
+     49.5,
+     57.9
+    ],
+    "console": [
+     27.8,
+     50.9
+    ],
+    "screenshot": [
+     26.0,
+     32.8
+    ],
+    "material_search": [
+     7.8,
+     9.2
+    ],
+    "asset_copy": [
+     30.3,
+     37.3
+    ],
+    "asset_move": [
+     31.6,
+     44.7
+    ],
+    "asset_delete": [
+     28.4,
+     73.5
+    ],
+    "import_settings": [
+     6.7,
+     15.5
+    ],
+    "material_modify": [
+     14.2,
+     21.6
+    ],
+    "time_settings": [
+     6.8,
+     34.1
+    ],
+    "read_csharp": [
+     5.9,
+     7.2
+    ],
+    "play_until_ready": [
+     554.7,
+     593.0
+    ],
+    "stop_until_ready": [
+     232.8,
+     268.8
+    ]
+   }
+  },
+  {
+   "run": "cal5",
+   "started_at": "2026-12-06T11:10:00.999339+00:00",
+   "unity": "6000.6.12f1",
+   "focus": "background",
+   "discarded_focus_cycles": 0,
+   "results": {
+    "editor_state": [
+     168.6,
+     173.5
+    ],
+    "hierarchy": [
+     161.7,
+     178.7
+    ],
+    "find_gameobject": [
+     168.7,
+     176.3
+    ],
+    "transform": [
+     149.3,
+     177.4
+    ],
+    "position": [
+     161.5,
+     177.7
+    ],
+    "create_cube": [
+     166.0,
+     174.0
+    ],
+    "add_component": [
+     161.8,
+     177.7
+    ],
+    "remove_component": [
+     142.1,
+     173.5
+    ],
+    "delete_gameobject": [
+     170.6,
+     186.0
+    ],
+    "scene_info": [
+     152.4,
+     178.2
+    ],
+    "scene_save": [
+     220.6,
+     247.2
+    ],
+    "console": [
+     82.0,
+     154.1
+    ],
+    "screenshot": [
+     123.3,
+     213.4
+    ],
+    "material_search": [
+     90.2,
+     155.3
+    ],
+    "asset_copy": [
+     153.1,
+     220.2
+    ],
+    "asset_move": [
+     123.4,
+     173.2
+    ],
+    "asset_delete": [
+     123.2,
+     174.1
+    ],
+    "import_settings": [
+     100.8,
+     151.7
+    ],
+    "material_modify": [
+     84.2,
+     197.2
+    ],
+    "time_settings": [
+     106.1,
+     147.7
+    ],
+    "read_csharp": [
+     6.3,
+     7.4
+    ],
+    "play_until_ready": [
+     704.7,
+     955.4
+    ],
+    "stop_until_ready": [
+     395.3,
+     415.3
+    ]
+   }
+  },
+  {
+   "run": "cal6",
+   "started_at": "2026-12-06T11:13:11.410398+00:00",
+   "unity": "6000.3.30f1",
+   "focus": "frontmost",
+   "discarded_focus_cycles": 0,
+   "results": {
+    "editor_state": [
+     6.6,
+     8.3
+    ],
+    "hierarchy": [
+     7.0,
+     10.7
+    ],
+    "find_gameobject": [
+     6.4,
+     8.4
+    ],
+    "transform": [
+     7.1,
+     10.7
+    ],
+    "position": [
+     6.9,
+     8.5
+    ],
+    "create_cube": [
+     6.6,
+     8.3
+    ],
+    "add_component": [
+     7.0,
+     23.8
+    ],
+    "remove_component": [
+     7.2,
+     14.6
+    ],
+    "delete_gameobject": [
+     6.7,
+     13.3
+    ],
+    "scene_info": [
+     6.6,
+     7.9
+    ],
+    "scene_save": [
+     43.4,
+     249.1
+    ],
+    "console": [
+     8.5,
+     46.1
+    ],
+    "screenshot": [
+     25.4,
+     30.4
+    ],
+    "material_search": [
+     7.7,
+     9.5
+    ],
+    "asset_copy": [
+     29.3,
+     34.5
+    ],
+    "asset_move": [
+     47.9,
+     73.8
+    ],
+    "asset_delete": [
+     27.0,
+     71.8
+    ],
+    "import_settings": [
+     6.9,
+     53.2
+    ],
+    "material_modify": [
+     15.7,
+     18.6
+    ],
+    "time_settings": [
+     6.6,
+     30.1
+    ],
+    "read_csharp": [
+     5.8,
+     7.3
+    ],
+    "play_until_ready": [
+     559.1,
+     598.7
+    ],
+    "stop_until_ready": [
+     252.7,
+     271.7
+    ]
+   }
+  },
+  {
+   "run": "cal6",
+   "started_at": "2026-12-06T11:14:14.222639+00:00",
+   "unity": "6000.3.30f1",
+   "focus": "background",
+   "discarded_focus_cycles": 0,
+   "results": {
+    "editor_state": [
+     152.0,
+     217.5
+    ],
+    "hierarchy": [
+     152.3,
+     171.4
+    ],
+    "find_gameobject": [
+     155.1,
+     225.5
+    ],
+    "transform": [
+     159.6,
+     208.3
+    ],
+    "position": [
+     151.0,
+     178.6
+    ],
+    "create_cube": [
+     154.6,
+     172.2
+    ],
+    "add_component": [
+     152.6,
+     179.1
+    ],
+    "remove_component": [
+     157.3,
+     189.7
+    ],
+    "delete_gameobject": [
+     158.2,
+     193.0
+    ],
+    "scene_info": [
+     152.3,
+     171.8
+    ],
+    "scene_save": [
+     213.4,
+     244.2
+    ],
+    "console": [
+     148.6,
+     188.4
+    ],
+    "screenshot": [
+     202.7,
+     269.6
+    ],
+    "material_search": [
+     150.6,
+     181.3
+    ],
+    "asset_copy": [
+     198.6,
+     227.8
+    ],
+    "asset_move": [
+     151.5,
+     220.7
+    ],
+    "asset_delete": [
+     187.2,
+     228.0
+    ],
+    "import_settings": [
+     146.9,
+     213.6
+    ],
+    "material_modify": [
+     172.0,
+     253.8
+    ],
+    "time_settings": [
+     142.9,
+     167.4
+    ],
+    "read_csharp": [
+     6.7,
+     8.6
+    ],
+    "play_until_ready": [
+     964.8,
+     1072.9
+    ],
+    "stop_until_ready": [
+     609.2,
+     693.0
+    ]
+   }
+  },
+  {
+   "run": "cal6",
+   "started_at": "2026-12-06T11:18:12.605072+00:00",
+   "unity": "6000.6.12f1",
+   "focus": "frontmost",
+   "discarded_focus_cycles": 0,
+   "results": {
+    "editor_state": [
+     6.8,
+     10.1
+    ],
+    "hierarchy": [
+     7.0,
+     10.6
+    ],
+    "find_gameobject": [
+     6.6,
+     10.5
+    ],
+    "transform": [
+     7.3,
+     29.6
+    ],
+    "position": [
+     7.0,
+     10.5
+    ],
+    "create_cube": [
+     6.8,
+     8.4
+    ],
+    "add_component": [
+     7.3,
+     25.8
+    ],
+    "remove_component": [
+     8.3,
+     47.9
+    ],
+    "delete_gameobject": [
+     6.9,
+     45.0
+    ],
+    "scene_info": [
+     6.8,
+     9.1
+    ],
+    "scene_save": [
+     49.8,
+     62.3
+    ],
+    "console": [
+     96.6,
+     120.0
+    ],
+    "screenshot": [
+     25.8,
+     31.9
+    ],
+    "material_search": [
+     16.2,
+     128.2
+    ],
+    "asset_copy": [
+     30.4,
+     36.0
+    ],
+    "asset_move": [
+     42.1,
+     154.4
+    ],
+    "asset_delete": [
+     28.1,
+     37.5
+    ],
+    "import_settings": [
+     6.9,
+     129.3
+    ],
+    "material_modify": [
+     14.2,
+     17.6
+    ],
+    "time_settings": [
+     13.2,
+     93.2
+    ],
+    "read_csharp": [
+     5.9,
+     7.2
+    ],
+    "play_until_ready": [
+     573.5,
+     636.7
+    ],
+    "stop_until_ready": [
+     260.1,
+     302.5
+    ]
+   }
+  },
+  {
+   "run": "cal6",
+   "started_at": "2026-12-06T11:19:20.818422+00:00",
+   "unity": "6000.6.12f1",
+   "focus": "background",
+   "discarded_focus_cycles": 0,
+   "results": {
+    "editor_state": [
+     157.0,
+     216.6
+    ],
+    "hierarchy": [
+     155.7,
+     179.4
+    ],
+    "find_gameobject": [
+     152.1,
+     179.3
+    ],
+    "transform": [
+     155.6,
+     175.4
+    ],
+    "position": [
+     153.6,
+     169.8
+    ],
+    "create_cube": [
+     153.5,
+     165.5
+    ],
+    "add_component": [
+     153.1,
+     174.6
+    ],
+    "remove_component": [
+     152.2,
+     176.4
+    ],
+    "delete_gameobject": [
+     151.6,
+     176.6
+    ],
+    "scene_info": [
+     158.9,
+     177.3
+    ],
+    "scene_save": [
+     222.4,
+     240.9
+    ],
+    "console": [
+     88.9,
+     173.1
+    ],
+    "screenshot": [
+     184.2,
+     252.8
+    ],
+    "material_search": [
+     145.5,
+     175.9
+    ],
+    "asset_copy": [
+     193.5,
+     279.1
+    ],
+    "asset_move": [
+     168.1,
+     218.0
+    ],
+    "asset_delete": [
+     187.6,
+     243.5
+    ],
+    "import_settings": [
+     152.2,
+     184.9
+    ],
+    "material_modify": [
+     169.2,
+     242.2
+    ],
+    "time_settings": [
+     151.2,
+     230.4
+    ],
+    "read_csharp": [
+     6.3,
+     9.0
+    ],
+    "play_until_ready": [
+     873.3,
+     920.6
+    ],
+    "stop_until_ready": [
+     500.0,
+     555.4
+    ]
+   }
+  },
+  {
+   "run": "cal7",
+   "started_at": "2026-12-06T11:23:01.207071+00:00",
+   "unity": "6000.3.30f1",
+   "focus": "frontmost",
+   "discarded_focus_cycles": 0,
+   "results": {
+    "editor_state": [
+     6.6,
+     8.0
+    ],
+    "hierarchy": [
+     6.9,
+     9.7
+    ],
+    "find_gameobject": [
+     6.6,
+     10.3
+    ],
+    "transform": [
+     7.3,
+     10.6
+    ],
+    "position": [
+     6.9,
+     11.3
+    ],
+    "create_cube": [
+     7.1,
+     9.0
+    ],
+    "add_component": [
+     7.4,
+     32.3
+    ],
+    "remove_component": [
+     7.8,
+     48.5
+    ],
+    "delete_gameobject": [
+     7.0,
+     41.4
+    ],
+    "scene_info": [
+     6.7,
+     9.3
+    ],
+    "scene_save": [
+     43.0,
+     427.7
+    ],
+    "console": [
+     38.6,
+     130.2
+    ],
+    "screenshot": [
+     25.6,
+     29.1
+    ],
+    "material_search": [
+     9.0,
+     120.1
+    ],
+    "asset_copy": [
+     29.0,
+     35.4
+    ],
+    "asset_move": [
+     29.7,
+     156.4
+    ],
+    "asset_delete": [
+     27.0,
+     31.3
+    ],
+    "import_settings": [
+     6.6,
+     123.1
+    ],
+    "material_modify": [
+     15.6,
+     18.2
+    ],
+    "time_settings": [
+     7.1,
+     88.7
+    ],
+    "read_csharp": [
+     5.8,
+     7.5
+    ],
+    "play_until_ready": [
+     580.4,
+     612.4
+    ],
+    "stop_until_ready": [
+     265.5,
+     302.9
+    ]
+   }
+  },
+  {
+   "run": "cal7",
+   "started_at": "2026-12-06T11:24:09.003512+00:00",
+   "unity": "6000.3.30f1",
+   "focus": "background",
+   "discarded_focus_cycles": 0,
+   "results": {
+    "editor_state": [
+     150.1,
+     182.0
+    ],
+    "hierarchy": [
+     157.9,
+     201.8
+    ],
+    "find_gameobject": [
+     157.4,
+     175.1
+    ],
+    "transform": [
+     157.1,
+     179.4
+    ],
+    "position": [
+     154.7,
+     174.6
+    ],
+    "create_cube": [
+     156.6,
+     206.2
+    ],
+    "add_component": [
+     154.1,
+     176.2
+    ],
+    "remove_component": [
+     151.8,
+     180.9
+    ],
+    "delete_gameobject": [
+     148.7,
+     188.7
+    ],
+    "scene_info": [
+     150.9,
+     178.1
+    ],
+    "scene_save": [
+     220.1,
+     285.7
+    ],
+    "console": [
+     153.6,
+     181.4
+    ],
+    "screenshot": [
+     182.4,
+     217.4
+    ],
+    "material_search": [
+     149.9,
+     197.1
+    ],
+    "asset_copy": [
+     204.2,
+     283.9
+    ],
+    "asset_move": [
+     190.9,
+     233.1
+    ],
+    "asset_delete": [
+     164.6,
+     225.6
+    ],
+    "import_settings": [
+     153.2,
+     222.7
+    ],
+    "material_modify": [
+     173.1,
+     241.3
+    ],
+    "time_settings": [
+     137.7,
+     232.3
+    ],
+    "read_csharp": [
+     7.2,
+     9.2
+    ],
+    "play_until_ready": [
+     978.8,
+     1049.5
+    ],
+    "stop_until_ready": [
+     603.6,
+     714.8
+    ]
+   }
+  },
+  {
+   "run": "cal7",
+   "started_at": "2026-12-06T11:28:07.546010+00:00",
+   "unity": "6000.6.12f1",
+   "focus": "frontmost",
+   "discarded_focus_cycles": 0,
+   "results": {
+    "editor_state": [
+     6.6,
+     9.2
+    ],
+    "hierarchy": [
+     6.8,
+     8.4
+    ],
+    "find_gameobject": [
+     6.5,
+     9.1
+    ],
+    "transform": [
+     7.1,
+     8.4
+    ],
+    "position": [
+     6.8,
+     8.1
+    ],
+    "create_cube": [
+     6.7,
+     8.6
+    ],
+    "add_component": [
+     7.1,
+     51.7
+    ],
+    "remove_component": [
+     7.5,
+     37.5
+    ],
+    "delete_gameobject": [
+     7.2,
+     26.3
+    ],
+    "scene_info": [
+     6.7,
+     12.1
+    ],
+    "scene_save": [
+     49.3,
+     161.1
+    ],
+    "console": [
+     10.2,
+     127.0
+    ],
+    "screenshot": [
+     26.1,
+     37.8
+    ],
+    "material_search": [
+     13.5,
+     115.2
+    ],
+    "asset_copy": [
+     30.1,
+     44.0
+    ],
+    "asset_move": [
+     29.3,
+     157.6
+    ],
+    "asset_delete": [
+     28.2,
+     160.7
+    ],
+    "import_settings": [
+     7.0,
+     130.1
+    ],
+    "material_modify": [
+     14.0,
+     29.6
+    ],
+    "time_settings": [
+     7.8,
+     77.5
+    ],
+    "read_csharp": [
+     5.8,
+     7.3
+    ],
+    "play_until_ready": [
+     510.2,
+     624.2
+    ],
+    "stop_until_ready": [
+     253.9,
+     303.3
+    ]
+   }
+  },
+  {
+   "run": "cal7",
+   "started_at": "2026-12-06T11:29:13.222883+00:00",
+   "unity": "6000.6.12f1",
+   "focus": "background",
+   "discarded_focus_cycles": 0,
+   "results": {
+    "editor_state": [
+     156.7,
+     177.1
+    ],
+    "hierarchy": [
+     156.6,
+     171.9
+    ],
+    "find_gameobject": [
+     150.9,
+     177.7
+    ],
+    "transform": [
+     153.6,
+     172.5
+    ],
+    "position": [
+     150.8,
+     180.1
+    ],
+    "create_cube": [
+     153.7,
+     170.4
+    ],
+    "add_component": [
+     152.7,
+     166.1
+    ],
+    "remove_component": [
+     152.6,
+     168.1
+    ],
+    "delete_gameobject": [
+     150.6,
+     171.7
+    ],
+    "scene_info": [
+     157.6,
+     177.0
+    ],
+    "scene_save": [
+     221.7,
+     253.1
+    ],
+    "console": [
+     149.1,
+     198.6
+    ],
+    "screenshot": [
+     179.0,
+     263.3
+    ],
+    "material_search": [
+     142.7,
+     184.7
+    ],
+    "asset_copy": [
+     196.7,
+     238.5
+    ],
+    "asset_move": [
+     159.0,
+     270.6
+    ],
+    "asset_delete": [
+     180.1,
+     232.7
+    ],
+    "import_settings": [
+     151.4,
+     195.5
+    ],
+    "material_modify": [
+     181.5,
+     253.9
+    ],
+    "time_settings": [
+     127.8,
+     236.2
+    ],
+    "read_csharp": [
+     7.4,
+     8.9
+    ],
+    "play_until_ready": [
+     880.4,
+     952.3
+    ],
+    "stop_until_ready": [
+     497.6,
+     577.6
+    ]
+   }
+  },
+  {
+   "run": "cal8",
+   "started_at": "2026-12-06T11:32:57.143378+00:00",
+   "unity": "6000.3.30f1",
+   "focus": "frontmost",
+   "discarded_focus_cycles": 0,
+   "results": {
+    "editor_state": [
+     6.7,
+     8.9
+    ],
+    "hierarchy": [
+     6.9,
+     11.3
+    ],
+    "find_gameobject": [
+     6.6,
+     8.4
+    ],
+    "transform": [
+     7.3,
+     11.2
+    ],
+    "position": [
+     6.8,
+     9.4
+    ],
+    "create_cube": [
+     6.8,
+     10.6
+    ],
+    "add_component": [
+     8.1,
+     72.8
+    ],
+    "remove_component": [
+     8.0,
+     24.8
+    ],
+    "delete_gameobject": [
+     7.0,
+     42.2
+    ],
+    "scene_info": [
+     6.9,
+     10.8
+    ],
+    "scene_save": [
+     42.8,
+     121.3
+    ],
+    "console": [
+     38.4,
+     124.1
+    ],
+    "screenshot": [
+     25.6,
+     31.3
+    ],
+    "material_search": [
+     9.0,
+     122.0
+    ],
+    "asset_copy": [
+     29.3,
+     32.8
+    ],
+    "asset_move": [
+     32.7,
+     155.6
+    ],
+    "asset_delete": [
+     27.0,
+     31.4
+    ],
+    "import_settings": [
+     6.9,
+     129.3
+    ],
+    "material_modify": [
+     15.8,
+     31.0
+    ],
+    "time_settings": [
+     13.9,
+     94.4
+    ],
+    "read_csharp": [
+     5.7,
+     7.0
+    ],
+    "play_until_ready": [
+     559.7,
+     591.0
+    ],
+    "stop_until_ready": [
+     281.7,
+     296.7
+    ]
+   }
+  },
+  {
+   "run": "cal8",
+   "started_at": "2026-12-06T11:34:04.699645+00:00",
+   "unity": "6000.3.30f1",
+   "focus": "background",
+   "discarded_focus_cycles": 0,
+   "results": {
+    "editor_state": [
+     156.2,
+     223.3
+    ],
+    "hierarchy": [
+     163.0,
+     204.2
+    ],
+    "find_gameobject": [
+     152.3,
+     179.1
+    ],
+    "transform": [
+     159.4,
+     181.4
+    ],
+    "position": [
+     155.3,
+     176.7
+    ],
+    "create_cube": [
+     154.6,
+     178.1
+    ],
+    "add_component": [
+     148.1,
+     219.6
+    ],
+    "remove_component": [
+     152.9,
+     177.7
+    ],
+    "delete_gameobject": [
+     151.9,
+     180.9
+    ],
+    "scene_info": [
+     148.0,
+     170.0
+    ],
+    "scene_save": [
+     216.1,
+     255.6
+    ],
+    "console": [
+     145.5,
+     187.4
+    ],
+    "screenshot": [
+     194.1,
+     269.1
+    ],
+    "material_search": [
+     131.6,
+     197.7
+    ],
+    "asset_copy": [
+     196.3,
+     251.4
+    ],
+    "asset_move": [
+     185.2,
+     288.8
+    ],
+    "asset_delete": [
+     182.8,
+     227.3
+    ],
+    "import_settings": [
+     147.5,
+     193.7
+    ],
+    "material_modify": [
+     171.4,
+     194.4
+    ],
+    "time_settings": [
+     148.4,
+     177.4
+    ],
+    "read_csharp": [
+     7.7,
+     9.2
+    ],
+    "play_until_ready": [
+     971.2,
+     1023.7
+    ],
+    "stop_until_ready": [
+     577.2,
+     726.8
+    ]
+   }
+  },
+  {
+   "run": "cal8",
+   "started_at": "2026-12-06T11:38:07.230158+00:00",
+   "unity": "6000.6.12f1",
+   "focus": "frontmost",
+   "discarded_focus_cycles": 0,
+   "results": {
+    "editor_state": [
+     6.6,
+     9.3
+    ],
+    "hierarchy": [
+     7.0,
+     10.3
+    ],
+    "find_gameobject": [
+     6.8,
+     11.6
+    ],
+    "transform": [
+     7.4,
+     14.2
+    ],
+    "position": [
+     6.8,
+     10.4
+    ],
+    "create_cube": [
+     6.8,
+     9.1
+    ],
+    "add_component": [
+     7.3,
+     52.3
+    ],
+    "remove_component": [
+     9.6,
+     39.0
+    ],
+    "delete_gameobject": [
+     7.3,
+     48.3
+    ],
+    "scene_info": [
+     6.8,
+     10.9
+    ],
+    "scene_save": [
+     49.1,
+     242.3
+    ],
+    "console": [
+     67.8,
+     121.9
+    ],
+    "screenshot": [
+     26.2,
+     39.0
+    ],
+    "material_search": [
+     10.0,
+     119.7
+    ],
+    "asset_copy": [
+     30.1,
+     46.6
+    ],
+    "asset_move": [
+     40.1,
+     157.7
+    ],
+    "asset_delete": [
+     28.2,
+     158.5
+    ],
+    "import_settings": [
+     6.9,
+     129.1
+    ],
+    "material_modify": [
+     14.4,
+     23.8
+    ],
+    "time_settings": [
+     7.8,
+     89.2
+    ],
+    "read_csharp": [
+     6.0,
+     8.0
+    ],
+    "play_until_ready": [
+     507.8,
+     628.6
+    ],
+    "stop_until_ready": [
+     242.1,
+     292.4
+    ]
+   }
+  },
+  {
+   "run": "cal8",
+   "started_at": "2026-12-06T11:39:15.519805+00:00",
+   "unity": "6000.6.12f1",
+   "focus": "background",
+   "discarded_focus_cycles": 0,
+   "results": {
+    "editor_state": [
+     151.5,
+     220.4
+    ],
+    "hierarchy": [
+     152.9,
+     176.1
+    ],
+    "find_gameobject": [
+     155.2,
+     177.1
+    ],
+    "transform": [
+     157.4,
+     181.0
+    ],
+    "position": [
+     153.7,
+     165.1
+    ],
+    "create_cube": [
+     152.5,
+     175.0
+    ],
+    "add_component": [
+     153.7,
+     175.9
+    ],
+    "remove_component": [
+     153.5,
+     172.8
+    ],
+    "delete_gameobject": [
+     151.8,
+     175.9
+    ],
+    "scene_info": [
+     160.0,
+     180.6
+    ],
+    "scene_save": [
+     220.8,
+     232.9
+    ],
+    "console": [
+     151.7,
+     180.5
+    ],
+    "screenshot": [
+     185.7,
+     260.8
+    ],
+    "material_search": [
+     154.8,
+     211.1
+    ],
+    "asset_copy": [
+     197.9,
+     291.0
+    ],
+    "asset_move": [
+     170.8,
+     220.4
+    ],
+    "asset_delete": [
+     176.0,
+     223.8
+    ],
+    "import_settings": [
+     129.6,
+     190.2
+    ],
+    "material_modify": [
+     179.0,
+     234.4
+    ],
+    "time_settings": [
+     143.5,
+     229.4
+    ],
+    "read_csharp": [
+     6.8,
+     8.8
+    ],
+    "play_until_ready": [
+     878.6,
+     921.0
+    ],
+    "stop_until_ready": [
+     493.2,
+     571.4
+    ]
+   }
+  },
+  {
+   "run": "cal9",
+   "started_at": "2026-12-06T11:42:58.426588+00:00",
+   "unity": "6000.3.30f1",
+   "focus": "frontmost",
+   "discarded_focus_cycles": 0,
+   "results": {
+    "editor_state": [
+     6.6,
+     11.2
+    ],
+    "hierarchy": [
+     7.1,
+     11.0
+    ],
+    "find_gameobject": [
+     6.5,
+     11.1
+    ],
+    "transform": [
+     7.2,
+     14.4
+    ],
+    "position": [
+     6.8,
+     9.5
+    ],
+    "create_cube": [
+     6.7,
+     11.2
+    ],
+    "add_component": [
+     7.1,
+     51.5
+    ],
+    "remove_component": [
+     7.5,
+     50.3
+    ],
+    "delete_gameobject": [
+     6.8,
+     48.2
+    ],
+    "scene_info": [
+     6.8,
+     9.2
+    ],
+    "scene_save": [
+     43.0,
+     63.3
+    ],
+    "console": [
+     29.4,
+     128.0
+    ],
+    "screenshot": [
+     25.4,
+     30.0
+    ],
+    "material_search": [
+     17.3,
+     106.2
+    ],
+    "asset_copy": [
+     29.1,
+     33.4
+    ],
+    "asset_move": [
+     29.6,
+     157.5
+    ],
+    "asset_delete": [
+     27.1,
+     151.2
+    ],
+    "import_settings": [
+     6.8,
+     16.7
+    ],
+    "material_modify": [
+     15.6,
+     24.9
+    ],
+    "time_settings": [
+     7.8,
+     83.6
+    ],
+    "read_csharp": [
+     5.8,
+     7.0
+    ],
+    "play_until_ready": [
+     565.7,
+     597.8
+    ],
+    "stop_until_ready": [
+     281.6,
+     308.7
+    ]
+   }
+  },
+  {
+   "run": "cal9",
+   "started_at": "2026-12-06T11:44:06.129598+00:00",
+   "unity": "6000.3.30f1",
+   "focus": "background",
+   "discarded_focus_cycles": 0,
+   "results": {
+    "editor_state": [
+     156.1,
+     220.8
+    ],
+    "hierarchy": [
+     159.1,
+     202.6
+    ],
+    "find_gameobject": [
+     153.0,
+     174.9
+    ],
+    "transform": [
+     164.7,
+     213.7
+    ],
+    "position": [
+     153.1,
+     175.3
+    ],
+    "create_cube": [
+     153.2,
+     179.5
+    ],
+    "add_component": [
+     159.2,
+     175.0
+    ],
+    "remove_component": [
+     155.4,
+     171.7
+    ],
+    "delete_gameobject": [
+     146.8,
+     190.4
+    ],
+    "scene_info": [
+     150.6,
+     197.5
+    ],
+    "scene_save": [
+     220.2,
+     235.3
+    ],
+    "console": [
+     146.4,
+     185.4
+    ],
+    "screenshot": [
+     191.2,
+     284.5
+    ],
+    "material_search": [
+     139.4,
+     176.6
+    ],
+    "asset_copy": [
+     197.7,
+     270.2
+    ],
+    "asset_move": [
+     193.6,
+     270.8
+    ],
+    "asset_delete": [
+     154.7,
+     238.1
+    ],
+    "import_settings": [
+     148.5,
+     183.3
+    ],
+    "material_modify": [
+     173.6,
+     244.3
+    ],
+    "time_settings": [
+     146.7,
+     181.9
+    ],
+    "read_csharp": [
+     6.7,
+     8.8
+    ],
+    "play_until_ready": [
+     987.5,
+     1099.8
+    ],
+    "stop_until_ready": [
+     608.0,
+     728.1
+    ]
+   }
+  },
+  {
+   "run": "cal9",
+   "started_at": "2026-12-06T11:48:04.769966+00:00",
+   "unity": "6000.6.12f1",
+   "focus": "frontmost",
+   "discarded_focus_cycles": 0,
+   "results": {
+    "editor_state": [
+     6.6,
+     17.7
+    ],
+    "hierarchy": [
+     6.7,
+     9.1
+    ],
+    "find_gameobject": [
+     6.5,
+     9.0
+    ],
+    "transform": [
+     7.1,
+     13.0
+    ],
+    "position": [
+     6.8,
+     8.5
+    ],
+    "create_cube": [
+     6.8,
+     13.9
+    ],
+    "add_component": [
+     7.2,
+     71.0
+    ],
+    "remove_component": [
+     8.0,
+     26.9
+    ],
+    "delete_gameobject": [
+     7.2,
+     37.5
+    ],
+    "scene_info": [
+     6.9,
+     14.0
+    ],
+    "scene_save": [
+     49.0,
+     69.8
+    ],
+    "console": [
+     91.8,
+     119.7
+    ],
+    "screenshot": [
+     25.6,
+     32.5
+    ],
+    "material_search": [
+     86.4,
+     120.3
+    ],
+    "asset_copy": [
+     30.0,
+     39.8
+    ],
+    "asset_move": [
+     34.5,
+     158.5
+    ],
+    "asset_delete": [
+     28.3,
+     160.4
+    ],
+    "import_settings": [
+     7.1,
+     131.8
+    ],
+    "material_modify": [
+     14.1,
+     17.9
+    ],
+    "time_settings": [
+     7.1,
+     52.4
+    ],
+    "read_csharp": [
+     5.7,
+     7.3
+    ],
+    "play_until_ready": [
+     504.5,
+     641.5
+    ],
+    "stop_until_ready": [
+     254.8,
+     302.2
+    ]
+   }
+  },
+  {
+   "run": "cal9",
+   "started_at": "2026-12-06T11:49:11.880626+00:00",
+   "unity": "6000.6.12f1",
+   "focus": "background",
+   "discarded_focus_cycles": 0,
+   "results": {
+    "editor_state": [
+     152.8,
+     223.0
+    ],
+    "hierarchy": [
+     155.7,
+     170.4
+    ],
+    "find_gameobject": [
+     149.9,
+     166.9
+    ],
+    "transform": [
+     155.5,
+     178.4
+    ],
+    "position": [
+     148.6,
+     164.5
+    ],
+    "create_cube": [
+     154.1,
+     174.9
+    ],
+    "add_component": [
+     152.7,
+     165.7
+    ],
+    "remove_component": [
+     153.2,
+     170.8
+    ],
+    "delete_gameobject": [
+     150.3,
+     170.2
+    ],
+    "scene_info": [
+     154.9,
+     172.6
+    ],
+    "scene_save": [
+     222.5,
+     245.4
+    ],
+    "console": [
+     150.1,
+     212.2
+    ],
+    "screenshot": [
+     190.7,
+     280.1
+    ],
+    "material_search": [
+     148.7,
+     231.5
+    ],
+    "asset_copy": [
+     204.4,
+     271.0
+    ],
+    "asset_move": [
+     184.6,
+     219.1
+    ],
+    "asset_delete": [
+     174.6,
+     241.0
+    ],
+    "import_settings": [
+     157.4,
+     196.9
+    ],
+    "material_modify": [
+     185.4,
+     249.2
+    ],
+    "time_settings": [
+     142.2,
+     276.3
+    ],
+    "read_csharp": [
+     6.8,
+     9.6
+    ],
+    "play_until_ready": [
+     875.3,
+     925.2
+    ],
+    "stop_until_ready": [
+     522.1,
+     560.4
+    ]
+   }
+  }
+ ]
+}
