@@ -128,7 +128,7 @@ irm https://raw.githubusercontent.com/akiojin/unity-cli/main/scripts/install.ps1
 `~/.unity/tools/unity-cli/{rid}/` に取得し、導入前にリリースの `SHA256SUMS` で検証します。
 ハッシュが一致しない場合は導入を中止し、既存のバイナリには触れません。
 `install.sh` は `~/.local/bin/unity-cli` にシンボリックリンクを作り、`install.ps1` は
-managed ディレクトリをユーザーの `PATH` に追加します。`UNITY_CLI_VERSION=v0.19.1` で
+managed ディレクトリをユーザーの `PATH` に追加します。`UNITY_CLI_VERSION=v0.20.0` で
 リリースを固定できます。導入後は CLI がバックグラウンドで自動更新を確認し、
 更新も同じチェックサムで検証されます。
 

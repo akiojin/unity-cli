@@ -137,7 +137,7 @@ Both installers download the release binary into the managed layout
 `SHA256SUMS` before installing; a checksum mismatch aborts the install and
 leaves the existing binary untouched. `install.sh` symlinks it to
 `~/.local/bin/unity-cli`; `install.ps1` adds the managed directory to the user
-`PATH`. Set `UNITY_CLI_VERSION=v0.19.1` to pin a release. After the initial
+`PATH`. Set `UNITY_CLI_VERSION=v0.20.0` to pin a release. After the initial
 install the CLI checks for updates automatically in the background, and every
 update is verified against the same checksums.
 

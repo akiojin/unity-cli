@@ -1,3 +1,61 @@
+## [0.20.0] - 2026-12-07
+
+### 🚀 Features
+
+- *(runtime)* Call tools in a built Development Player. Define
+  `UNITY_CLI_RUNTIME` to compile the new `UnityCliBridge.RuntimeBridge`
+  assembly into the Player, then address it with `--target player`. The
+  Player publishes a token-authenticated loopback endpoint under
+  `~/.unity-cli/players/` and serves `ping`, `list_tools`, `get_logs`,
+  `clear_logs`, `get_hierarchy`, `find_gameobject`, `get_gameobject_details`,
+  `get_component_values`, `take_screenshot` and `quit_player`, plus custom
+  `[UnityCliTool]` methods whose `Targets` include `Player`
+  ([#577](https://github.com/akiojin/unity-cli/issues/577), [#579](https://github.com/akiojin/unity-cli/pull/579), [#580](https://github.com/akiojin/unity-cli/pull/580)).
+- *(package)* `package import` imports a local `.unitypackage` or a cached
+  Asset Store package without prompts and waits for import, compilation and
+  domain reload to finish ([#563](https://github.com/akiojin/unity-cli/pull/563)).
+- *(package)* `package asset-store-open`, `asset-store-wait` and
+  `asset-store-import` open My Assets, wait for a manually downloaded package
+  to reach the cache and import it
+  ([#565](https://github.com/akiojin/unity-cli/issues/565), [#566](https://github.com/akiojin/unity-cli/pull/566)).
+
+### 🐛 Bug Fixes
+
+- *(runtime)* Keep the runtime bridge out of non-Development builds. The
+  `RuntimeBridge` assembly and its build stamp are now compiled only into
+  Development Builds (and the Editor), so
+  `UnityCliRuntime.AllowInNonDevelopmentBuilds` no longer has an effect and is
+  obsolete. Game code that uses `UnityCliRuntime` must be wrapped in
+  `#if DEVELOPMENT_BUILD || UNITY_EDITOR` ([#581](https://github.com/akiojin/unity-cli/issues/581), [#583](https://github.com/akiojin/unity-cli/pull/583)).
+- *(bridge)* `build_player` no longer stays `queued` forever when the Editor
+  is in the background, which also left every later command failing with
+  `BUILD_BUSY` ([#578](https://github.com/akiojin/unity-cli/issues/578), [#580](https://github.com/akiojin/unity-cli/pull/580)).
+- *(input)* Presses and releases sent with `input_keyboard`, `input_mouse`
+  and `input_gamepad` in Play Mode are now visible to game code that polls
+  `wasPressedThisFrame` / `wasReleasedThisFrame` in `Update()`
+  ([#570](https://github.com/akiojin/unity-cli/issues/570), [#582](https://github.com/akiojin/unity-cli/pull/582)).
+- *(input)* Virtual mouse, gamepad and touchscreen devices added for input
+  simulation are removed when Play Mode ends instead of accumulating one more
+  set per Play session
+  ([#584](https://github.com/akiojin/unity-cli/issues/584),
+  [#585](https://github.com/akiojin/unity-cli/pull/585)).
+- *(editor)* Identify and close Windows Editors reliably when the project
+  path contains non-ASCII characters, and let an accepted quit finish ahead
+  of pending commands ([#550](https://github.com/akiojin/unity-cli/pull/550)).
+- *(lsp)* Recover from a failed automatic C# LSP installation on Windows and
+  report its state and recovery command in `lsp doctor` ([#561](https://github.com/akiojin/unity-cli/pull/561)).
+- *(lsp)* Show the port, OS error and recovery steps in `lspd status` and
+  `lsp doctor` when the Windows LSP daemon cannot bind ([#556](https://github.com/akiojin/unity-cli/pull/556)).
+- *(release)* Restore the Apple Silicon release build by linking the ONNX
+  Runtime against compiler-rt ([#555](https://github.com/akiojin/unity-cli/pull/555)).
+- *(deps)* Bump cargo and npm dependency groups
+  ([#568](https://github.com/akiojin/unity-cli/pull/568), [#569](https://github.com/akiojin/unity-cli/pull/569), [#573](https://github.com/akiojin/unity-cli/pull/573), [#574](https://github.com/akiojin/unity-cli/pull/574), [#576](https://github.com/akiojin/unity-cli/pull/576)).
+
+### 📚 Documentation
+
+- *(readme)* Sync tool catalog counts and translations ([#572](https://github.com/akiojin/unity-cli/pull/572)).
+- *(skills)* Complete setup and prerequisite guidance ([#558](https://github.com/akiojin/unity-cli/pull/558)).
+
 ## [0.19.1] - 2026-11-10
 
 ### 🐛 Bug Fixes
