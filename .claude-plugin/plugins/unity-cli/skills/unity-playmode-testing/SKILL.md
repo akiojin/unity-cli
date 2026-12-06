@@ -118,6 +118,13 @@ frames before release; sequence `delayBetween` is milliseconds. Device state alo
 is not evidence of a gameplay notification. For gamepad sticks, x/y specify
 individual processed axes; a diagonally processed Vector2 can differ.
 
+In Play Mode with dynamic input updates (the default), keyboard, mouse and gamepad
+changes are applied in the game's next input update. Game code that polls
+`wasPressedThisFrame` / `wasReleasedThisFrame` in `Update()` sees each press and
+release once, and action callbacks fire in that same update, so allow a frame before
+reading the result. With fixed or manual update modes the change is applied
+immediately: actions are notified, but polled press/release edges are not reported.
+
 ### Video and PNG sequences
 
 Requires a graphics-enabled Editor, a visible Game View, and Unity Recorder

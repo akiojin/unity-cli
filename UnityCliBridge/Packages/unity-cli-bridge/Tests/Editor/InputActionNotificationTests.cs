@@ -73,7 +73,18 @@ namespace UnityCliBridge.Tests
                             {
                                 ["action"] = "button", ["button"] = "a", ["buttonAction"] = action
                             }));
-                            yield return null;
+                            // With dynamic updates the change reaches the game in the player's
+                            // next input update (#570), and Editor ticks can outpace player
+                            // frames when the frame rate is capped.
+                            var expected = action == "press" ? 1f : 0f;
+                            var deadline = EditorApplication.timeSinceStartup + 2;
+                            do
+                            {
+                                yield return null;
+                            }
+                            while (EditorApplication.timeSinceStartup < deadline &&
+                                   !(keyboardValues.Contains(expected) && mouseValues.Contains(expected) &&
+                                     gamepadValues.Contains(expected)));
                         }
 
                         foreach (var values in new[] { keyboardValues, mouseValues, gamepadValues })
@@ -139,6 +150,9 @@ namespace UnityCliBridge.Tests
                     {
                         ["action"] = "stick", ["stick"] = "left", ["x"] = 0.5f, ["y"] = 0.75f
                     }));
+                    // With dynamic updates the change is applied by the player's next input
+                    // update (#570); run it here in place of the game.
+                    InputSystem.Update();
                     var gamepad = Gamepad.current;
                     Assert.IsNotNull(gamepad);
                     var heldStick = gamepad.leftStick.ReadValue();
@@ -149,6 +163,8 @@ namespace UnityCliBridge.Tests
                         {
                             ["action"] = "button", ["button"] = "a", ["buttonAction"] = action
                         }));
+                        InputSystem.Update();
+                        Assert.AreEqual(action == "press", gamepad.buttonSouth.isPressed, $"A not applied in {updateMode} during A {action}");
                         Assert.IsTrue(gamepad.buttonEast.isPressed, $"Held B lost in {updateMode} during A {action}");
                         Assert.AreEqual(heldStick, gamepad.leftStick.ReadValue(), $"Held stick lost in {updateMode} during A {action}");
                     }
