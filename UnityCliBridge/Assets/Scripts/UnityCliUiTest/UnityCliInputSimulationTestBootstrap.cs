@@ -38,10 +38,17 @@ namespace UnityCliBridge.TestScenes
         public bool MouseLeftPressed { get; private set; }
         public int MousePresses { get; private set; }
         public int MouseReleases { get; private set; }
+        // Counted only from wasPressedThisFrame / wasReleasedThisFrame. MousePresses and
+        // GamepadButtonPresses also count held-state transitions, so they cannot tell
+        // whether polling game code saw the edge.
+        public int MousePolledPresses { get; private set; }
+        public int MousePolledReleases { get; private set; }
         public Vector2 MouseScroll { get; private set; }
         public bool GamepadButtonA { get; private set; }
         public int GamepadButtonPresses { get; private set; }
         public int GamepadButtonReleases { get; private set; }
+        public int GamepadPolledPresses { get; private set; }
+        public int GamepadPolledReleases { get; private set; }
         public Vector2 GamepadLeftStick { get; private set; }
         public float GamepadLeftTrigger { get; private set; }
         public Vector2 GamepadDpad { get; private set; }
@@ -180,6 +187,24 @@ namespace UnityCliBridge.TestScenes
                 GamepadLeftStick = gamepad.leftStick.ReadValue();
                 GamepadLeftTrigger = gamepad.leftTrigger.ReadValue();
                 GamepadDpad = gamepad.dpad.ReadValue();
+            }
+
+            // Poll every simulated device: the most active one above changes from frame to
+            // frame, and a button that was just released is no longer the most active.
+            foreach (var polledMouse in PreferSimulatedDevices(
+                         InputSystem.devices.OfType<Mouse>().Where(device => device != null && device.added),
+                         VirtualMouseNamePrefix))
+            {
+                if (polledMouse.leftButton.wasPressedThisFrame) MousePolledPresses++;
+                if (polledMouse.leftButton.wasReleasedThisFrame) MousePolledReleases++;
+            }
+
+            foreach (var polledGamepad in PreferSimulatedDevices(
+                         InputSystem.devices.OfType<Gamepad>().Where(device => device != null && device.added),
+                         VirtualGamepadNamePrefix))
+            {
+                if (polledGamepad.buttonSouth.wasPressedThisFrame) GamepadPolledPresses++;
+                if (polledGamepad.buttonSouth.wasReleasedThisFrame) GamepadPolledReleases++;
             }
 
             var touchscreen = PreferSimulatedDevices(
@@ -658,10 +683,14 @@ namespace UnityCliBridge.TestScenes
             _statusBuilder.AppendLine("MouseLeftPressed=" + MouseLeftPressed);
             _statusBuilder.AppendLine("MousePresses=" + MousePresses);
             _statusBuilder.AppendLine("MouseReleases=" + MouseReleases);
+            _statusBuilder.AppendLine("MousePolledPresses=" + MousePolledPresses);
+            _statusBuilder.AppendLine("MousePolledReleases=" + MousePolledReleases);
             _statusBuilder.AppendLine(string.Format("MouseScroll={0:0.0},{1:0.0}", MouseScroll.x, MouseScroll.y));
             _statusBuilder.AppendLine("GamepadButtonA=" + GamepadButtonA);
             _statusBuilder.AppendLine("GamepadButtonPresses=" + GamepadButtonPresses);
             _statusBuilder.AppendLine("GamepadButtonReleases=" + GamepadButtonReleases);
+            _statusBuilder.AppendLine("GamepadPolledPresses=" + GamepadPolledPresses);
+            _statusBuilder.AppendLine("GamepadPolledReleases=" + GamepadPolledReleases);
             _statusBuilder.AppendLine(string.Format("GamepadLeftStick={0:0.00},{1:0.00}", GamepadLeftStick.x, GamepadLeftStick.y));
             _statusBuilder.AppendLine("GamepadLeftTrigger=" + GamepadLeftTrigger.ToString("0.00"));
             _statusBuilder.AppendLine(string.Format("GamepadDpad={0:0.00},{1:0.00}", GamepadDpad.x, GamepadDpad.y));
