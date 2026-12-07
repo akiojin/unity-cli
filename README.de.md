@@ -171,7 +171,7 @@ Wenn `~/.local/bin` nicht im PATH ist, fugen Sie Folgendes zu Ihrem Shell Profil
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
-Setzen Sie `UNITY_CLI_NO_AUTO_UPDATE=1`, um Auto Updates zu deaktivieren.
+Um Auto Updates zu deaktivieren, schalten Sie im Unity Editor unter Project Settings > Unity CLI Bridge **Auto-update unity-cli** aus. Die Einstellung liegt in den EditorPrefs (Schluessel `UnityCli.Cli.AutoUpdate`), gilt also fuer alle Projekte auf diesem Rechner und wird nicht ueber die Versionsverwaltung geteilt. `UNITY_CLI_NO_AUTO_UPDATE=1` deaktiviert Auto Updates unabhaengig von dieser Einstellung. `unity-cli cli doctor` zeigt den wirksamen Wert und seine Herkunft (`autoUpdate`).
 
 #### Paketmanager
 
@@ -333,7 +333,7 @@ Externe Beitrage zielen auf den Branch `develop`. Lesen Sie
 | `UNITY_CLI_TOOLS_ROOT` | Root Verzeichnis fur heruntergeladene Tools | OS default |
 | `UNITY_CLI_UNITYD_PORT` | Windows unityd Loopback TCP Port (Client und Daemon) | `6422` |
 | `UNITY_CLI_LSPD_PORT` | Windows LSP Daemon Loopback TCP Port (Client und Daemon) | `6421` |
-| `UNITY_CLI_NO_AUTO_UPDATE` | Hintergrund Auto Update abschalten (`1` zum Abschalten) | *(unset)* |
+| `UNITY_CLI_NO_AUTO_UPDATE` | Hintergrund Auto Update abschalten (`1` zum Abschalten); hat Vorrang vor der EditorPrefs Einstellung | *(unset)* |
 
 Legacy MCP Umgebungsvariablen werden nicht unterstutzt. Nutzen Sie nur `UNITY_CLI_*`.
 Windows Daemon Ports akzeptieren Ganzzahlen von 1 bis 65535; ungesetzt stellen sie die Defaults wieder her. Ubergeben Sie dieselben Werte an Daemon und CLI Clients.

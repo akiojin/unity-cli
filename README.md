@@ -179,7 +179,7 @@ If `~/.local/bin` is not in your PATH, add the following to your shell profile
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
-Set `UNITY_CLI_NO_AUTO_UPDATE=1` to disable auto-update.
+To disable auto-update, turn off **Auto-update unity-cli** in the Unity Editor under Project Settings > Unity CLI Bridge. The setting is stored in EditorPrefs (key `UnityCli.Cli.AutoUpdate`), so it applies to every project on this computer and is not shared through version control. `UNITY_CLI_NO_AUTO_UPDATE=1` disables auto-update regardless of that setting. `unity-cli cli doctor` shows the effective value and where it comes from (`autoUpdate`).
 
 The Apple silicon CLI requires macOS 13.4 or newer, matching its bundled ONNX
 Runtime. The Intel CLI targets macOS 10.13; reference embeddings also require a
@@ -354,7 +354,7 @@ policy, required CI, and skill documentation changes.
 | `UNITY_CLI_TOOLS_ROOT` | Downloaded tools root directory | OS default |
 | `UNITY_CLI_UNITYD_PORT` | Windows unityd loopback TCP port (client and daemon) | `6422` |
 | `UNITY_CLI_LSPD_PORT` | Windows LSP daemon loopback TCP port (client and daemon) | `6421` |
-| `UNITY_CLI_NO_AUTO_UPDATE` | Disable background auto-update (`1` to disable) | *(unset)* |
+| `UNITY_CLI_NO_AUTO_UPDATE` | Disable background auto-update (`1` to disable); overrides the EditorPrefs setting | *(unset)* |
 
 Legacy MCP-prefixed variables are not supported. Use `UNITY_CLI_*` only.
 Windows daemon ports accept integers from 1 to 65535; unset them to restore the

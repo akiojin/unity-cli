@@ -157,7 +157,7 @@ irm https://raw.githubusercontent.com/akiojin/unity-cli/main/scripts/install.ps1
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
-设置 `UNITY_CLI_NO_AUTO_UPDATE=1` 可关闭自动更新。
+要关闭自动更新，请在 Unity Editor 的 Project Settings > Unity CLI Bridge 中取消勾选 **Auto-update unity-cli**。该设置保存在 EditorPrefs（键 `UnityCli.Cli.AutoUpdate`）中，因此对本机的所有项目生效，且不会通过版本管理共享。设置 `UNITY_CLI_NO_AUTO_UPDATE=1` 时，无论该设置如何都会关闭自动更新。`unity-cli cli doctor` 的 `autoUpdate` 会显示实际生效的值及其来源。
 
 #### 包管理器
 
@@ -315,7 +315,7 @@ unity-cli tool call run_tests --json '{"mode":"editmode"}'
 | `UNITY_CLI_TOOLS_ROOT` | 已下载工具根目录 | OS 默认 |
 | `UNITY_CLI_UNITYD_PORT` | Windows unityd 回环 TCP 端口（客户端与 daemon） | `6422` |
 | `UNITY_CLI_LSPD_PORT` | Windows LSP daemon 回环 TCP 端口（客户端与 daemon） | `6421` |
-| `UNITY_CLI_NO_AUTO_UPDATE` | 关闭后台自动更新（`1` 为关闭） | *(未设置)* |
+| `UNITY_CLI_NO_AUTO_UPDATE` | 关闭后台自动更新（`1` 为关闭）；优先于 EditorPrefs 设置 | *(未设置)* |
 
 不支持旧 MCP 前缀环境变量。请仅使用 `UNITY_CLI_*`。
 Windows daemon 端口接受 1 到 65535 的整数；取消设置即恢复默认值。请向 daemon 和 CLI 客户端传入相同的值。

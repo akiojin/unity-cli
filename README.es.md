@@ -169,7 +169,7 @@ Si `~/.local/bin` no esta en su PATH, agregue lo siguiente a su perfil de shell
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
-Defina `UNITY_CLI_NO_AUTO_UPDATE=1` para desactivar la actualizacion automatica.
+Para desactivar la actualizacion automatica, desmarque **Auto-update unity-cli** en el Unity Editor, en Project Settings > Unity CLI Bridge. El ajuste se guarda en EditorPrefs (clave `UnityCli.Cli.AutoUpdate`), por lo que se aplica a todos los proyectos de este equipo y no se comparte por control de versiones. `UNITY_CLI_NO_AUTO_UPDATE=1` desactiva la actualizacion automatica sea cual sea ese ajuste. `unity-cli cli doctor` muestra el valor efectivo y su origen (`autoUpdate`).
 
 #### Gestores de paquetes
 
@@ -329,7 +329,7 @@ Las contribuciones externas deben apuntar a la rama `develop`. Lea
 | `UNITY_CLI_TOOLS_ROOT` | Directorio raiz de herramientas descargadas | OS default |
 | `UNITY_CLI_UNITYD_PORT` | Puerto TCP loopback de unityd en Windows (cliente y daemon) | `6422` |
 | `UNITY_CLI_LSPD_PORT` | Puerto TCP loopback del daemon LSP en Windows (cliente y daemon) | `6421` |
-| `UNITY_CLI_NO_AUTO_UPDATE` | Desactiva la actualizacion automatica en segundo plano (`1` para desactivar) | *(unset)* |
+| `UNITY_CLI_NO_AUTO_UPDATE` | Desactiva la actualizacion automatica en segundo plano (`1` para desactivar); tiene prioridad sobre el ajuste de EditorPrefs | *(unset)* |
 
 No se admiten variables legacy con prefijo MCP. Usa solo `UNITY_CLI_*`.
 Los puertos de daemon en Windows aceptan enteros de 1 a 65535; dejarlos sin definir restaura los valores por defecto. Pase los mismos valores al daemon y a los clientes CLI.
