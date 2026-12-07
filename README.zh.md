@@ -8,7 +8,7 @@
 ## 为什么使用 unity-cli
 
 - 通过按领域划分的 skills 和 typed 命令，从 Claude Code 操作 Unity。
-- 提供 143 个 runtime Unity Tool API 和 11 个 Reference Cache 工具，覆盖场景、资源、代码、测试、UI 和编辑器。
+- 提供 144 个 runtime Unity Tool API 和 11 个 Reference Cache 工具，覆盖场景、资源、代码、测试、UI 和编辑器。
 - 单一可执行文件，启动快、开销低。
 
 ## v0.13 之后新增的功能

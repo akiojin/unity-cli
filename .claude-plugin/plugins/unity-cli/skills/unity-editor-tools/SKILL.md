@@ -166,12 +166,15 @@ Replace scene/output paths and the returned IDs below with values for your proje
 ```bash
 unity-cli raw build_player --json '{"target":"StandaloneOSX","scenes":["Assets/Scenes/Generated/E2E/Level.unity"],"outputPath":"/private/tmp/unity-cli-skill-build/Player.app","development":true}'
 unity-cli raw get_build_status --json '{"buildId":"<returned-build-id>"}'
+unity-cli raw cancel_build --json '{"buildId":"<returned-build-id>"}'
 unity-cli raw start_scene_bake --json '{"target":"navmesh-surface","scenePath":"Assets/Scenes/Generated/E2E/Level.unity","surfacePath":"/BakeSurface"}'
 unity-cli raw get_scene_bake_status --json '{"jobId":"<returned-job-id>"}'
 ```
 
 For Windows use `StandaloneWindows64` and an `.exe` output. Poll `get_build_status`
-until `state` is `succeeded`, `failed`, or `interrupted`; only `succeeded` is a pass.
+until `state` is `succeeded`, `failed`, `interrupted`, or `cancelled`; only `succeeded` is a pass.
+`cancel_build` stops a queued build at once; a running build stops at Unity's next
+build checkpoint (`cancelRequested: true`), so keep polling after cancelling.
 Inspect the report, artifacts and `changedProjectSettings` on completion.
 Output ancestors must not be symbolic links; on macOS use `/private/tmp`, not `/tmp`.
 

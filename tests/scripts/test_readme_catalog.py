@@ -141,13 +141,13 @@ class ReadmeCatalogTest(unittest.TestCase):
 
     def test_tool_counts_follow_tools_doc(self):
         tools = (ROOT / 'docs' / 'tools.md').read_text(encoding='utf-8')
-        self.assertIn('## Runtime Tool APIs (143 tools)', tools)
+        self.assertIn('## Runtime Tool APIs (144 tools)', tools)
         self.assertIn('## Reference Cache (11 tools)', tools)
         for name in READMES:
             with self.subTest(readme=name):
                 text = readme_text(name)
                 self.assertNotIn('`101`', text)
-                self.assertRegex(text, r'143.{0,80}11|11.{0,80}143')
+                self.assertRegex(text, r'144.{0,80}11|11.{0,80}144')
 
     def test_version_pin_matches_cargo_toml(self):
         version = cargo_version()

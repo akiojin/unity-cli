@@ -132,6 +132,7 @@ pub const TOOL_NAMES: &[&str] = &[
     "run_tests",
     "build_player",
     "get_build_status",
+    "cancel_build",
     "click_ui_element",
     "find_ui_elements",
     "get_ui_element_state",
@@ -368,6 +369,7 @@ fn tool_description(name: &str) -> &'static str {
         "run_tests" => "Run EditMode/PlayMode tests",
         "build_player" => "Queue a standalone player build on the Unity Editor host",
         "get_build_status" => "Get player build status, report, and artifacts",
+        "cancel_build" => "Cancel a queued or running player build",
         "hot_reload_status" => "Inspect optional FastScriptReload support, preview session and verified revision",
         "hot_reload" => "Preview method-body changes during Play; explicitly recover by stopping and recompiling",
         "vfx_describe_graph" => {
@@ -2856,7 +2858,9 @@ fn tool_params_schema(name: &str) -> Value {
             &["target", "scenes", "outputPath"],
             false,
         ),
-        "get_build_status" => object_schema(&[("buildId", string_schema())], &["buildId"], false),
+        "get_build_status" | "cancel_build" => {
+            object_schema(&[("buildId", string_schema())], &["buildId"], false)
+        }
         "run_tests" => object_schema(
             &[
                 (
@@ -3314,7 +3318,7 @@ mod tests {
 
     #[test]
     fn tool_catalog_keeps_manifest_parity_count() {
-        assert_eq!(TOOL_NAMES.len(), 154);
+        assert_eq!(TOOL_NAMES.len(), 155);
     }
 
     #[test]
@@ -3682,6 +3686,15 @@ mod tests {
             spec.params_schema["properties"]["buildId"]["type"],
             "string"
         );
+    }
+
+    #[test]
+    fn cancel_build_is_mutating_and_requires_build_id() {
+        let spec = get_tool_spec("cancel_build").expect("cancel_build must exist");
+        assert!(spec.mutating);
+        assert_eq!(spec.executor, ToolExecutor::Remote);
+        assert_eq!(spec.params_schema["additionalProperties"], false);
+        assert_eq!(spec.params_schema["required"], json!(["buildId"]));
     }
 
     #[test]

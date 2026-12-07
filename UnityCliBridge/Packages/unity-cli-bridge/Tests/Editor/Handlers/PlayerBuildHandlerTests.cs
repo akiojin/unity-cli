@@ -116,5 +116,85 @@ namespace UnityCliBridge.Tests
             Assert.AreEqual("error", (string)response["status"]);
             Assert.AreEqual("BUILD_NOT_FOUND", (string)response["code"]);
         });
+
+        private static JObject Send(string type, string buildId) =>
+            JObject.Parse(PlayerBuildHandler.TryHandleBackground(new Command
+            {
+                Id = type, Type = type, Parameters = new JObject { ["buildId"] = buildId }
+            }, out var response) ? response : "{}");
+
+        // Issue #578 follow-up: a queued build used to have no way out but an
+        // Editor restart. cancel_build frees the bridge without one.
+        [Test]
+        public void Cancel_QueuedBuildNeverStartsAndFreesTheBridge()
+        {
+            var id = "cancel-queued-" + Guid.NewGuid().ToString("N");
+            var output = Path.Combine(Path.GetTempPath(), id, "Player.exe");
+            PlayerBuildHandler.Enqueue(id, "StandaloneWindows64", new[] { "Assets/Scenes/SampleScene.unity" }, output);
+            try
+            {
+                Assert.AreEqual("BUILD_BUSY", (string)Send("ping", id)["code"], "a queued build blocks other commands");
+
+                var cancelled = Send("cancel_build", id);
+                Assert.AreEqual("success", (string)cancelled["status"], cancelled.ToString());
+                Assert.AreEqual("cancelled", (string)cancelled["result"]["state"]);
+
+                Assert.IsFalse(PlayerBuildHandler.TryHandleBackground(
+                    new Command { Id = "next", Type = "ping" }, out _), "the bridge accepts commands again");
+                var status = Send("get_build_status", id);
+                Assert.AreEqual("error", (string)status["status"]);
+                Assert.AreEqual("BUILD_CANCELLED", (string)status["code"]);
+                Assert.AreEqual("cancelled", (string)status["details"]["state"]);
+
+                // The deferred start still fires on the next update; it must do nothing.
+                PlayerBuildHandler.Run(id, new BuildPlayerOptions
+                {
+                    scenes = new[] { "Assets/Scenes/SampleScene.unity" },
+                    target = BuildTarget.StandaloneWindows64, locationPathName = output
+                });
+                Assert.AreEqual("cancelled", (string)Send("get_build_status", id)["details"]["state"]);
+                Assert.IsFalse(Directory.Exists(Path.GetDirectoryName(output)), "no build output is created");
+
+                // Cancelling again is harmless and reports the same final state.
+                Assert.AreEqual("cancelled", (string)Send("cancel_build", id)["result"]["state"]);
+            }
+            finally
+            {
+                Send("cancel_build", id);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator Cancel_CanRespondOnBackgroundThreadWithoutUnityApi() => TaskTestUtility.Await(async () =>
+        {
+            var response = JObject.Parse(await Task.Run(() => PlayerBuildHandler.Cancel(new Command
+            {
+                Id = "background", Type = "cancel_build", Parameters = new JObject { ["buildId"] = "missing" }
+            })));
+            Assert.AreEqual("background", (string)response["id"]);
+            Assert.AreEqual("BUILD_NOT_FOUND", (string)response["code"]);
+        });
+
+        [Test]
+        public void Cancel_RequiresKnownBuildId()
+        {
+            var missing = JObject.Parse(PlayerBuildHandler.Cancel(new Command
+            {
+                Id = "c", Type = "cancel_build", Parameters = new JObject { ["buildId"] = "missing-build" }
+            }));
+            Assert.AreEqual("BUILD_NOT_FOUND", (string)missing["code"]);
+            var invalid = JObject.Parse(PlayerBuildHandler.Cancel(new Command
+            {
+                Id = "c", Type = "cancel_build", Parameters = new JObject()
+            }));
+            Assert.AreEqual("INVALID_BUILD_PARAMETERS", (string)invalid["code"]);
+        }
+
+        [Test]
+        public void CancellationCallbacks_DoNotFailBuildsWithoutACancelRequest()
+        {
+            Assert.IsFalse(PlayerBuildHandler.IsCancelRequested);
+            Assert.DoesNotThrow(() => global::UnityCliBridge.PlayerBuildCancellation.ThrowIfCancelled());
+        }
     }
 }

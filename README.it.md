@@ -8,7 +8,7 @@ E il successore di [`unity-mcp-server`](https://github.com/akiojin/unity-mcp-ser
 ## Perche unity-cli
 
 - Controlla Unity da Claude Code con skill mirati e comandi typed.
-- Usa 143 runtime Unity Tool APIs e 11 strumenti Reference Cache per scene, asset, codice, test, UI ed editor.
+- Usa 144 runtime Unity Tool APIs e 11 strumenti Reference Cache per scene, asset, codice, test, UI ed editor.
 - Binario unico con avvio rapido e overhead ridotto.
 
 ## Funzioni aggiunte da v0.13
