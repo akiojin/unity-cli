@@ -46,6 +46,37 @@ Ce dernier execute l Editor sur CoreCLR; les resultats Windows lies indiquent la
 
 ### Installer ou mettre a jour avec un agent LLM
 
+Le plus simple est de le demander. Ouvrez Claude Code, Codex ou un autre agent de code
+dans votre projet Unity et dites:
+
+> Configure akiojin/unity-cli
+
+Cette seule demande suffit. L'agent lit cette section (ou, avec le plugin indique plus bas,
+le skill `unity-cli-usage`) et execute lui-meme ces etapes:
+
+1. Si `unity-cli` n'est pas dans le `PATH`, executer le script Quick Install sans demander
+   d'etape manuelle:
+   - macOS / Linux: `curl -fsSL https://raw.githubusercontent.com/akiojin/unity-cli/main/scripts/install.sh | sh`
+     (utiliser `~/.local/bin/unity-cli` si `~/.local/bin` n'est pas dans le `PATH`)
+   - Windows (PowerShell): `irm https://raw.githubusercontent.com/akiojin/unity-cli/main/scripts/install.ps1 | iex`
+     (ouvrir un nouveau shell pour appliquer le `PATH` utilisateur mis a jour)
+2. Avant de modifier le projet, prevenir l'utilisateur que setup modifie
+   `Packages/manifest.json` (ajoute le scoped registry OpenUPM et
+   `com.akiojin.unity-cli-bridge` fixe a la version du CLI) et, pour les projets qui
+   n'utilisent que l'ancien Input, regle `activeInputHandler` sur Both dans
+   `ProjectSettings/ProjectSettings.asset`.
+3. Depuis la racine du projet Unity, executer
+   `unity-cli --output json setup --launch-editor`. `ok: true` signifie que l'Editor a
+   repondu a `ping` pour ce projet. Avec `ok: false`, suivre `editor.hint` (le premier import
+   peut prendre plusieurs minutes; relancer `setup` pour continuer d'attendre).
+4. Executer `unity-cli lsp install`, puis `unity-cli lsp doctor`, et confirmer
+   `binaryExists: true`. Les outils d'edition C# ont besoin du LSP.
+5. Verifier avec `unity-cli system ping`. En cas d'echec, executer
+   `unity-cli doctor --output json` et suivre le code `diagnosis`.
+
+Pour plus de controle (mise a jour d'une installation existante, versions fixees et maintien
+du package bridge a la version du CLI), utilisez plutot le prompt complet.
+
 Copiez ce prompt dans Claude Code, Codex ou un autre agent de code ouvert dans
 votre projet Unity. Relancez le meme prompt plus tard pour mettre a jour ensemble le CLI
 et le package bridge Unity:
