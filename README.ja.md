@@ -8,7 +8,7 @@
 ## 特徴
 
 - Claude Code から、用途別スキルと typed コマンドで Unity を操作できます。
-- シーン、アセット、コード、テスト、UI、Editor を含む 143 個の runtime Unity Tool API と 11 個の Reference Cache ツールを利用できます。
+- シーン、アセット、コード、テスト、UI、Editor を含む 144 個の runtime Unity Tool API と 11 個の Reference Cache ツールを利用できます。
 - Unity 公式 C# リファレンス（[UnityCsReference](https://github.com/Unity-Technologies/UnityCsReference)）を `unity-cli reference fetch` でローカルキャッシュし、`unity-csharp-reference` スキルから読み取り専用で参照できます。
 - 単一バイナリで高速起動、低オーバーヘッドです。
 

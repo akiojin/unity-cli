@@ -27,6 +27,7 @@ namespace UnityCliBridge.Core
                 ["list_tools"] = command => Success(command, new { tools = CustomToolRegistry.Current.Describe() }),
                 ["build_player"] = command => Task.FromResult(PlayerBuildHandler.Start(command)),
                 ["get_build_status"] = command => Task.FromResult(PlayerBuildHandler.Status(command)),
+                ["cancel_build"] = command => Task.FromResult(PlayerBuildHandler.Cancel(command)),
                 ["ping"] = command => Success(command, new
                 {
                     message = "pong",

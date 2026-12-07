@@ -11,14 +11,16 @@ namespace UnityCliBridge.Helpers
         private static bool _scheduled;
 
         /// <summary>
-        /// Request a debounced AssetDatabase.Refresh. Multiple calls within the same update frame
+        /// Request a debounced AssetDatabase.Refresh. Multiple calls within the same Editor tick
         /// (or before the scheduled callback runs) will be coalesced into a single refresh.
         /// </summary>
         public static void Request()
         {
             if (_scheduled) return;
             _scheduled = true;
-            EditorApplication.delayCall += Run;
+            // Not delayCall: a background Editor does not pump it, so the refresh
+            // (and every later request, coalesced into it) would wait for focus.
+            EditorUpdateScheduler.OnNextUpdate(Run);
         }
 
         private static void Run()
