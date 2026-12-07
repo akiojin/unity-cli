@@ -21,6 +21,7 @@ namespace UnityCliBridge.Handlers
         private static readonly object Gate = new object();
         private static readonly Dictionary<string, JObject> Jobs = new Dictionary<string, JObject>();
         private static string activeId;
+        private static string cancelRequestedId;
         private static readonly string Journal;
 
         static PlayerBuildHandler()
@@ -53,6 +54,11 @@ namespace UnityCliBridge.Handlers
                 response = Status(command);
                 return true;
             }
+            if (string.Equals(command.Type, "cancel_build", StringComparison.OrdinalIgnoreCase))
+            {
+                response = Cancel(command);
+                return true;
+            }
             lock (Gate)
             {
                 if (activeId != null)
@@ -79,9 +85,63 @@ namespace UnityCliBridge.Handlers
             }
             if ((string)snapshot["state"] == "running" || (string)snapshot["state"] == "queued")
                 snapshot["durationSeconds"] = (DateTime.UtcNow - snapshot["startedAt"].Value<DateTime>()).TotalSeconds;
-            if ((string)snapshot["state"] == "failed" || (string)snapshot["state"] == "interrupted")
+            if ((string)snapshot["state"] == "failed" || (string)snapshot["state"] == "interrupted" || (string)snapshot["state"] == "cancelled")
                 return Error(command.Id, (string)snapshot["code"] ?? "BUILD_FAILED", (string)snapshot["error"] ?? "Player build failed.", snapshot);
             return Success(command.Id, snapshot);
+        }
+
+        // Runs on the TCP reader thread, like Status: the main thread is blocked inside
+        // BuildPipeline.BuildPlayer while a build runs, so nothing here touches Unity APIs.
+        // A queued build is cancelled outright. Unity has no API to abort a running build
+        // from outside, so a running build is only flagged; PlayerBuildCancellation fails
+        // it from the next build callback Unity invokes.
+        internal static string Cancel(Command command)
+        {
+            var id = command.Parameters?["buildId"];
+            if (id?.Type != JTokenType.String || string.IsNullOrWhiteSpace((string)id))
+                return Error(command.Id, "INVALID_BUILD_PARAMETERS", "buildId is required.");
+            JObject snapshot;
+            lock (Gate)
+            {
+                if (!Jobs.TryGetValue((string)id, out var job))
+                    return Error(command.Id, "BUILD_NOT_FOUND", "Unknown buildId (only recent builds are retained).");
+                snapshot = (JObject)job.DeepClone();
+                var state = (string)snapshot["state"];
+                if (state == "queued")
+                {
+                    MarkCancelled(snapshot, "Cancelled before the build started.");
+                    // Persist before releasing the build slot so a newly accepted
+                    // build cannot be overwritten in the journal by this one.
+                    try { Persist(snapshot); }
+                    catch (Exception ex) { snapshot["warnings"] = new JArray("Build status was not persisted: " + ex.Message); }
+                    Jobs[(string)id] = snapshot;
+                    if (activeId == (string)id) activeId = null;
+                }
+                else if (state == "running")
+                {
+                    cancelRequestedId = (string)id;
+                    snapshot["cancelRequested"] = true;
+                    Jobs[(string)id] = snapshot;
+                }
+            }
+            if ((string)snapshot["state"] == "running")
+                snapshot["durationSeconds"] = (DateTime.UtcNow - snapshot["startedAt"].Value<DateTime>()).TotalSeconds;
+            return Success(command.Id, snapshot);
+        }
+
+        /// <summary>True while the running build has been asked to stop (any thread).</summary>
+        internal static bool IsCancelRequested
+        {
+            get { lock (Gate) return cancelRequestedId != null && cancelRequestedId == activeId; }
+        }
+
+        private static void MarkCancelled(JObject job, string message)
+        {
+            job["state"] = "cancelled";
+            job["code"] = "BUILD_CANCELLED";
+            job["error"] = message;
+            job["errors"] = new JArray(message);
+            job["durationSeconds"] = (DateTime.UtcNow - job["startedAt"].Value<DateTime>()).TotalSeconds;
         }
 
         internal static string Start(Command command)
@@ -115,9 +175,25 @@ namespace UnityCliBridge.Handlers
             try { output = ValidateOutput((string)p["outputPath"], target); }
             catch (Exception ex) { return Error(command.Id, "INVALID_OUTPUT_PATH", ex.Message); }
             var id = Guid.NewGuid().ToString("N");
+            JObject snapshot;
+            try { snapshot = Enqueue(id, target.ToString(), paths, output); }
+            catch (Exception ex) { return Error(command.Id, "BUILD_STATUS_IO_ERROR", ex.Message); }
+            var options = new BuildPlayerOptions
+            {
+                scenes = paths, target = target, locationPathName = output,
+                options = BuildOptions.DetailedBuildReport | ((bool?)p["development"] == true ? BuildOptions.Development : BuildOptions.None)
+            };
+            ScheduleOnNextUpdate(() => Run(id, options));
+            return Success(command.Id, (JObject)snapshot.DeepClone());
+        }
+
+        // Records an accepted build as the active queued job. Throws when the
+        // status journal cannot be written; the job is then dropped again.
+        internal static JObject Enqueue(string id, string target, string[] paths, string output)
+        {
             var snapshot = new JObject
             {
-                ["buildId"] = id, ["state"] = "queued", ["target"] = target.ToString(),
+                ["buildId"] = id, ["state"] = "queued", ["target"] = target,
                 ["scenes"] = new JArray(paths), ["outputPath"] = output,
                 ["startedAt"] = DateTime.UtcNow, ["durationSeconds"] = 0,
                 ["reportResult"] = null, ["totalErrors"] = null, ["totalWarnings"] = null,
@@ -132,32 +208,18 @@ namespace UnityCliBridge.Handlers
                 activeId = id;
             }
             try { Persist(snapshot); }
-            catch (Exception ex)
+            catch (Exception)
             {
                 lock (Gate) { Jobs.Remove(id); activeId = null; }
-                return Error(command.Id, "BUILD_STATUS_IO_ERROR", ex.Message);
+                throw;
             }
-            var options = new BuildPlayerOptions
-            {
-                scenes = paths, target = target, locationPathName = output,
-                options = BuildOptions.DetailedBuildReport | ((bool?)p["development"] == true ? BuildOptions.Development : BuildOptions.None)
-            };
-            ScheduleOnNextUpdate(() => Run(id, options));
-            return Success(command.Id, (JObject)snapshot.DeepClone());
+            return snapshot;
         }
 
         // update keeps ticking while the Editor is in the background; delayCall is
         // not pumped there, which left an accepted build queued forever (Issue #578).
-        internal static void ScheduleOnNextUpdate(Action action)
-        {
-            EditorApplication.CallbackFunction once = null;
-            once = () =>
-            {
-                EditorApplication.update -= once;
-                action();
-            };
-            EditorApplication.update += once;
-        }
+        internal static void ScheduleOnNextUpdate(Action action) =>
+            UnityCliBridge.Helpers.EditorUpdateScheduler.OnNextUpdate(action);
 
         internal static string ValidateOutput(string path, BuildTarget target)
         {
@@ -184,10 +246,15 @@ namespace UnityCliBridge.Handlers
             return output;
         }
 
-        private static void Run(string id, BuildPlayerOptions options)
+        internal static void Run(string id, BuildPlayerOptions options)
         {
             JObject job;
-            lock (Gate) { job = (JObject)Jobs[id].DeepClone(); job["state"] = "running"; Jobs[id] = job; }
+            lock (Gate)
+            {
+                // cancel_build may have cancelled the build while it was still queued.
+                if (!Jobs.TryGetValue(id, out var queued) || (string)queued["state"] != "queued" || activeId != id) return;
+                job = (JObject)queued.DeepClone(); job["state"] = "running"; Jobs[id] = job;
+            }
             var start = DateTime.UtcNow;
             var settingsBefore = new Dictionary<string, string>();
             try
@@ -231,6 +298,12 @@ namespace UnityCliBridge.Handlers
                 job["state"] = "failed"; job["code"] = "BUILD_FAILED"; job["error"] = ex.Message;
                 if (job["errors"] is JArray errors && errors.Count == 0) errors.Add(ex.Message);
                 if ((string)job["reportResult"] == null) job["durationSeconds"] = (DateTime.UtcNow - start).TotalSeconds;
+                if (IsCancelRequested)
+                {
+                    var duration = job["durationSeconds"];
+                    MarkCancelled(job, "Cancelled while the build was running.");
+                    job["durationSeconds"] = duration;
+                }
             }
             try
             {
@@ -244,7 +317,16 @@ namespace UnityCliBridge.Handlers
             {
                 job["state"] = "failed"; job["code"] = "BUILD_STATUS_IO_ERROR"; job["error"] = ex.Message;
             }
-            lock (Gate) { Jobs[id] = job; activeId = null; }
+            lock (Gate)
+            {
+                // A cancel request that arrived too late leaves the finished build as it is.
+                if (cancelRequestedId == id)
+                {
+                    if ((string)job["state"] != "cancelled") job["cancelRequested"] = true;
+                    cancelRequestedId = null;
+                }
+                Jobs[id] = job; activeId = null;
+            }
         }
 
         private static void Persist(JObject job)

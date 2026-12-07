@@ -109,9 +109,9 @@ Global options:
 - `--output text|json`
 - `--dry-run` (skip mutating tools and return execution plan)
 
-Registered tool total: 154 (`TOOL_NAMES` in `src/tooling/tool_catalog.rs`): 143 runtime/local tool APIs plus 11 Reference Cache tools. Project-local custom tools are discovered at runtime and are not included in this total.
+Registered tool total: 155 (`TOOL_NAMES` in `src/tooling/tool_catalog.rs`): 144 runtime/local tool APIs plus 11 Reference Cache tools. Project-local custom tools are discovered at runtime and are not included in this total.
 
-## Runtime Tool APIs (143 tools)
+## Runtime Tool APIs (144 tools)
 
 ### Scenes
 
@@ -450,6 +450,7 @@ can further change readings and are not inverted by this command.
 | ------------------ | --------------------------------------------------------- |
 | `build_player`     | Queue a standalone player build on the Unity Editor host  |
 | `get_build_status` | Read build status, report, and artifact paths by build ID |
+| `cancel_build`     | Cancel a queued or running player build by build ID       |
 
 `build_player` requires `target` (`StandaloneWindows64` or `StandaloneOSX`),
 `scenes` (a nonempty array of scene asset paths), and `outputPath` (the executable
@@ -469,14 +470,29 @@ the **Unity Editor host**, including when the CLI runs on another machine.
 
 The initial response returns a `buildId`. Poll `get_build_status` with the required
 `buildId` string for `state` in the CLI response: `queued`, `running`, `succeeded`, `failed`,
-or `interrupted` (failure snapshots are in `details` on the error envelope).
+`interrupted`, or `cancelled` (failure snapshots are in `details` on the error envelope).
 The completed report includes `reportResult`, `totalErrors`,
 `totalWarnings`, `errors`, `warnings`, `durationSeconds`, `outputPath`, and
-`artifacts` (an array of artifact paths). A failed or interrupted build status produces a
+`artifacts` (an array of artifact paths). A failed, interrupted, or cancelled build status produces a
 non-success CLI exit; accepting a queued build does not mean the build succeeded.
 `get_build_status` is read-only, including under `--dry-run`.
 Report result and counts are null if Unity never produced a report. The latest
 build survives Editor restart; up to 16 recent jobs are retained during a session.
+
+`cancel_build` takes the same `buildId`. Like `get_build_status` it is answered while
+a build is queued or running (every other command gets `BUILD_BUSY`).
+
+- A `queued` build is cancelled at once: it never starts, the response reports
+  `state: "cancelled"`, and the bridge accepts commands again.
+- A `running` build cannot be aborted from outside, because Unity has no API for it.
+  The response reports `state: "running"` with `cancelRequested: true`, and the build
+  is failed at the next checkpoint Unity reaches: before the build starts, after the
+  Player scripts are compiled, or before a scene is processed. Later phases (for
+  example IL2CPP C++ compilation) run to the end; a build that finishes anyway keeps
+  its real result. Keep polling `get_build_status`.
+- A cancelled build reports `BUILD_CANCELLED` from `get_build_status`. Partial output
+  may remain in the output directory; use a new directory for the next build.
+- Cancelling a build that already finished changes nothing and returns its snapshot.
 
 ### Profiler
 
@@ -1062,12 +1078,15 @@ Replace scene/output paths and the returned IDs below with values for your proje
 ```bash
 unity-cli raw build_player --json '{"target":"StandaloneOSX","scenes":["Assets/Scenes/Generated/E2E/Level.unity"],"outputPath":"/private/tmp/unity-cli-skill-build/Player.app","development":true}'
 unity-cli raw get_build_status --json '{"buildId":"<returned-build-id>"}'
+unity-cli raw cancel_build --json '{"buildId":"<returned-build-id>"}'
 unity-cli raw start_scene_bake --json '{"target":"navmesh-surface","scenePath":"Assets/Scenes/Generated/E2E/Level.unity","surfacePath":"/BakeSurface"}'
 unity-cli raw get_scene_bake_status --json '{"jobId":"<returned-job-id>"}'
 ```
 
 For Windows use `StandaloneWindows64` and an `.exe` output. Poll `get_build_status`
-until `state` is `succeeded`, `failed`, or `interrupted`; only `succeeded` is a pass.
+until `state` is `succeeded`, `failed`, `interrupted`, or `cancelled`; only `succeeded` is a pass.
+`cancel_build` stops a queued build at once; a running build stops at Unity's next
+build checkpoint (`cancelRequested: true`), so keep polling after cancelling.
 Inspect the report, artifacts and `changedProjectSettings` on completion.
 Output ancestors must not be symbolic links; on macOS use `/private/tmp`, not `/tmp`.
 

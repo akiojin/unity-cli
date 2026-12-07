@@ -189,13 +189,15 @@ namespace UnityCliBridge.Handlers
             };
             Save(state);
             SessionState.SetString(ActiveKey, id);
-            EditorApplication.delayCall += () =>
+            // Not delayCall: a background Editor does not pump it, which would
+            // leave the import queued and every later import PACKAGE_IMPORT_BUSY.
+            UnityCliBridge.Helpers.EditorUpdateScheduler.OnNextUpdate(() =>
             {
                 state["status"] = "importing";
                 Save(state);
                 try { AssetDatabase.ImportPackage(path, false); }
                 catch (Exception exception) { OnFailed(Path.GetFileNameWithoutExtension(path), exception.Message); }
-            };
+            });
             return state;
         }
 
