@@ -8,7 +8,7 @@ It is the successor to [`unity-mcp-server`](https://github.com/akiojin/unity-mcp
 ## Why unity-cli
 
 - Operate Unity from Claude Code with focused skills and typed commands.
-- Access `101` Unity Tool APIs across scene, asset, code, test, UI, and editor domains.
+- Access 143 runtime Unity Tool APIs and 11 Reference Cache tools across scene, asset, code, test, UI, and editor domains.
 - Run as a single binary with fast startup and low overhead.
 
 ## Features added since v0.13
@@ -71,7 +71,6 @@ package on the same version as the CLI, and connect it to the Unity Editor.
    way it was installed:
    - Quick Install (managed copy under ~/.unity/tools): unity-cli cli install
    - Homebrew: brew upgrade akiojin/tap/unity-cli
-   - winget: winget upgrade akiojin.unity-cli
    - Anything else (cargo install, manual download): tell me how it was
      installed and ask before changing it.
 4. Check that `unity-cli --version` works from PATH. On macOS / Linux, if it is
@@ -138,7 +137,7 @@ Both installers download the release binary into the managed layout
 `SHA256SUMS` before installing; a checksum mismatch aborts the install and
 leaves the existing binary untouched. `install.sh` symlinks it to
 `~/.local/bin/unity-cli`; `install.ps1` adds the managed directory to the user
-`PATH`. Set `UNITY_CLI_VERSION=v0.16.0` to pin a release. After the initial
+`PATH`. Set `UNITY_CLI_VERSION=v0.20.0` to pin a release. After the initial
 install the CLI checks for updates automatically in the background, and every
 update is verified against the same checksums.
 
@@ -151,21 +150,36 @@ export PATH="$HOME/.local/bin:$PATH"
 
 Set `UNITY_CLI_NO_AUTO_UPDATE=1` to disable auto-update.
 
+The Apple silicon CLI requires macOS 13.4 or newer, matching its bundled ONNX
+Runtime. The Intel CLI targets macOS 10.13; reference embeddings also require a
+compatible ONNX Runtime installation. To build from source on Apple silicon,
+install Xcode Command Line Tools and set `MACOSX_DEPLOYMENT_TARGET=13.4` (or newer).
+The build links compiler-rt from the selected Xcode toolchain for CoreML's OS
+availability checks.
+
 #### Package Managers
 
 ```bash
 brew install akiojin/tap/unity-cli     # macOS / Linux (Homebrew)
-winget install akiojin.unity-cli       # Windows (winget)
 ```
 
-Package-manager installs are updated by `brew upgrade` / `winget upgrade`.
+Homebrew installs are updated by `brew upgrade`.
+The Windows winget package is not yet published (tracked in #537); use the
+PowerShell Quick Install command above until publication is complete.
 On Intel macOS, reference embeddings (`unity-cli reference embed-build` / `embed-search`) load ONNX Runtime
 dynamically; the Homebrew formula installs `onnxruntime`, otherwise run
 `brew install onnxruntime` or set `ORT_DYLIB_PATH`.
 
 #### Releases or cargo install
 
-Download the latest binary from [GitHub
+Install the published crate from crates.io. The release workflow publishes it
+with `cargo publish`:
+
+```bash
+cargo install unity-cli
+```
+
+You can also download the latest binary from [GitHub
 Releases](https://github.com/akiojin/unity-cli/releases), or install from a
 local checkout:
 
@@ -225,21 +239,40 @@ unity-cli cli install
 `unityd` and `lspd` automatically refresh their managed `unity-cli` / C# LSP binaries on daemon startup.
 The managed copies live under `UNITY_CLI_TOOLS_ROOT` (or the OS default tools directory) and are updated without an interactive confirmation prompt.
 
-## Skills (14)
+## Skills (23)
 
-These skills are written as workflow guides, not just command catalogs. They are designed to trigger from natural Unity requests such as "create a test scene", "trace references to this MonoBehaviour", or "run PlayMode tests and capture a screenshot".
+These skills are written as workflow guides, not just command catalogs. They are designed to trigger from natural Unity requests such as "create a test scene", "trace references to this MonoBehaviour", or "run PlayMode tests and capture a screenshot". The list matches [docs/skills.md](docs/skills.md) and the plugin directories under `.claude-plugin/plugins/unity-cli/skills/`.
 
 | Category | Skills |
 | --- | --- |
-| Getting Started | `unity-cli-usage` |
+| Getting Started | `unity-project-bootstrap`, `unity-cli-usage` |
 | Scenes & Objects | `unity-scene-create`, `unity-scene-inspect`, `unity-gameobject-edit`, `unity-prefab-workflow` |
-| Assets | `unity-asset-management`, `unity-addressables` |
-| Code | `unity-csharp-navigate`, `unity-csharp-edit` |
-| Runtime & Testing | `unity-playmode-testing`, `unity-input-system`, `unity-ui-automation` |
-| Editor | `unity-editor-tools` |
-| Maintenance | `gh-skills-sync` |
+| Assets | `unity-2d-sprite-tilemap`, `unity-asset-management`, `unity-audio-setup`, `unity-addressables` |
+| Code | `unity-csharp-navigate`, `unity-csharp-edit`, `unity-csharp-reference` |
+| Runtime & Testing | `unity-playmode-testing`, `unity-input-system`, `unity-ui-toolkit-build`, `unity-localization`, `unity-ui-automation`, `unity-development-loop`, `unity-vfx-graph` |
+| Editor | `unity-editor-tools`, `unity-package-management`, `unity-urp-setup` |
+
+`gh-skills-sync` lives in `dev-skills/` and is a development-only helper. It is not part of the plugin.
 
 ## Quick Examples
+
+Import local `.unitypackage` files or downloaded Asset Store packages without a
+dialog, waiting for compilation and domain reload:
+
+```bash
+unity-cli package import /absolute/path/Small.unitypackage --output json
+unity-cli package cache-list --output json
+unity-cli package cache-import "Small Package" --output json
+# Open My Assets, press Download manually, then import automatically:
+unity-cli package asset-store-import 12345 --download-timeout-ms 600000 --output json
+```
+
+Use `--cache-path` or `UNITY_CLI_ASSET_STORE_CACHE_PATH` for a custom cache.
+See [package import commands](docs/tools.md#unitypackage-and-asset-store-cache)
+for selection IDs, timeouts and recovery. `package asset-store-open [name-or-id]`
+and `package asset-store-wait <name-or-id>` run the display and wait stages
+separately. Download, login and ownership checks remain manual in Unity; the CLI
+never presses Download or reads Unity account tokens.
 
 ```bash
 # Connectivity
@@ -282,6 +315,8 @@ policy, required CI, and skill documentation changes.
 | `UNITY_PROJECT_ROOT` | Directory containing `Assets/` and `Packages/` | auto-detect |
 | `UNITY_CLI_HOST` | Unity Editor host | `127.0.0.1` |
 | `UNITY_CLI_PORT` | Unity Editor port | `6400` |
+| `UNITY_CLI_AUTH_TOKEN_FILE` | Editor lockfile JSON containing `authToken` for remote or mounted credentials | *(unset)* |
+| `UNITY_CLI_ALLOW_UNAUTHENTICATED` | Temporary migration opt-out. Only `1` enables it | *(unset)* |
 | `UNITY_CLI_TIMEOUT_MS` | Command timeout (ms) | `30000` |
 | `UNITY_CLI_LSP_MODE` | LSP mode (`off` / `auto` / `required`). `auto` prefers the C# LSP for symbol search and falls back to the local index (`backend: "index"`, `fallbackReason`). With `off`, `create_class` writes files directly; other C# write tools still require the LSP. | `auto` |
 | `UNITY_CLI_LSP_AUTO_TIMEOUT_MS` | Upper bound (ms) for an `auto` symbol search to wait for the LSP before falling back to the local index | `10000` |
@@ -293,13 +328,20 @@ policy, required CI, and skill documentation changes.
 Legacy MCP-prefixed variables are not supported. Use `UNITY_CLI_*` only.
 Windows daemon ports accept integers from 1 to 65535; unset them to restore the
 defaults. Pass the same values to the daemon and its CLI clients.
+Authentication, Docker, and WSL2 are covered in the [configuration guide](docs/configuration.md).
 
 ## Documentation
 
 - Full command and tool catalog: [docs/tools.md](docs/tools.md)
+- Skill contract and inventory: [docs/skills.md](docs/skills.md)
+- Configuration guide: [docs/configuration.md](docs/configuration.md)
+- Architecture: [docs/architecture.md](docs/architecture.md)
+- Hot reload: [docs/hot-reload.md](docs/hot-reload.md)
+- Migration notes: [docs/migration-notes.md](docs/migration-notes.md)
 - MCP thin adapter and client configuration: [docs/mcp.md](docs/mcp.md)
 - Comparison with the official Unity CLI (features, latency benchmark, using both together): [docs/comparison.md](docs/comparison.md)
 - Development workflow and CI: [docs/development.md](docs/development.md)
+- Asset Store download feasibility and constraints: [research](docs/asset-store-download-research.md)
 - Contribution guide: [CONTRIBUTING.md](CONTRIBUTING.md)
 - Release process: [RELEASE.md](RELEASE.md)
 - Attribution templates: [ATTRIBUTION.md](ATTRIBUTION.md)

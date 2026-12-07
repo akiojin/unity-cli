@@ -8,13 +8,14 @@ use tracing_subscriber::EnvFilter;
 use super::output::{self, FailureKind};
 use crate::cli::{
     BridgeCommand, Cli, CliCommand, Command, DoctorArgs, EditorCommand, EvalMode, InstancesCommand,
-    LspCommand, LspdCommand, OutputFormat, RawArgs, ReferenceCommand, SceneCommand, SkillFormat,
-    SkillSeverity, SkillsCommand, SystemCommand, ToolCommand, UnitydCommand,
+    LspCommand, LspdCommand, OutputFormat, PackageCommand, RawArgs, ReferenceCommand, SceneCommand,
+    SkillFormat, SkillSeverity, SkillsCommand, SystemCommand, ToolCommand, UnitydCommand,
 };
 use crate::config::{RuntimeConfig, RuntimeOverrides};
 use crate::core::command_stats::{self, CliCommandTiming};
 use crate::core::contracts::BatchItem;
 use crate::core::editor_discovery::TargetError;
+use crate::core::endpoint::EndpointKind;
 use crate::instances::{list_instances, set_active_instance};
 use crate::tool_catalog::{get_tool_spec, is_known_tool};
 use crate::tool_index::{filter_tools, ToolListFilter};
@@ -139,6 +140,49 @@ async fn run_command_named(cli: Cli, command: &str) -> Result<()> {
     match &cli.command {
         Command::Mcp { .. } => unreachable!("MCP handled before self-update"),
         Command::Test(args) => return super::test_runner::run(&cli, args).await,
+        Command::Package { command } => {
+            let mut params = match command {
+                PackageCommand::Import { path } => json!({"action":"import", "path":path}),
+                PackageCommand::CacheList { cache_path } => {
+                    json!({"action":"list_cached", "cachePath":cache_path})
+                }
+                PackageCommand::CacheImport {
+                    name_or_id,
+                    cache_path,
+                } => {
+                    json!({"action":"import_cached", "nameOrId":name_or_id, "cachePath":cache_path})
+                }
+                PackageCommand::ImportStatus { request_id } => {
+                    json!({"action":"import_status", "requestId":request_id})
+                }
+                PackageCommand::AssetStoreOpen {
+                    name_or_id,
+                    cache_path,
+                } => {
+                    json!({"action":"open_asset_store", "nameOrId":name_or_id, "cachePath":cache_path})
+                }
+                PackageCommand::AssetStoreWait(args) | PackageCommand::AssetStoreImport(args) => {
+                    let action = if matches!(command, PackageCommand::AssetStoreImport(_)) {
+                        "acquire"
+                    } else {
+                        "wait_download"
+                    };
+                    json!({"action":action, "nameOrId":args.name_or_id,
+                        "cachePath":args.cache_path, "downloadTimeoutMs":args.download_timeout_ms})
+                }
+            };
+            if params["cachePath"].is_null() {
+                params.as_object_mut().unwrap().remove("cachePath");
+            }
+            if params["nameOrId"].is_null() {
+                params.as_object_mut().unwrap().remove("nameOrId");
+            }
+            if super::package::is_import(&params) || super::package::is_download_flow(&params) {
+                params["timeoutMs"] = json!(cli.timeout_ms.unwrap_or(180_000));
+            }
+            let value = execute_tool(&cli, "package_manager", params).await?;
+            print_value(&value, cli.output)?;
+        }
         Command::Editor { command } => {
             let (tool, params) = match command {
                 EditorCommand::Eval {
@@ -206,6 +250,7 @@ async fn run_command_named(cli: Cli, command: &str) -> Result<()> {
                     json!({
                         "name": tool.name,
                         "description": summaries.iter().find(|entry| entry.name == tool.name)
+                            .filter(|_| tool.target != Some(EndpointKind::Player))
                             .map(|entry| entry.description).unwrap_or(&tool.description)
                     })
                 };
@@ -236,7 +281,9 @@ async fn run_command_named(cli: Cli, command: &str) -> Result<()> {
             }
             ToolCommand::Schema { tool_name } => {
                 let value = if let Some(name) = tool_name {
-                    let spec = if let Some(spec) = get_tool_spec(name) {
+                    let spec = if endpoint_kind(&cli) == EndpointKind::Player {
+                        find_discovered_tool(&discover_for_cli(&cli).await?, name)?
+                    } else if let Some(spec) = get_tool_spec(name) {
                         DiscoveredTool::from(spec)
                     } else {
                         find_discovered_tool(&discover_for_cli(&cli).await?, name)?
@@ -353,6 +400,8 @@ async fn run_command_named(cli: Cli, command: &str) -> Result<()> {
             }
             LspCommand::Doctor => {
                 let value = lsp_manager::doctor()?;
+                #[cfg(not(unix))]
+                let value = lspd::with_startup_diagnostic(value);
                 print_value(&value, cli.output)?;
             }
         },
@@ -830,12 +879,14 @@ async fn execute_raw(cli: &Cli, args: &RawArgs) -> Result<Value> {
 }
 
 async fn discover_for_cli(cli: &Cli) -> Result<Vec<DiscoveredTool>> {
+    let kind = endpoint_kind(cli);
     let mut config = match RuntimeConfig::from_overrides(&runtime_overrides_from_cli(cli)) {
         Err(error)
-            if matches!(
-                error.downcast_ref::<TargetError>(),
-                Some(TargetError::NotFound { .. })
-            ) =>
+            if kind == EndpointKind::Editor
+                && matches!(
+                    error.downcast_ref::<TargetError>(),
+                    Some(TargetError::NotFound { .. })
+                ) =>
         {
             // An unopened, explicitly selected project still has the offline
             // builtin catalog. Ambiguous selection and invalid config remain errors.
@@ -848,7 +899,7 @@ async fn discover_for_cli(cli: &Cli) -> Result<Vec<DiscoveredTool>> {
     if cli.timeout_ms.is_none() {
         config.timeout = config.timeout.min(std::time::Duration::from_secs(2));
     }
-    match discovery::discover_tool_specs(&config).await {
+    match discovery::discover_tool_specs_for_kind(&config, kind).await {
         Ok(tools) => Ok(tools),
         Err(error)
             if matches!(
@@ -856,6 +907,10 @@ async fn discover_for_cli(cli: &Cli) -> Result<Vec<DiscoveredTool>> {
                 Some(FailureKind::Unreachable)
             ) =>
         {
+            // A Player has no offline builtin catalog (design §4.6).
+            if kind == EndpointKind::Player {
+                return Ok(Vec::new());
+            }
             Ok(discovery::builtin_tool_specs())
         }
         Err(error) => Err(error),
@@ -864,12 +919,17 @@ async fn discover_for_cli(cli: &Cli) -> Result<Vec<DiscoveredTool>> {
 
 fn find_discovered_tool(tools: &[DiscoveredTool], name: &str) -> Result<DiscoveredTool> {
     tools.iter().find(|tool| tool.name == name).cloned()
-        .ok_or_else(|| anyhow!("Unknown tool `{name}`. Use `unity-cli tool list` with the target Editor connected to see supported names."))
+        .ok_or_else(|| anyhow!("Unknown tool `{name}`. Use `unity-cli tool list` with the target connected to see supported names."))
         .context(FailureKind::Usage)
 }
 
 async fn execute_custom_tool(cli: &Cli, name: &str, params: Value) -> Result<Value> {
     let spec = find_discovered_tool(&discover_for_cli(cli).await?, name)?;
+    execute_discovered_tool(cli, &spec, params).await
+}
+
+async fn execute_discovered_tool(cli: &Cli, spec: &DiscoveredTool, params: Value) -> Result<Value> {
+    let name = &spec.name;
     validate_value_against_schema(&params, &spec.params_schema, "$")
         .with_context(|| format!("Invalid parameters for tool `{name}`"))
         .context(FailureKind::Usage)?;
@@ -878,18 +938,40 @@ async fn execute_custom_tool(cli: &Cli, name: &str, params: Value) -> Result<Val
             "reason":"mutating_tool_blocked_by_dry_run", "params":params}));
     }
     let config = RuntimeConfig::from_overrides(&runtime_overrides_from_cli(cli))?;
-    // User methods can have arbitrary side effects. A lost response must never
-    // cause the daemon fallback path to invoke the method a second time.
+    // A lost response must never replay a remote method with side effects.
     let (value, timing) = call_remote_tool_direct(&config, name, params).await?;
     if let Some(timing) = timing {
         command_stats::record_cli_tool_call(name, timing);
     }
+    if spec.target == Some(EndpointKind::Player) && name == "ping" {
+        discovery::check_player_ping(&value)?;
+    }
     Ok(value)
 }
 
+pub(crate) fn endpoint_kind(cli: &Cli) -> EndpointKind {
+    cli.target
+        .map(|target| target.endpoint_kind())
+        .or_else(EndpointKind::from_env)
+        .unwrap_or_default()
+}
+
 pub(crate) async fn execute_tool(cli: &Cli, tool_name: &str, mut params: Value) -> Result<Value> {
+    let kind = endpoint_kind(cli);
+    discovery::ensure_tool_allowed_for_kind(tool_name, kind).context(FailureKind::Usage)?;
+    if kind == EndpointKind::Player {
+        if tool_name == "ping" {
+            let spec =
+                crate::tool_catalog::get_player_tool_spec("ping").expect("Player ping exists");
+            return execute_discovered_tool(cli, &spec.into(), params).await;
+        }
+        return execute_custom_tool(cli, tool_name, params).await;
+    }
     if !is_known_tool(tool_name) {
         return execute_custom_tool(cli, tool_name, params).await;
+    }
+    if tool_name == "package_manager" {
+        super::package::apply_cache_override(&mut params);
     }
     validate_tool_params(tool_name, &params).context(FailureKind::Usage)?;
 
@@ -913,6 +995,12 @@ pub(crate) async fn execute_tool(cli: &Cli, tool_name: &str, mut params: Value) 
     }
 
     let config = RuntimeConfig::from_overrides(&runtime_overrides_from_cli(cli))?;
+    if tool_name == "package_manager" && super::package::is_download_flow(&params) {
+        return super::package::download_and_wait(&config, params).await;
+    }
+    if tool_name == "package_manager" && super::package::is_import(&params) {
+        return super::package::import_and_wait(&config, params).await;
+    }
     let eval_id = if tool_name == "eval_csharp" {
         if params.get("requestId").is_none() {
             static NEXT_EVAL_ID: std::sync::atomic::AtomicU64 =
@@ -1078,6 +1166,34 @@ async fn execute_batch(cli: &Cli, json_str: Option<&str>, use_stdin: bool) -> Re
         return Ok(json!([]));
     }
 
+    if endpoint_kind(cli) == EndpointKind::Player {
+        let catalog = discover_for_cli(cli).await?;
+        let mut results = Vec::with_capacity(commands.len());
+        for item in &commands {
+            discovery::ensure_tool_allowed_for_kind(&item.tool, EndpointKind::Player)
+                .context(FailureKind::Usage)?;
+            let spec = find_discovered_tool(&catalog, &item.tool)?;
+            validate_value_against_schema(&item.params, &spec.params_schema, "$")
+                .with_context(|| {
+                    format!("Batch command validation failed for tool `{}`", item.tool)
+                })
+                .context(FailureKind::Usage)?;
+        }
+        for item in commands {
+            let spec = find_discovered_tool(&catalog, &item.tool)?;
+            results.push(
+                match execute_discovered_tool(cli, &spec, item.params).await {
+                    Ok(value) if value["dryRun"] == true && value["executed"] == false => {
+                        json!({ "ok": true, "skipped": true, "result": value })
+                    }
+                    Ok(value) => json!({ "ok": true, "result": value }),
+                    Err(error) => crate::core::failure::batch_error(&error),
+                },
+            );
+        }
+        return Ok(Value::Array(results));
+    }
+
     let has_custom = commands.iter().any(|item| !is_known_tool(&item.tool));
     let custom_catalog = if has_custom {
         discover_for_cli(cli).await?
@@ -1096,7 +1212,15 @@ async fn execute_batch(cli: &Cli, json_str: Option<&str>, use_stdin: bool) -> Re
             .context(FailureKind::Usage)?;
     }
 
-    if !cli.dry_run && !has_custom && !commands.iter().any(|item| item.tool == "eval_csharp") {
+    if !cli.dry_run
+        && !has_custom
+        && !commands.iter().any(|item| {
+            item.tool == "eval_csharp"
+                || (item.tool == "package_manager"
+                    && (super::package::is_import(&item.params)
+                        || super::package::is_download_flow(&item.params)))
+        })
+    {
         let config = RuntimeConfig::from_overrides(&runtime_overrides_from_cli(cli))?;
         match unityd::try_batch(commands, &config).await {
             Ok(value) => return Ok(value),
@@ -1182,6 +1306,7 @@ pub(crate) fn runtime_overrides_from_cli(cli: &Cli) -> RuntimeOverrides {
         timeout_ms: cli.timeout_ms,
         dry_run: cli.dry_run,
         project_root: cli.project_path.clone(),
+        target: cli.target.map(|target| target.endpoint_kind()),
     }
 }
 
@@ -1837,6 +1962,7 @@ mod tests {
             host: Some("127.0.0.1".to_string()),
             port: Some(9),
             project_path: None,
+            target: None,
             timeout_ms: Some(20),
             verbose: 0,
             dry_run: false,

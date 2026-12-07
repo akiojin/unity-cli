@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use anyhow::{bail, Result};
 
-use super::endpoint::{resolve_endpoint, ResolvedEndpoint};
+use super::endpoint::{resolve_endpoint_targeted, EndpointKind, ResolvedEndpoint};
 
 /// Default Unity listener host: the IPv4 loopback literal, not `localhost`.
 /// The bridge listens on IPv4 (`0.0.0.0` by default, `127.0.0.1` when set to
@@ -21,6 +21,8 @@ pub struct RuntimeOverrides {
     pub timeout_ms: Option<u64>,
     pub dry_run: bool,
     pub project_root: Option<std::path::PathBuf>,
+    /// Explicit `--target`; `None` falls back to `UNITY_CLI_TARGET`, then Editor.
+    pub target: Option<EndpointKind>,
 }
 
 #[derive(Debug, Clone)]
@@ -42,10 +44,14 @@ impl RuntimeConfig {
     pub fn from_overrides(overrides: &RuntimeOverrides) -> Result<Self> {
         fail_if_legacy_env_set()?;
 
-        let endpoint = resolve_endpoint(
+        let endpoint = resolve_endpoint_targeted(
             overrides.host.clone(),
             overrides.port,
             overrides.project_root.clone(),
+            overrides
+                .target
+                .or_else(EndpointKind::from_env)
+                .unwrap_or_default(),
         )?;
         let timeout_ms = overrides.timeout_ms.unwrap_or_else(default_timeout_ms);
 
@@ -61,10 +67,14 @@ impl ExecutionContext {
     pub fn from_overrides(overrides: &RuntimeOverrides) -> Result<Self> {
         fail_if_legacy_env_set()?;
 
-        let endpoint = resolve_endpoint(
+        let endpoint = resolve_endpoint_targeted(
             overrides.host.clone(),
             overrides.port,
             overrides.project_root.clone(),
+            overrides
+                .target
+                .or_else(EndpointKind::from_env)
+                .unwrap_or_default(),
         )?;
         let timeout_ms = overrides.timeout_ms.unwrap_or_else(default_timeout_ms);
 

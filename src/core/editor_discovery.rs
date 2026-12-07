@@ -196,7 +196,7 @@ pub fn select_for_path<'a>(
 
 /// Absolute, symlink-resolved and (on case-insensitive platforms) lowercased
 /// path, so `/tmp` vs `/private/tmp` or case differences still match.
-fn normalize(path: &Path) -> PathBuf {
+pub(crate) fn normalize(path: &Path) -> PathBuf {
     let absolute = if path.is_absolute() {
         path.to_path_buf()
     } else {
@@ -254,7 +254,7 @@ pub(crate) fn pid_alive(pid: u32) -> bool {
         .unwrap_or(true)
 }
 
-fn unix_now() -> f64 {
+pub(crate) fn unix_now() -> f64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|duration| duration.as_secs_f64())

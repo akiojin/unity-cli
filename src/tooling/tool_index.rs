@@ -133,7 +133,7 @@ const TOOL_INDEX: &[(&str, &str, &str)] = &[
     ("eval_csharp", "Editor", "Evaluate synchronous C#"),
     ("get_eval_status", "Editor", "Query evaluation result"),
     ("get_eval_stats", "Editor", "Query eval domain counters"),
-    ("package_manager", "Editor", "Manage packages"),
+    ("package_manager", "Editor", "Manage UPM / asset packages"),
     ("registry_config", "Editor", "Configure scoped registries"),
     ("get_editor_info", "Editor", "Get editor version info"),
     ("get_editor_state", "Editor", "Get editor state"),
@@ -212,6 +212,14 @@ fn index_entry(name: &str) -> Option<(&'static str, &'static str)> {
         .iter()
         .find(|(candidate, _, _)| *candidate == name)
         .map(|(_, category, summary)| (*category, *summary))
+}
+
+pub(crate) fn player_tool_category(name: &str) -> Option<&'static str> {
+    match name {
+        "get_logs" | "clear_logs" | "quit_player" => Some("System"),
+        "take_screenshot" => Some("Screenshots & Video"),
+        _ => index_entry(name).map(|(category, _)| category),
+    }
 }
 
 /// Filters the catalog in `TOOL_NAMES` order. `query` matches the tool name or

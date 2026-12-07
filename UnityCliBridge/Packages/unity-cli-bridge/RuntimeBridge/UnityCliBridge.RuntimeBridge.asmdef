@@ -1,0 +1,21 @@
+{
+    "name": "UnityCliBridge.RuntimeBridge",
+    "rootNamespace": "UnityCliBridge",
+    "references": [
+        "UnityCliBridge.Runtime"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [
+        "Newtonsoft.Json.dll"
+    ],
+    "autoReferenced": true,
+    "defineConstraints": [
+        "UNITY_CLI_RUNTIME",
+        "DEVELOPMENT_BUILD || UNITY_EDITOR"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

@@ -173,6 +173,13 @@ unity -batchmode -nographics -projectPath UnityCliBridge -runTests -testPlatform
 unity -batchmode -nographics -projectPath UnityCliBridge -runTests -testPlatform editmode -testResults test-results/editmode-unity2022.xml
 ```
 
+The Player runtime bridge tests (`UnityCliBridge.RuntimeBridge.Tests`, under
+`Tests/Editor/RuntimeBridge/`) compile only when the project defines
+`UNITY_CLI_RUNTIME` for the active build target, the same constraint as the
+`UnityCliBridge.RuntimeBridge` assembly they test. Without the define they are
+absent rather than skipped, so run them in a project that sets it:
+`-testFilter UnityCliBridge.Tests.RuntimeBridge`.
+
 Rust coverage gate is enforced at repository level (all Rust targets, line >= 90%).
 
 ### Pre-push Hook
@@ -598,6 +605,14 @@ Windows verification is tracked separately in Issue #308.
 | LSP required but unavailable             | Use `UNITY_CLI_LSP_MODE=auto` during setup                                                  |
 | Symbol search returns `backend: "index"` | Read `fallbackReason`; run `unity-cli lsp install` or raise `UNITY_CLI_LSP_AUTO_TIMEOUT_MS` |
 
+On Windows, a failed lspd TCP bind is recorded as `startupError` in
+`unity-cli lspd status` and `unity-cli lsp doctor`. It includes the endpoint,
+native error and recovery steps. For error 10048, wait for TIME_WAIT sockets
+to expire and retry `unity-cli lspd start`, or identify the port owner with
+`Get-NetTCPConnection -LocalPort <port>`. An unused `UNITY_CLI_LSPD_PORT` must
+be shared by the daemon and every client. A successful bind clears the
+diagnostic for that port; diagnostics for other ports are kept separate.
+
 ### WSL2/Docker -> Windows Unity
 
 ```bash
@@ -661,6 +676,8 @@ Percentiles use the nearest rank; failed operations never count as fast samples.
 | CLI Latency (required) | Linux CI, deterministic loopback TCP Bridge | 50 after 3 warmups                                      | `cli-latency` artifact: normal and injected-delay JSON |
 | Editor `perf` suite    | macOS GUI, 6000.3.25f1 and 2022.3.62f3      | 30 after 3 complete warmup cycles, each focus condition | `matrix.json`, `perf.json`, `perf.log`                 |
 | `editor_eval`          | macOS GUI, Editor frontmost                 | 100 after 3 warmups                                     | `bench-eval.py --budget editor_eval` JSON              |
+| Editor `perf` suite    | Windows 11 GUI, 6000.3.30f1 and 6000.6.12f1 | 30 after 3 complete warmup cycles, each focus condition | `matrix.json`, `perf.json`, `perf.log`                 |
+| `editor_eval`          | Windows 11 GUI, Editor foreground           | 100 after 3 warmups                                     | `bench-eval.py --budget editor_eval_windows` JSON      |
 
 CI measures startup, tool list, and ping/state/batch-of-five over both direct TCP
 and a warm unityd connection. Direct mode exercises the existing daemon-unavailable
@@ -706,6 +723,46 @@ The original failing verification is preserved; the baseline JSON records the
 observations and calibration rationale. Frontmost and all p95 budgets are unchanged.
 This leaves initial host variance headroom while the separate history gate still rejects p50 degradation
 greater than 20%. Existing `editor_eval` and mock CLI budgets are unchanged.
+
+### Windows
+
+The same suite runs on Windows 11 (v0.20.0 release decision). The operations,
+sample counts, discard rules, history rule and 20% threshold are identical;
+only these macOS-specific parts differ:
+
+| Part                 | macOS                                | Windows                                                     |
+| -------------------- | ------------------------------------ | ----------------------------------------------------------- |
+| Frontmost PID        | `lsappinfo front`                    | owner of `GetForegroundWindow()`                            |
+| Bring Editor forward | System Events `set frontmost`        | `SetForegroundWindow` on the Editor main window             |
+| Background condition | Finder is frontmost                  | the Explorer desktop (`GetShellWindow()`) is the foreground |
+| Listener PID         | `lsof`                               | `netstat -ano`                                              |
+| `os` in conditions   | product version (`26.5`)             | build (`10.0.26300`)                                        |
+| Budget keys          | `editor_<focus>_<op>`, `editor_eval` | `editor_windows_<focus>_<op>`, `editor_eval_windows`        |
+
+Windows refuses a foreground change requested by a process that did not receive
+the last input, so the first activation may send one synthetic Alt tap before
+`SetForegroundWindow`. It happens outside every timed interval. The run needs an
+unlocked interactive desktop (a connected console or RDP session); without one no
+foreground window exists, every cycle is discarded and the run fails. In the
+background condition the Editor window stays visible but is not the foreground window.
+
+macOS budgets are never applied to a Windows run and the reverse. The Windows
+budgets come from one complete calibration run of the release candidate on both
+Editors ([`perf-baseline-0.20.0-windows.json`](verification/perf-baseline-0.20.0-windows.json)),
+with the Issue #394 formula above: the larger measurement across the two Editors,
+p50 x 1.5 (background: at least the calibration p95), p95 x 2, rounded up to 5 ms.
+`two_phase_p50` declarations for Windows carry an `os` condition; none is declared
+until history shows both phases for an unchanged binary. History rows are partitioned
+by host and OS, so Windows runs build their own five-run relative baseline.
+
+```bash
+cargo build --release --bin unity-cli
+UNITY_CLI_PERF_REGRESSION_PERCENT=20 python scripts/e2e-matrix.py --suites perf --perf-focus both \
+  --unity-cli "$PWD/target/release/unity-cli.exe" \
+  --editor "C:/Program Files/Unity/Hub/Editor/6000.3.30f1/Editor/Unity.exe" \
+  --editor "C:/Program Files/Unity/Hub/Editor/6000.6.12f1/Editor/Unity.exe" \
+  --output <new evidence directory>
+```
 
 ### Run
 
@@ -1088,6 +1145,13 @@ unity -batchmode -nographics -projectPath UnityCliBridge -runTests -testPlatform
 unity -batchmode -nographics -projectPath UnityCliBridge -runTests -testPlatform editmode -testResults test-results/editmode-unity2022.xml
 ```
 
+Player ランタイムブリッジのテスト（`Tests/Editor/RuntimeBridge/` の
+`UnityCliBridge.RuntimeBridge.Tests`）は、対象の `UnityCliBridge.RuntimeBridge`
+アセンブリと同じく、アクティブなビルドターゲットに `UNITY_CLI_RUNTIME` を定義した
+プロジェクトでだけコンパイルされます。定義が無い場合はスキップではなく存在しない扱いに
+なるため、定義済みのプロジェクトで `-testFilter UnityCliBridge.Tests.RuntimeBridge` を
+指定して実行します。
+
 ### プッシュ前フック
 
 ```bash
@@ -1255,6 +1319,13 @@ batch / sequence の応答もジェスチャー終了待ちではなく受付結
 | LSPタイムアウト                          | `UNITY_CLI_TIMEOUT_MS` を延長                                                                          |
 | 必須LSPモードで失敗                      | セットアップ中は `UNITY_CLI_LSP_MODE=auto` を利用                                                      |
 | シンボル検索が `backend: "index"` を返す | `fallbackReason` を確認し、`unity-cli lsp install` を実行するか `UNITY_CLI_LSP_AUTO_TIMEOUT_MS` を延長 |
+
+Windows の lspd が TCP bind に失敗した場合、`unity-cli lspd status` と
+`unity-cli lsp doctor` の `startupError` に対象 endpoint、OS エラー、復旧手順を表示します。
+10048 の場合は TIME_WAIT の解消を待って `unity-cli lspd start` を再実行するか、
+`Get-NetTCPConnection -LocalPort <port>` で使用者を確認します。
+未使用の `UNITY_CLI_LSPD_PORT` に変更する場合は、daemon と全 client に同じ値を設定します。
+成功した bind で当該ポートの診断を消去し、他ポートの診断とは分離します。
 
 ### WSL2/Docker -> Windows Unity
 

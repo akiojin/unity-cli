@@ -5,11 +5,51 @@ use anyhow::Result;
 use crate::core::config::{default_host, default_port};
 use crate::core::editor_discovery::{self, DiscoveredEditor, TargetError};
 use crate::core::instances;
+use crate::core::player_discovery::{self, DiscoveredPlayer, PlayerTargetError};
+
+/// Which Unity endpoint a command targets (Issue #577). Editor is the
+/// historical default; Player is only ever selected explicitly via
+/// `--target player` / `UNITY_CLI_TARGET=player`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EndpointKind {
+    #[default]
+    Editor,
+    Player,
+}
+
+impl EndpointKind {
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "editor" => Some(Self::Editor),
+            "player" => Some(Self::Player),
+            _ => None,
+        }
+    }
+
+    pub fn from_env() -> Option<Self> {
+        crate::core::config::read_env(&["UNITY_CLI_TARGET"]).and_then(|raw| Self::parse(&raw))
+    }
+
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Editor => "editor",
+            Self::Player => "player",
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResolvedEndpoint {
     pub host: String,
     pub port: u16,
+    pub kind: EndpointKind,
+}
+
+impl ResolvedEndpoint {
+    fn new(host: String, port: u16, kind: EndpointKind) -> Self {
+        Self { host, port, kind }
+    }
 }
 
 /// Resolves the Unity endpoint for a command. Precedence:
@@ -24,9 +64,33 @@ pub fn resolve_endpoint(
     port_override: Option<u16>,
     project_path_override: Option<PathBuf>,
 ) -> Result<ResolvedEndpoint> {
+    resolve_endpoint_targeted(
+        host_override,
+        port_override,
+        project_path_override,
+        EndpointKind::from_env().unwrap_or_default(),
+    )
+}
+
+/// Like [`resolve_endpoint`], but for an explicitly requested target kind.
+/// An explicit `--target` (carried in `target`) wins over `UNITY_CLI_TARGET`.
+pub fn resolve_endpoint_targeted(
+    host_override: Option<String>,
+    port_override: Option<u16>,
+    project_path_override: Option<PathBuf>,
+    target: EndpointKind,
+) -> Result<ResolvedEndpoint> {
     // Explicit endpoints never read lockfiles or the working directory.
     if let Some(endpoint) = explicit_endpoint(host_override.clone(), port_override) {
-        return Ok(endpoint);
+        return Ok(ResolvedEndpoint {
+            kind: target,
+            ..endpoint
+        });
+    }
+    if target == EndpointKind::Player {
+        let players = player_discovery::discover_players();
+        let cwd = std::env::current_dir().ok();
+        return resolve_player_endpoint_with(project_path_override, &players, cwd.as_deref());
     }
     let editors = editor_discovery::discover();
     let cwd = std::env::current_dir().ok();
@@ -37,6 +101,74 @@ pub fn resolve_endpoint(
         &editors,
         cwd.as_deref(),
     )
+}
+
+fn resolve_player_endpoint_with(
+    project_path_override: Option<PathBuf>,
+    players: &[DiscoveredPlayer],
+    cwd: Option<&Path>,
+) -> Result<ResolvedEndpoint> {
+    let live: Vec<DiscoveredPlayer> = players.iter().filter(|p| p.is_live()).cloned().collect();
+    let project_path = project_path_override
+        .or_else(|| crate::core::config::read_env(&["UNITY_PROJECT_ROOT"]).map(PathBuf::from));
+    if let Some(project_path) = project_path {
+        let matches = player_discovery::select_players_for_path(players, &project_path);
+        return match matches.as_slice() {
+            [player] => Ok(endpoint_of_player(player)),
+            [] => Err(PlayerTargetError::NotFound {
+                message: format!(
+                    "No running Unity Player found for project path {}. Start a Development Build with UNITY_CLI_RUNTIME defined.",
+                    project_path.display()
+                ),
+                candidates: live,
+            }
+            .into()),
+            many => Err(ambiguous_player(&project_path.display().to_string(), many)),
+        };
+    }
+    if let Some(cwd) = cwd {
+        let matches = player_discovery::select_players_for_path(players, cwd);
+        match matches.as_slice() {
+            [player] => return Ok(endpoint_of_player(player)),
+            [] => {}
+            many => return Err(ambiguous_player(&cwd.display().to_string(), many)),
+        }
+    }
+    match live.as_slice() {
+        [player] => Ok(endpoint_of_player(player)),
+        [] => Err(PlayerTargetError::NotFound {
+            message: "No running Unity Player found. Start a Development Build with UNITY_CLI_RUNTIME defined, or pass --port.".into(),
+            candidates: live,
+        }
+        .into()),
+        _ => Err(PlayerTargetError::Ambiguous {
+            message: format!(
+                "{} Unity Players are running. Pass --project-path <path> (or run inside a project) to choose one.",
+                live.len()
+            ),
+            candidates: live,
+        }
+        .into()),
+    }
+}
+
+fn endpoint_of_player(player: &DiscoveredPlayer) -> ResolvedEndpoint {
+    ResolvedEndpoint::new(
+        player.lock.host.clone(),
+        player.lock.port,
+        EndpointKind::Player,
+    )
+}
+
+fn ambiguous_player(target: &str, matches: &[&DiscoveredPlayer]) -> anyhow::Error {
+    PlayerTargetError::Ambiguous {
+        message: format!(
+            "{} running Unity Players match {target}. Pass --port to choose one.",
+            matches.len()
+        ),
+        candidates: matches.iter().map(|player| (*player).clone()).collect(),
+    }
+    .into()
 }
 
 /// Resolves the Editor for one known project (`setup`, `doctor`). When no
@@ -71,12 +203,9 @@ fn resolve_endpoint_for_project_with(
         editors,
         None,
     ) {
-        Err(error) if matches!(error.downcast_ref(), Some(TargetError::NotFound { .. })) => {
-            Ok(ResolvedEndpoint {
-                host: default_host(),
-                port: default_port(),
-            })
-        }
+        Err(error) if matches!(error.downcast_ref(), Some(TargetError::NotFound { .. })) => Ok(
+            ResolvedEndpoint::new(default_host(), default_port(), EndpointKind::Editor),
+        ),
         result => result,
     }
 }
@@ -117,10 +246,11 @@ fn resolve_endpoint_with(
     }
 
     if let Some((active_host, active_port)) = instances::active_endpoint()? {
-        return Ok(ResolvedEndpoint {
-            host: active_host,
-            port: active_port,
-        });
+        return Ok(ResolvedEndpoint::new(
+            active_host,
+            active_port,
+            EndpointKind::Editor,
+        ));
     }
 
     if let Some(cwd) = cwd {
@@ -134,10 +264,11 @@ fn resolve_endpoint_with(
 
     match live.as_slice() {
         [editor] => Ok(endpoint_of(editor)),
-        [] => Ok(ResolvedEndpoint {
-            host: default_host(),
-            port: default_port(),
-        }),
+        [] => Ok(ResolvedEndpoint::new(
+            default_host(),
+            default_port(),
+            EndpointKind::Editor,
+        )),
         _ => Err(TargetError::Ambiguous {
             message: format!(
                 "{} Unity Editors are running and none contains the current directory. Pass --project-path <path> (or run inside a project) to choose one.",
@@ -160,23 +291,26 @@ fn explicit_endpoint(
         .or_else(|| crate::core::config::read_env(&["UNITY_CLI_HOST"]));
     let port = port_override.or_else(|| crate::core::config::read_env_u16("UNITY_CLI_PORT"));
     match (host, port) {
-        (host, Some(port)) => Some(ResolvedEndpoint {
-            host: host.unwrap_or_else(default_host),
+        (host, Some(port)) => Some(ResolvedEndpoint::new(
+            host.unwrap_or_else(default_host),
             port,
-        }),
-        (Some(host), None) => Some(ResolvedEndpoint {
+            EndpointKind::Editor,
+        )),
+        (Some(host), None) => Some(ResolvedEndpoint::new(
             host,
-            port: default_port(),
-        }),
+            default_port(),
+            EndpointKind::Editor,
+        )),
         (None, None) => None,
     }
 }
 
 fn endpoint_of(editor: &DiscoveredEditor) -> ResolvedEndpoint {
-    ResolvedEndpoint {
-        host: editor.lock.host.clone(),
-        port: editor.lock.port,
-    }
+    ResolvedEndpoint::new(
+        editor.lock.host.clone(),
+        editor.lock.port,
+        EndpointKind::Editor,
+    )
 }
 
 fn ambiguous(target: &str, matches: &[&DiscoveredEditor]) -> anyhow::Error {
@@ -446,6 +580,49 @@ mod tests {
         let value = resolve_endpoint_with(None, None, None, &env.editors(), Some(&a)).unwrap();
 
         assert_eq!(value.port, 6499);
+    }
+
+    #[test]
+    fn endpoint_kind_parses_editor_and_player() {
+        use super::EndpointKind;
+        assert_eq!(EndpointKind::parse("player"), Some(EndpointKind::Player));
+        assert_eq!(EndpointKind::parse(" Editor "), Some(EndpointKind::Editor));
+        assert_eq!(EndpointKind::parse("bogus"), None);
+        assert_eq!(EndpointKind::Player.as_str(), "player");
+    }
+
+    #[test]
+    fn player_target_selects_single_live_player() {
+        use super::{resolve_player_endpoint_with, EndpointKind};
+        use crate::core::player_discovery::tests::write_player_lock;
+        use crate::core::player_discovery::{discover_players_in, PlayerTargetError};
+        let _env = Isolated::new();
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("Game");
+        std::fs::create_dir_all(project.join("Assets")).unwrap();
+        write_player_lock(dir.path(), live_pid(), &project, 6410, now());
+        let players = discover_players_in(dir.path(), now());
+
+        let value = resolve_player_endpoint_with(None, &players, Some(dir.path())).unwrap();
+        assert_eq!(value.port, 6410);
+        assert_eq!(value.kind, EndpointKind::Player);
+
+        let by_project =
+            resolve_player_endpoint_with(Some(project.clone()), &players, None).unwrap();
+        assert_eq!(by_project.port, 6410);
+
+        let missing = resolve_player_endpoint_with(Some(dir.path().join("Other")), &players, None)
+            .unwrap_err();
+        assert_eq!(
+            missing.downcast_ref::<PlayerTargetError>().unwrap().code(),
+            "PLAYER_NOT_FOUND"
+        );
+
+        let none = resolve_player_endpoint_with(None, &[], Some(dir.path())).unwrap_err();
+        assert_eq!(
+            none.downcast_ref::<PlayerTargetError>().unwrap().code(),
+            "PLAYER_NOT_FOUND"
+        );
     }
 
     #[test]

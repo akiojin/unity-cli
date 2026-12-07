@@ -7,6 +7,55 @@ mod test_command_tests {
     use super::*;
 
     #[test]
+    fn package_commands_accept_local_and_cached_imports() {
+        for args in [
+            vec!["package", "import", "C:/packages/small.unitypackage"],
+            vec!["package", "cache-list", "--cache-path", "C:/cache"],
+            vec![
+                "package",
+                "cache-import",
+                "Small",
+                "--cache-path",
+                "C:/cache",
+            ],
+            vec!["package", "import-status", "request-123"],
+            vec!["package", "asset-store-open"],
+            vec!["package", "asset-store-open", "12345"],
+            vec![
+                "package",
+                "asset-store-wait",
+                "Small",
+                "--download-timeout-ms",
+                "1000",
+            ],
+            vec![
+                "package",
+                "asset-store-import",
+                "12345",
+                "--cache-path",
+                "C:/cache",
+            ],
+        ] {
+            assert!(Cli::try_parse_from(std::iter::once("unity-cli").chain(args)).is_ok());
+        }
+    }
+
+    #[test]
+    fn asset_store_download_timeout_is_bounded() {
+        for timeout in ["0", "-1", "86400001", "invalid"] {
+            assert!(Cli::try_parse_from([
+                "unity-cli",
+                "package",
+                "asset-store-wait",
+                "Small",
+                "--download-timeout-ms",
+                timeout
+            ])
+            .is_err());
+        }
+    }
+
+    #[test]
     fn test_command_accepts_report_output_without_changing_global_output() {
         use clap::{CommandFactory, FromArgMatches};
         let matches = Cli::command()
@@ -23,6 +72,21 @@ mod test_command_tests {
             ]);
         assert!(matches.is_ok(), "{matches:?}");
         assert!(Cli::from_arg_matches(&matches.unwrap()).is_ok());
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum TargetKind {
+    Editor,
+    Player,
+}
+
+impl TargetKind {
+    pub fn endpoint_kind(&self) -> crate::core::endpoint::EndpointKind {
+        match self {
+            Self::Editor => crate::core::endpoint::EndpointKind::Editor,
+            Self::Player => crate::core::endpoint::EndpointKind::Player,
+        }
     }
 }
 
@@ -49,6 +113,13 @@ pub struct Cli {
 
     #[arg(long, global = true)]
     pub port: Option<u16>,
+
+    /// Target a running Editor (default) or a built Player with the runtime
+    /// bridge (Issue #577). Also read from UNITY_CLI_TARGET.
+    // clap's `env` feature is not enabled in this crate, so UNITY_CLI_TARGET
+    // is honoured by EndpointKind::from_env during endpoint resolution.
+    #[arg(long, global = true, value_enum)]
+    pub target: Option<TargetKind>,
 
     /// Target the Unity Editor that has this project open (default: the
     /// project containing the current directory). Also read from UNITY_PROJECT_ROOT.
@@ -93,6 +164,11 @@ pub enum Command {
     Scene {
         #[command(subcommand)]
         command: SceneCommand,
+    },
+    /// Import local .unitypackage files or downloaded Asset Store packages.
+    Package {
+        #[command(subcommand)]
+        command: PackageCommand,
     },
     Instances {
         #[command(subcommand)]
@@ -150,6 +226,46 @@ pub enum Command {
         #[arg(long)]
         stdin: bool,
     },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum PackageCommand {
+    /// Import a .unitypackage without a dialog and wait for compilation/reload.
+    Import { path: PathBuf },
+    /// List downloaded .unitypackage files on the Editor's machine.
+    CacheList {
+        #[arg(long)]
+        cache_path: Option<PathBuf>,
+    },
+    /// Import one cached package by exact name or the ID returned by cache-list.
+    CacheImport {
+        name_or_id: String,
+        #[arg(long)]
+        cache_path: Option<PathBuf>,
+    },
+    /// Read an import's saved state without restarting it.
+    ImportStatus { request_id: String },
+    /// Open My Assets and request a selection. Download remains manual.
+    AssetStoreOpen {
+        name_or_id: Option<String>,
+        #[arg(long)]
+        cache_path: Option<PathBuf>,
+    },
+    /// Wait for a complete downloaded package without opening or importing it.
+    AssetStoreWait(AssetStoreDownloadArgs),
+    /// Open My Assets, wait for manual Download, then import automatically.
+    AssetStoreImport(AssetStoreDownloadArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct AssetStoreDownloadArgs {
+    /// Exact Asset Store product ID or cached title/filename (without extension).
+    pub name_or_id: String,
+    #[arg(long)]
+    pub cache_path: Option<PathBuf>,
+    /// Maximum manual-download wait, separate from --timeout-ms for import.
+    #[arg(long, default_value_t = 600_000, value_parser = clap::value_parser!(u64).range(1..=86_400_000))]
+    pub download_timeout_ms: u64,
 }
 
 #[derive(Debug, Subcommand)]

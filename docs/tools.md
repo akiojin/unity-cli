@@ -49,20 +49,21 @@ using a result. Do not treat the absence of stderr text as success.
 
 ## Command Groups (Typed Subcommands)
 
-| Group       | Subcommands                           |
-| ----------- | ------------------------------------- |
-| `raw`       | (direct tool invocation)              |
-| `tool`      | `list`, `schema`, `call`              |
-| `system`    | `ping`                                |
-| `editor`    | `eval`, `eval-status`, `eval-stats`   |
-| `scene`     | `create`                              |
-| `instances` | `list`, `set-active`                  |
-| `cli`       | `install`, `doctor`                   |
-| `lsp`       | `install`, `doctor`                   |
-| `lspd`      | `start`, `stop`, `status`             |
-| `unityd`    | `start`, `stop`, `status`             |
-| `doctor`    | (connection diagnosis)                |
-| `batch`     | (batch command execution)             |
+| Group       | Subcommands                                             |
+| ----------- | ------------------------------------------------------- |
+| `raw`       | (direct tool invocation)                                |
+| `tool`      | `list`, `schema`, `call`                                |
+| `system`    | `ping`                                                  |
+| `editor`    | `eval`, `eval-status`, `eval-stats`                     |
+| `scene`     | `create`                                                |
+| `package`   | `import`, `cache-*`, `import-status`, `asset-store-*`   |
+| `instances` | `list`, `set-active`                                    |
+| `cli`       | `install`, `doctor`                                     |
+| `lsp`       | `install`, `doctor`                                     |
+| `lspd`      | `start`, `stop`, `status`                               |
+| `unityd`    | `start`, `stop`, `status`                               |
+| `doctor`    | (connection diagnosis)                                  |
+| `batch`     | (batch command execution)                               |
 
 Use `raw` for full command coverage when no typed subcommand exists.
 
@@ -539,7 +540,7 @@ its previous unconditional quit behavior; prefer `editor close` for scene protec
 | `eval_csharp`             | Evaluate synchronous C#     |
 | `get_eval_status`         | Query evaluation result     |
 | `get_eval_stats`          | Query eval domain counters  |
-| `package_manager`         | Manage packages             |
+| `package_manager`         | Manage UPM / asset packages |
 | `registry_config`         | Configure scoped registries |
 | `get_editor_info`         | Get editor version info     |
 | `get_editor_state`        | Get editor state            |
@@ -618,6 +619,115 @@ unity-cli raw capture_screenshot --json '{"captureMode":"game","osFallback":fals
 | `ping`              | Check Unity Editor connectivity                                                     |
 | `list_packages`     | List installed packages                                                             |
 | `list_tools`        | Discover custom tools and argument schemas in the connected Editor                  |
+
+## Unitypackage and Asset Store cache
+
+```bash
+unity-cli package import /absolute/path/Small.unitypackage --output json
+unity-cli package cache-list --cache-path /downloaded/Asset\ Store-5.x --output json
+unity-cli package cache-import "Small Package" --output json
+unity-cli package cache-import 12345 --cache-path /downloaded/Asset\ Store-5.x --output json
+unity-cli package import-status <requestId> --output json
+```
+
+These commands call `package_manager` actions `import`, `list_cached`,
+`import_cached` and `import_status`. `path` and `cachePath` refer to the machine
+running the selected Editor; absolute paths are recommended. Imports are always
+noninteractive (`interactive:false`) and can overwrite existing assets. They
+return `requestId`, `path`, `status`, `importedAssets` (project-relative paths),
+`domainReloads` and `compileState` after import and stable idle compilation.
+The existing compilation-state handler supplies diagnostics; compile errors
+produce `PACKAGE_IMPORT_FAILED` with that state retained.
+
+The total import wait defaults to 180000 ms; `--timeout-ms` overrides it (1 ms
+to 24 hours). Raw/tool/MCP calls can set `timeoutMs` on the import action. A
+`PACKAGE_IMPORT_TIMEOUT` failure retains the latest state and `requestId`.
+Poll `package import-status <requestId>` on the same Editor to recover. Only
+status reads are retried across TCP disconnects; the import is never replayed.
+Saved state and explicit request-ID idempotency survive domain reload within
+that Editor session. Closing the Editor ends this state.
+
+Cache entries include `id`, `publisher`, `name`, `version`, `path` and byte
+`size`. Asset Store gzip-header metadata supplies product IDs, titles and
+versions when available. Other packages use a stable hash of their relative
+cache path as ID, the publisher folder and filename as names, and
+`version:null`. Names match exactly, ignoring case. Duplicate names or IDs fail
+with `PACKAGE_AMBIGUOUS` and candidate entries; use an unambiguous listed ID
+or import a specific path. A missing cache is an empty list.
+
+Cache precedence is `--cache-path` / `cachePath`, then
+`UNITY_CLI_ASSET_STORE_CACHE_PATH`, then the Editor's `ASSETSTORE_CACHE_PATH`
+root plus `Asset Store-5.x`, then the OS defaults:
+
+| Editor OS | Default cache directory |
+| --- | --- |
+| Windows | `%APPDATA%/Unity/Asset Store-5.x` |
+| macOS | `~/Library/Unity/Asset Store-5.x` |
+| Linux | `~/.local/share/unity3d/Asset Store-5.x` |
+
+For a location changed in Editor Preferences, pass the actual cache directory
+explicitly. The standard environment override follows Unity's
+[asset-cache configuration](https://docs.unity.com/en-us/engine/7000.0/manual/packages-list/package-manager-caches/upm-config-cache-as).
+The cache/import commands operate on downloaded files only. The semi-automatic
+workflow below waits for a manual Download; purchasing and authentication remain
+outside the CLI.
+
+Errors include `PACKAGE_NOT_FOUND`, `INVALID_UNITYPACKAGE`,
+`PACKAGE_IMPORT_BUSY` (another import, Play Mode or compilation),
+`PACKAGE_IMPORT_FAILED` and `PACKAGE_IMPORT_NOT_FOUND` for an unknown saved ID.
+Corrupt/truncated tar archives, unsupported entries and asset paths outside
+`Assets` are rejected before Unity imports anything. Expanded archives are
+limited to 16 GiB. Importing a package does not provide rollback.
+
+### Semi-automatic Asset Store acquisition
+
+```bash
+# One command: open My Assets, press Download manually in Unity, await import.
+unity-cli package asset-store-import 12345 --download-timeout-ms 600000 --timeout-ms 180000 --output json
+# Or execute each stage separately:
+unity-cli package asset-store-open 12345 --output json
+unity-cli package asset-store-wait 12345 --cache-path /downloaded/Asset\ Store-5.x --output json
+unity-cli package cache-import 12345 --output json
+```
+
+`asset-store-open [name-or-id]` invokes the public
+`EditorApplication.ExecuteMenuItem("Window/Package Management/My Assets")` display
+menu and `UnityEditor.PackageManager.UI.Window.Open(string)`. It requires a
+headed Editor; batch mode or an unavailable menu returns
+`ASSET_STORE_UI_UNAVAILABLE`. It never sends input events or presses Download.
+The JSON contains `myAssetsOpened:true`, `manualDownloadRequired:true`,
+`selection:"requested"` (a numeric product ID supplied or resolved from cache
+metadata) or `"unresolved"` (no unique product ID), and
+`selectionConfirmed:false`. The public API returns no selection result. If a
+target is unknown, not loaded, not owned or not selected, select it in My Assets;
+the response does not assert login, ownership or successful selection.
+Unresolved names leave My Assets open without guessing a registry package.
+
+`asset-store-wait <name-or-id>` polls the cache on the Editor's machine by exact
+case-insensitive metadata product ID/title, or the cache-list fallback ID/name.
+An absent cache, unrelated file or incomplete archive keeps
+`status:"waiting_download"`; multiple matches fail with `PACKAGE_AMBIGUOUS`.
+Only a complete validated `.unitypackage` produces `status:"ready"` and `path`.
+An existing complete match is reusable immediately; this is not a forced update.
+The command does not open a window or import assets. `--cache-path` and the cache
+environment overrides above apply to all three commands.
+
+`--download-timeout-ms` bounds the manual-download wait (default 600000 ms,
+range 1–86400000). Expiry returns nonzero with code
+`ASSET_STORE_DOWNLOAD_TIMEOUT`, `status:"waiting_download"`, the selector and
+last cache state. No import was submitted; retry the wait after completing
+Download. `asset-store-import` first opens My Assets, then waits, then submits
+the detected path to the existing noninteractive import pipeline exactly once.
+Its separate import deadline uses `--timeout-ms` (default 180000 ms), with
+`PACKAGE_IMPORT_TIMEOUT`/`requestId` recovery as above. Success returns
+`importedAssets` plus the display-stage result under `assetStore`.
+
+Raw/tool/MCP `package_manager` actions are `open_asset_store` (optional
+`nameOrId`), `wait_download` and `acquire` (required `nameOrId`); optional
+`cachePath`, `downloadTimeoutMs` and `timeoutMs` correspond to the typed flags.
+The CLI orchestrates polling/import; the Bridge's `wait_download` is one
+read-only cache probe. Download remains manual. No internal API, reflection,
+synthetic UI input or Unity account credential access is used.
 
 ## Extending with project-local tools
 
@@ -885,6 +995,13 @@ Check the callback evidence after sending input. `holdSeconds` holds a press acr
 frames before release; sequence `delayBetween` is milliseconds. Device state alone
 is not evidence of a gameplay notification. For gamepad sticks, x/y specify
 individual processed axes; a diagonally processed Vector2 can differ.
+
+In Play Mode with dynamic input updates (the default), keyboard, mouse and gamepad
+changes are applied in the game's next input update. Game code that polls
+`wasPressedThisFrame` / `wasReleasedThisFrame` in `Update()` sees each press and
+release once, and action callbacks fire in that same update, so allow a frame before
+reading the result. With fixed or manual update modes the change is applied
+immediately: actions are notified, but polled press/release edges are not reported.
 
 ### Video and PNG sequences
 

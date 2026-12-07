@@ -1,3 +1,4 @@
+use crate::core::endpoint::EndpointKind;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -173,6 +174,8 @@ pub struct ToolSpec {
     pub executor: ToolExecutor,
     pub params_schema: Value,
     pub response_schema: Value,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub target: Option<EndpointKind>,
 }
 
 pub fn is_known_tool(name: &str) -> bool {
@@ -191,6 +194,111 @@ pub fn get_tool_spec(name: &str) -> Option<ToolSpec> {
         executor: tool_executor(name),
         params_schema: tool_params_schema(name),
         response_schema: default_response_schema(),
+        target: None,
+    })
+}
+
+// Mirrors RuntimeToolRegistry.DescribeBuiltins. Live Player discovery supplies
+// the published descriptors and decides which tools are available.
+pub fn get_player_tool_spec(name: &str) -> Option<ToolSpec> {
+    let (name, description, mutating, properties, required) = match name {
+        "ping" => (
+            "ping",
+            "Check Unity Player connectivity",
+            false,
+            json!({"message":{"type":"string"}}),
+            json!([]),
+        ),
+        "list_tools" => (
+            "list_tools",
+            "List the tools this Player exposes",
+            false,
+            json!({}),
+            json!([]),
+        ),
+        "get_logs" => (
+            "get_logs",
+            "Get captured runtime logs (most recent first)",
+            false,
+            json!({
+                "count":{"type":"integer"}, "type":{"type":"string"}, "includeStackTrace":{"type":"boolean"}
+            }),
+            json!([]),
+        ),
+        "clear_logs" => (
+            "clear_logs",
+            "Clear captured runtime logs",
+            true,
+            json!({}),
+            json!([]),
+        ),
+        "get_hierarchy" => (
+            "get_hierarchy",
+            "Get scene hierarchy tree",
+            false,
+            json!({
+                "rootPath":{"type":"string"}, "includeInactive":{"type":"boolean"}, "maxDepth":{"type":"integer"},
+                "includeComponents":{"type":"boolean"}, "includeTransform":{"type":"boolean"},
+                "includeTags":{"type":"boolean"}, "includeLayers":{"type":"boolean"}, "nameOnly":{"type":"boolean"},
+                "maxObjects":{"type":"integer"}
+            }),
+            json!([]),
+        ),
+        "find_gameobject" => (
+            "find_gameobject",
+            "Find GameObjects by name or criteria",
+            false,
+            json!({
+                "name":{"type":"string"}, "tag":{"type":"string"}, "layer":{"type":"integer"}, "exactMatch":{"type":"boolean"}
+            }),
+            json!([]),
+        ),
+        "get_gameobject_details" => (
+            "get_gameobject_details",
+            "Get detailed GameObject info",
+            false,
+            json!({
+                "gameObjectName":{"type":"string"}, "path":{"type":"string"}, "includeChildren":{"type":"boolean"},
+                "includeComponents":{"type":"boolean"}, "includeMaterials":{"type":"boolean"}, "maxDepth":{"type":"integer"}
+            }),
+            json!([]),
+        ),
+        "get_component_values" => (
+            "get_component_values",
+            "Get component field values",
+            false,
+            json!({
+                "gameObjectName":{"type":"string"}, "componentType":{"type":"string"}, "componentIndex":{"type":"integer"},
+                "includePrivateFields":{"type":"boolean"}, "includeInherited":{"type":"boolean"}
+            }),
+            json!(["gameObjectName", "componentType"]),
+        ),
+        "take_screenshot" => (
+            "take_screenshot",
+            "Capture a screenshot of the running Player (PNG, base64)",
+            false,
+            json!({"superSize":{"type":"integer"}}),
+            json!([]),
+        ),
+        "quit_player" => (
+            "quit_player",
+            "Quit the running Player",
+            true,
+            json!({}),
+            json!([]),
+        ),
+        _ => return None,
+    };
+    Some(ToolSpec {
+        name,
+        description,
+        mutating,
+        executor: ToolExecutor::Remote,
+        params_schema: json!({
+            "type":"object", "properties":properties, "required":required, "additionalProperties":false
+        }),
+        response_schema: json!({}),
+        target: Some(EndpointKind::Player),
     })
 }
 
@@ -2364,6 +2472,13 @@ fn tool_params_schema(name: &str) -> Value {
                             "uninstall",
                             "info",
                             "recommend",
+                            "import",
+                            "list_cached",
+                            "import_cached",
+                            "import_status",
+                            "open_asset_store",
+                            "wait_download",
+                            "acquire",
                         ]),
                     ),
                     ("keyword", string_schema()),
@@ -2373,11 +2488,60 @@ fn tool_params_schema(name: &str) -> Value {
                     ("version", string_schema()),
                     ("packageName", string_schema()),
                     ("category", string_schema()),
+                    ("path", string_schema()),
+                    ("cachePath", string_schema()),
+                    ("nameOrId", string_schema()),
+                    ("requestId", string_schema()),
+                    ("interactive", boolean_schema()),
+                    ("timeoutMs", integer_schema()),
+                    ("downloadTimeoutMs", integer_schema()),
                 ],
                 &["action"],
                 false,
             ),
             vec![
+                object_schema(
+                    &[("action", enum_string_schema(&["open_asset_store"]))],
+                    &["action"],
+                    true,
+                ),
+                object_schema(
+                    &[
+                        ("action", enum_string_schema(&["wait_download", "acquire"])),
+                        ("nameOrId", string_schema()),
+                    ],
+                    &["action", "nameOrId"],
+                    true,
+                ),
+                object_schema(
+                    &[
+                        ("action", enum_string_schema(&["import"])),
+                        ("path", string_schema()),
+                    ],
+                    &["action", "path"],
+                    true,
+                ),
+                object_schema(
+                    &[("action", enum_string_schema(&["list_cached"]))],
+                    &["action"],
+                    true,
+                ),
+                object_schema(
+                    &[
+                        ("action", enum_string_schema(&["import_cached"])),
+                        ("nameOrId", string_schema()),
+                    ],
+                    &["action", "nameOrId"],
+                    true,
+                ),
+                object_schema(
+                    &[
+                        ("action", enum_string_schema(&["import_status"])),
+                        ("requestId", string_schema()),
+                    ],
+                    &["action", "requestId"],
+                    true,
+                ),
                 object_schema(
                     &[
                         ("action", enum_string_schema(&["search"])),
@@ -3080,8 +3244,43 @@ fn enum_string_schema(values: &[&str]) -> Value {
 
 #[cfg(test)]
 mod tests {
-    use super::{get_tool_spec, is_known_tool, list_tool_specs, ToolExecutor, TOOL_NAMES};
+    use super::{
+        get_player_tool_spec, get_tool_spec, is_known_tool, list_tool_specs, ToolExecutor,
+        TOOL_NAMES,
+    };
+    use crate::core::endpoint::EndpointKind;
     use serde_json::{json, Value};
+
+    #[test]
+    fn runtime_exclusive_builtins_have_player_targets_and_runtime_schemas() {
+        for (name, properties, mutating) in [
+            (
+                "get_logs",
+                json!({
+                    "count":{"type":"integer"}, "type":{"type":"string"}, "includeStackTrace":{"type":"boolean"}
+                }),
+                false,
+            ),
+            (
+                "take_screenshot",
+                json!({"superSize":{"type":"integer"}}),
+                false,
+            ),
+            ("quit_player", json!({}), true),
+        ] {
+            assert!(get_tool_spec(name).is_none());
+            let tool = get_player_tool_spec(name).unwrap();
+            assert_eq!(tool.target, Some(EndpointKind::Player));
+            assert_eq!(tool.executor, ToolExecutor::Remote);
+            assert_eq!(tool.mutating, mutating);
+            assert_eq!(
+                tool.params_schema,
+                json!({
+                    "type":"object", "properties":properties, "required":[], "additionalProperties":false
+                })
+            );
+        }
+    }
 
     #[test]
     fn quit_editor_exposes_optional_scene_protection_parameter() {
@@ -3706,7 +3905,7 @@ mod tests {
         assert_eq!(spec.params_schema["additionalProperties"], false);
         assert_eq!(
             spec.params_schema["oneOf"].as_array().map(|v| v.len()),
-            Some(8)
+            Some(14)
         );
     }
 

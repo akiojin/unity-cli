@@ -80,6 +80,47 @@ class EditorPerfTests(unittest.TestCase):
             self.bench.ensure_focus("frontmost", 123)
         activate.assert_called_with(123)
 
+    def test_windows_listener_pid_reads_only_listening_rows_of_the_port(self):
+        netstat = "\n".join(["  TCP    127.0.0.1:6509    0.0.0.0:0    LISTENING    4321",
+                             "  TCP    127.0.0.1:50000   127.0.0.1:6509    ESTABLISHED    999",
+                             "  TCP    127.0.0.1:16509   0.0.0.0:0    LISTENING    777"])
+        with patch.object(self.bench._focus.platform, "system", return_value="Windows"), \
+             patch.object(self.bench._focus.subprocess, "run", return_value=SimpleNamespace(stdout=netstat)):
+            self.assertEqual(self.bench._focus.listener_pid(6509), 4321)
+            with self.assertRaises(RuntimeError):
+                self.bench._focus.listener_pid(6510)
+
+    def test_windows_has_its_own_budget_keys_and_os_version(self):
+        self.assertEqual(self.bench.budget_key("frontmost", "hierarchy", "Darwin"), "editor_frontmost_hierarchy")
+        self.assertEqual(self.bench.budget_key("background", "hierarchy", "Windows"),
+                         "editor_windows_background_hierarchy")
+        with patch.object(self.bench._focus.platform, "mac_ver", return_value=("", ("", "", ""), "")), \
+             patch.object(self.bench._focus.platform, "version", return_value="10.0.26300"):
+            self.assertEqual(self.bench._focus.os_version(), "10.0.26300")
+        with patch.object(self.bench._focus.platform, "mac_ver", return_value=("26.5", ("", "", ""), "arm64")):
+            self.assertEqual(self.bench._focus.os_version(), "26.5")
+
+    def test_background_condition_activates_the_desktop_shell(self):
+        with patch.object(self.bench._focus, "frontmost_pid", side_effect=[123, 321]), \
+             patch.object(self.bench._focus, "activate_shell") as shell, \
+             patch.object(self.bench._focus, "activate") as activate, \
+             patch.object(self.bench.time, "sleep"):
+            self.bench.ensure_focus("background", 123)
+        shell.assert_called_once_with()
+        activate.assert_not_called()
+
+    def test_windows_foreground_falls_back_to_alt_tap_and_reports_refusal(self):
+        focus = self.bench._focus
+        user32 = Mock()
+        user32.IsIconic.return_value = 0
+        user32.GetForegroundWindow.side_effect = [1, 7]
+        with patch.object(focus.time, "sleep"):
+            focus.windows_set_foreground(user32, 7)
+        self.assertEqual(user32.keybd_event.call_count, 2)
+        user32.GetForegroundWindow.side_effect = [1, 1]
+        with patch.object(focus.time, "sleep"), self.assertRaises(RuntimeError):
+            focus.windows_set_foreground(user32, 7)
+
     def test_focus_loss_discards_complete_cycle_without_repeating_mutations(self):
         editor = Mock(last_elapsed_ms=1.0)
         with patch.object(self.bench, "ensure_focus"), \
