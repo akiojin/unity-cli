@@ -85,6 +85,12 @@ def validate_result(tool, result):
         raise ValueError("fixture position was not modified")
 
 
+def budget_key(focus, name, system=None):
+    """macOS keeps the original keys; Windows has separately measured budgets."""
+    prefix = "editor_windows_" if (system or platform.system()) == "Windows" else "editor_"
+    return f"{prefix}{focus}_{name}"
+
+
 def focus_matches(focus, editor_pid, frontmost_pid):
     if frontmost_pid is None:
         return False
@@ -111,8 +117,7 @@ def ensure_focus(focus, editor_pid):
         if focus == "frontmost":
             _focus.activate(editor_pid)
         else:
-            subprocess.run(["osascript", "-e", 'tell application "Finder" to activate'],
-                           check=True, capture_output=True, timeout=15)
+            _focus.activate_shell()
             time.sleep(.5)
 
 
@@ -154,11 +159,14 @@ var type = assembly.GetType("UnityEditor.PlayModeView", true);
 var property = type.GetProperty("enterPlayModeBehavior");
 var settings = new System.Collections.Generic.Dictionary<int, string> { SETTINGS };
 var values = new System.Collections.Generic.Dictionary<string, string>();
+// Called by reflection: a direct GetInstanceID() call is a compile error (CS0619) from Unity 6000.5.
+var identity = typeof(UnityEngine.Object).GetMethod("GetInstanceID", System.Type.EmptyTypes);
 foreach (var view in UnityEngine.Resources.FindObjectsOfTypeAll(type)) {
     string mode;
-    if (settings.TryGetValue(view.GetInstanceID(), out mode))
+    var id = (int)identity.Invoke(view, null);
+    if (settings.TryGetValue(id, out mode))
         property.SetValue(view, System.Enum.Parse(property.PropertyType, mode));
-    values[view.GetInstanceID().ToString()] = property.GetValue(view).ToString();
+    values[id.ToString()] = property.GetValue(view).ToString();
 }
 return values;
 """.replace("SETTINGS", entries)
@@ -240,7 +248,7 @@ def measure_focus(editor, focus, args, budgets, two_phase=()):
         info = editor.setup()
         pid = _focus.listener_pid(args.port)
         settings = editor.raw("get_project_settings", {"includeEditor": True})["editor"]
-        conditions = {"host": platform.node(), "os": platform.mac_ver()[0], "arch": platform.machine(),
+        conditions = {"host": platform.node(), "os": _focus.os_version(), "arch": platform.machine(),
                       "unity": info["unity"]["unityVersion"], "focus": focus,
                       "sample": "CLI spawn-to-exit; warm unityd; transitions include state polling",
                       "enterPlayModeOptionsEnabled": settings["enterPlayModeOptionsEnabled"],
@@ -274,7 +282,7 @@ def measure_focus(editor, focus, args, budgets, two_phase=()):
             raise RuntimeError("unityd restarted during benchmark")
         results.update({name: summarize(values) for name, values in samples.items()})
         report["measurements_complete"] = True
-        keys = {name: f"editor_{focus}_{name}" for name in results}
+        keys = {name: budget_key(focus, name) for name in results}
         report["budget_keys"] = keys
         violations += check(results, {name: budgets.get(key, {}) for name, key in keys.items()})
         violations += regressions(results, conditions, read_history(args.history), args.regression_percent,
@@ -301,7 +309,8 @@ def measure_focus(editor, focus, args, budgets, two_phase=()):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--unity-cli", type=Path, default=ROOT / "target/release/unity-cli")
+    parser.add_argument("--unity-cli", type=Path,
+                        default=ROOT / ("target/release/unity-cli" + (".exe" if os.name == "nt" else "")))
     parser.add_argument("--project", type=Path, required=True)
     parser.add_argument("--port", type=int, default=6509)
     parser.add_argument("--focus", choices=["frontmost", "background", "both"], default="both")
@@ -313,8 +322,8 @@ def main():
     parser.add_argument("--regression-percent", type=float,
                         default=os.environ.get("UNITY_CLI_PERF_REGRESSION_PERCENT", "20"))
     args = parser.parse_args()
-    if platform.system() != "Darwin" or args.iterations < 30 or args.warmup < 3:
-        parser.error("macOS GUI Editor, >=30 samples and >=3 warmup cycles are required")
+    if platform.system() not in ("Darwin", "Windows") or args.iterations < 30 or args.warmup < 3:
+        parser.error("macOS or Windows GUI Editor, >=30 samples and >=3 warmup cycles are required")
     if not math.isfinite(args.regression_percent) or args.regression_percent < 0:
         parser.error("regression percent must be finite and non-negative")
     args.unity_cli, args.project = args.unity_cli.resolve(), args.project.resolve()

@@ -676,6 +676,8 @@ Percentiles use the nearest rank; failed operations never count as fast samples.
 | CLI Latency (required) | Linux CI, deterministic loopback TCP Bridge | 50 after 3 warmups                                      | `cli-latency` artifact: normal and injected-delay JSON |
 | Editor `perf` suite    | macOS GUI, 6000.3.25f1 and 2022.3.62f3      | 30 after 3 complete warmup cycles, each focus condition | `matrix.json`, `perf.json`, `perf.log`                 |
 | `editor_eval`          | macOS GUI, Editor frontmost                 | 100 after 3 warmups                                     | `bench-eval.py --budget editor_eval` JSON              |
+| Editor `perf` suite    | Windows 11 GUI, 6000.3.30f1 and 6000.6.12f1 | 30 after 3 complete warmup cycles, each focus condition | `matrix.json`, `perf.json`, `perf.log`                 |
+| `editor_eval`          | Windows 11 GUI, Editor foreground           | 100 after 3 warmups                                     | `bench-eval.py --budget editor_eval_windows` JSON      |
 
 CI measures startup, tool list, and ping/state/batch-of-five over both direct TCP
 and a warm unityd connection. Direct mode exercises the existing daemon-unavailable
@@ -721,6 +723,46 @@ The original failing verification is preserved; the baseline JSON records the
 observations and calibration rationale. Frontmost and all p95 budgets are unchanged.
 This leaves initial host variance headroom while the separate history gate still rejects p50 degradation
 greater than 20%. Existing `editor_eval` and mock CLI budgets are unchanged.
+
+### Windows
+
+The same suite runs on Windows 11 (v0.20.0 release decision). The operations,
+sample counts, discard rules, history rule and 20% threshold are identical;
+only these macOS-specific parts differ:
+
+| Part                 | macOS                                | Windows                                                     |
+| -------------------- | ------------------------------------ | ----------------------------------------------------------- |
+| Frontmost PID        | `lsappinfo front`                    | owner of `GetForegroundWindow()`                            |
+| Bring Editor forward | System Events `set frontmost`        | `SetForegroundWindow` on the Editor main window             |
+| Background condition | Finder is frontmost                  | the Explorer desktop (`GetShellWindow()`) is the foreground |
+| Listener PID         | `lsof`                               | `netstat -ano`                                              |
+| `os` in conditions   | product version (`26.5`)             | build (`10.0.26300`)                                        |
+| Budget keys          | `editor_<focus>_<op>`, `editor_eval` | `editor_windows_<focus>_<op>`, `editor_eval_windows`        |
+
+Windows refuses a foreground change requested by a process that did not receive
+the last input, so the first activation may send one synthetic Alt tap before
+`SetForegroundWindow`. It happens outside every timed interval. The run needs an
+unlocked interactive desktop (a connected console or RDP session); without one no
+foreground window exists, every cycle is discarded and the run fails. In the
+background condition the Editor window stays visible but is not the foreground window.
+
+macOS budgets are never applied to a Windows run and the reverse. The Windows
+budgets come from one complete calibration run of the release candidate on both
+Editors ([`perf-baseline-0.20.0-windows.json`](verification/perf-baseline-0.20.0-windows.json)),
+with the Issue #394 formula above: the larger measurement across the two Editors,
+p50 x 1.5 (background: at least the calibration p95), p95 x 2, rounded up to 5 ms.
+`two_phase_p50` declarations for Windows carry an `os` condition; none is declared
+until history shows both phases for an unchanged binary. History rows are partitioned
+by host and OS, so Windows runs build their own five-run relative baseline.
+
+```bash
+cargo build --release --bin unity-cli
+UNITY_CLI_PERF_REGRESSION_PERCENT=20 python scripts/e2e-matrix.py --suites perf --perf-focus both \
+  --unity-cli "$PWD/target/release/unity-cli.exe" \
+  --editor "C:/Program Files/Unity/Hub/Editor/6000.3.30f1/Editor/Unity.exe" \
+  --editor "C:/Program Files/Unity/Hub/Editor/6000.6.12f1/Editor/Unity.exe" \
+  --output <new evidence directory>
+```
 
 ### Run
 

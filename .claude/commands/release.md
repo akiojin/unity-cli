@@ -85,6 +85,10 @@ FAIL または実機未実行ならここで中断し、原因を直して再計
 リリース PR 本文に実行コマンド・Unity 版・pass/fail 件数・ログ要約を記録する。
 詳細は `docs/development.md` の Benchmark Policy を参照。
 
+Windows で実行する場合（v0.20.0 のオーナー決定）は、同じスイートを Windows 用の予算
+（`editor_windows_*` / `editor_eval_windows`）で実行する。コマンドと macOS との差分は
+`docs/development.md` の Benchmark Policy「Windows」を参照。合格条件は同じ。
+
 ### 3. リリース対象コミット確認
 
 ```bash
