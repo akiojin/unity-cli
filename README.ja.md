@@ -169,7 +169,7 @@ managed ディレクトリをユーザーの `PATH` に追加します。`UNITY_
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
-自動更新を止めるには `UNITY_CLI_NO_AUTO_UPDATE=1` を設定してください。
+自動更新を止めるには、Unity Editor の Project Settings > Unity CLI Bridge で **Auto-update unity-cli** をオフにしてください。この設定は EditorPrefs（キー `UnityCli.Cli.AutoUpdate`）に保存されるため、このマシンのすべてのプロジェクトに適用され、バージョン管理では共有されません。`UNITY_CLI_NO_AUTO_UPDATE=1` を設定すると、この設定に関係なく自動更新が無効になります。実際に有効な値とその出どころは `unity-cli cli doctor` の `autoUpdate` で確認できます。
 
 Apple silicon 向け CLI は、同梱する ONNX Runtime に合わせて macOS 13.4 以降を
 必要とします。Intel 向け CLI のビルド対象は macOS 10.13 以降です。reference 埋め込みには
@@ -336,7 +336,7 @@ unity-cli tool call run_tests --json '{"mode":"editmode"}'
 | `UNITY_CLI_TOOLS_ROOT` | ダウンロード済みツールのルートディレクトリ | OS 既定 |
 | `UNITY_CLI_UNITYD_PORT` | Windows の unityd ループバック TCP ポート（クライアントと daemon） | `6422` |
 | `UNITY_CLI_LSPD_PORT` | Windows の LSP daemon ループバック TCP ポート（クライアントと daemon） | `6421` |
-| `UNITY_CLI_NO_AUTO_UPDATE` | バックグラウンド自動更新を無効にする（`1` で無効） | *(未設定)* |
+| `UNITY_CLI_NO_AUTO_UPDATE` | バックグラウンド自動更新を無効にする（`1` で無効）。EditorPrefs の設定より優先 | *(未設定)* |
 
 旧 MCP 接頭辞の環境変数は非対応です。`UNITY_CLI_*` のみ使用してください。
 Windows の daemon ポートは 1 から 65535 の整数です。未設定に戻すと既定値になります。daemon と CLI クライアントに同じ値を渡してください。

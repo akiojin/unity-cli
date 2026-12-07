@@ -11,6 +11,8 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use ureq::{http, Agent, Body};
 
+use crate::core::editor_prefs;
+
 const DOWNLOAD_TIMEOUT_SECS: u64 = 30;
 const HTTP_MAX_ATTEMPTS: usize = 3;
 const HTTP_RETRY_BASE_DELAY_MILLIS: u64 = 250;
@@ -198,7 +200,9 @@ pub fn cli_install_latest(force_download: bool) -> Result<Value> {
 }
 
 pub fn cli_doctor() -> Result<Value> {
-    Ok(doctor_for(ManagedBinary::UnityCli)?.to_json())
+    let mut report = doctor_for(ManagedBinary::UnityCli)?.to_json();
+    report["autoUpdate"] = auto_update_setting().to_json();
+    Ok(report)
 }
 
 pub fn cli_status() -> Result<ManagedBinaryStatus> {
@@ -368,10 +372,72 @@ fn install_latest_for(
     ensure_latest_for(managed_binary, force_download, false)
 }
 
-/// `UNITY_CLI_NO_AUTO_UPDATE=1`: never replace an installed unity-cli with a
-/// newer release unless the user asks for it.
-pub(crate) fn auto_update_disabled() -> bool {
+/// Where the effective auto-update setting comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AutoUpdateSource {
+    /// `UNITY_CLI_NO_AUTO_UPDATE=1` in the environment.
+    Env,
+    /// `EditorPrefs` (Project Settings > Unity CLI Bridge in the Unity Editor).
+    EditorPrefs,
+    /// Nothing is configured.
+    Default,
+}
+
+impl AutoUpdateSource {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Env => "env",
+            Self::EditorPrefs => "editorPrefs",
+            Self::Default => "default",
+        }
+    }
+}
+
+/// Whether an installed unity-cli may be replaced by a newer release without
+/// the user asking for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AutoUpdateSetting {
+    pub enabled: bool,
+    pub source: AutoUpdateSource,
+}
+
+impl AutoUpdateSetting {
+    pub fn to_json(self) -> Value {
+        json!({ "enabled": self.enabled, "source": self.source.as_str() })
+    }
+}
+
+/// `UNITY_CLI_NO_AUTO_UPDATE=1` in the environment: auto-update is off whatever
+/// `EditorPrefs` says.
+pub(crate) fn auto_update_disabled_by_env() -> bool {
     std::env::var("UNITY_CLI_NO_AUTO_UPDATE").ok().as_deref() == Some("1")
+}
+
+/// The effective setting: the environment variable overrides `EditorPrefs`
+/// (`UnityCli.Cli.AutoUpdate`), which overrides the default (on).
+pub fn auto_update_setting() -> AutoUpdateSetting {
+    if auto_update_disabled_by_env() {
+        return AutoUpdateSetting {
+            enabled: false,
+            source: AutoUpdateSource::Env,
+        };
+    }
+    match editor_prefs::read_bool(editor_prefs::AUTO_UPDATE_KEY) {
+        Some(enabled) => AutoUpdateSetting {
+            enabled,
+            source: AutoUpdateSource::EditorPrefs,
+        },
+        None => AutoUpdateSetting {
+            enabled: true,
+            source: AutoUpdateSource::Default,
+        },
+    }
+}
+
+/// Never replace an installed unity-cli with a newer release unless the user
+/// asks for it.
+pub(crate) fn auto_update_disabled() -> bool {
+    !auto_update_setting().enabled
 }
 
 fn ensure_latest_for(
@@ -776,6 +842,12 @@ mod tests {
             std::env::set_var(key, value);
             Self { key, previous }
         }
+
+        fn unset(key: &'static str) -> Self {
+            let previous = std::env::var(key).ok();
+            std::env::remove_var(key);
+            Self { key, previous }
+        }
     }
 
     impl Drop for EnvVarGuard {
@@ -1114,6 +1186,99 @@ mod tests {
         assert_eq!(status.binary_path, binary);
         assert!(status.binary_exists);
         assert!(status.latest.is_none());
+    }
+
+    #[test]
+    fn auto_update_is_on_by_default() {
+        let _guard = env_lock()
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        let _env = EnvVarGuard::unset("UNITY_CLI_NO_AUTO_UPDATE");
+        let setting = auto_update_setting();
+        assert!(setting.enabled);
+        assert_eq!(setting.source, AutoUpdateSource::Default);
+        assert!(!auto_update_disabled());
+    }
+
+    #[test]
+    fn auto_update_follows_editor_prefs() {
+        let _guard = env_lock()
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        let _env = EnvVarGuard::unset("UNITY_CLI_NO_AUTO_UPDATE");
+        {
+            let _pref = editor_prefs::test_support::set(editor_prefs::AUTO_UPDATE_KEY, false);
+            let setting = auto_update_setting();
+            assert!(!setting.enabled);
+            assert_eq!(setting.source, AutoUpdateSource::EditorPrefs);
+            assert!(auto_update_disabled());
+            assert_eq!(
+                setting.to_json(),
+                json!({ "enabled": false, "source": "editorPrefs" })
+            );
+        }
+        let _pref = editor_prefs::test_support::set(editor_prefs::AUTO_UPDATE_KEY, true);
+        let setting = auto_update_setting();
+        assert!(setting.enabled);
+        assert_eq!(setting.source, AutoUpdateSource::EditorPrefs);
+    }
+
+    #[test]
+    fn auto_update_env_opt_out_overrides_editor_prefs() {
+        let _guard = env_lock()
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        let _env = EnvVarGuard::set("UNITY_CLI_NO_AUTO_UPDATE", "1");
+        let _pref = editor_prefs::test_support::set(editor_prefs::AUTO_UPDATE_KEY, true);
+        let setting = auto_update_setting();
+        assert!(!setting.enabled);
+        assert_eq!(setting.source, AutoUpdateSource::Env);
+    }
+
+    #[test]
+    fn auto_update_env_other_than_one_does_not_override_editor_prefs() {
+        let _guard = env_lock()
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        let _env = EnvVarGuard::set("UNITY_CLI_NO_AUTO_UPDATE", "0");
+        let _pref = editor_prefs::test_support::set(editor_prefs::AUTO_UPDATE_KEY, false);
+        let setting = auto_update_setting();
+        assert!(!setting.enabled);
+        assert_eq!(setting.source, AutoUpdateSource::EditorPrefs);
+    }
+
+    #[test]
+    fn daemon_startup_keeps_installed_cli_when_auto_update_disabled_in_editor_prefs() {
+        let _guard = env_lock()
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        let dir = tempdir().expect("tempdir should succeed");
+        let _env = EnvVarGuard::set(
+            "UNITY_CLI_TOOLS_ROOT",
+            dir.path()
+                .to_str()
+                .expect("tempdir path should be valid UTF-8"),
+        );
+        // Exercise the real code path, not the test-only skip.
+        let _skip = EnvVarGuard::set("UNITY_CLI_TEST_SKIP_MANAGED_UPDATE", "0");
+        let _no_env = EnvVarGuard::unset("UNITY_CLI_NO_AUTO_UPDATE");
+        let _pref = editor_prefs::test_support::set(editor_prefs::AUTO_UPDATE_KEY, false);
+
+        let binary =
+            binary_path_for(ManagedBinary::UnityCli).expect("unity-cli binary path should resolve");
+        if let Some(parent) = binary.parent() {
+            fs::create_dir_all(parent).expect("binary parent directory should be created");
+        }
+        fs::write(&binary, b"source-build").expect("binary fixture should be writable");
+        write_local_version_for(ManagedBinary::UnityCli, "0.0.0-local")
+            .expect("VERSION fixture should be writable");
+
+        let status =
+            ensure_latest_cli_for_daemon().expect("opt-out should keep the installed binary");
+        assert!(status.binary_exists);
+        // No release lookup at all: neither a result nor a lookup error.
+        assert!(status.latest.is_none());
+        assert!(status.latest_error.is_none());
     }
 
     #[test]
