@@ -1,0 +1,822 @@
+[
+  {
+    "editor": "6000.0.85f2",
+    "target": "win64",
+    "backend": "mono",
+    "variant": "release",
+    "startedAt": "2026-12-07T09:16:06+00:00",
+    "buildSeconds": 122,
+    "buildExit": 0,
+    "artifact": {
+      "shippedFiles": 133,
+      "bridgeDll": false,
+      "sharedRuntimeDll": false,
+      "bridgeMarkerFiles": [],
+      "stampMarkerFiles": [],
+      "guardedGameCode": false,
+      "controlMarkerFiles": [
+        "StripProbe_Data/Managed/Assembly-CSharp.dll"
+      ],
+      "il2cppOutput": null,
+      "buildLogStampLine": "NOT included",
+      "managedAssemblies": [
+        "Assembly-CSharp.dll"
+      ]
+    },
+    "run": {
+      "pid": 40836,
+      "listening": [],
+      "lockfile": [],
+      "bridgeLogLines": [],
+      "guardedCodeRan": false
+    },
+    "status": "PASS",
+    "failures": []
+  },
+  {
+    "editor": "6000.0.85f2",
+    "target": "win64",
+    "backend": "mono",
+    "variant": "dev",
+    "startedAt": "2026-12-07T09:18:25+00:00",
+    "buildSeconds": 39,
+    "buildExit": 0,
+    "artifact": {
+      "shippedFiles": 144,
+      "bridgeDll": true,
+      "sharedRuntimeDll": true,
+      "bridgeMarkerFiles": [
+        "StripProbe_Data/Managed/Assembly-CSharp.dll",
+        "StripProbe_Data/Managed/Assembly-CSharp.pdb",
+        "StripProbe_Data/Managed/UnityCliBridge.Runtime.dll",
+        "StripProbe_Data/Managed/UnityCliBridge.RuntimeBridge.dll",
+        "StripProbe_Data/Managed/UnityCliBridge.RuntimeBridge.pdb",
+        "StripProbe_Data/RuntimeInitializeOnLoads.json",
+        "StripProbe_Data/ScriptingAssemblies.json",
+        "StripProbe_Data/globalgamemanagers.assets"
+      ],
+      "stampMarkerFiles": [
+        "StripProbe_Data/Managed/UnityCliBridge.RuntimeBridge.dll",
+        "StripProbe_Data/Managed/UnityCliBridge.RuntimeBridge.pdb",
+        "StripProbe_Data/globalgamemanagers.assets",
+        "StripProbe_Data/resources.assets"
+      ],
+      "guardedGameCode": true,
+      "controlMarkerFiles": [
+        "StripProbe_Data/Managed/Assembly-CSharp.dll"
+      ],
+      "il2cppOutput": null,
+      "buildLogStampLine": "INCLUDED",
+      "managedAssemblies": [
+        "Assembly-CSharp.dll",
+        "UnityCliBridge.Runtime.dll",
+        "UnityCliBridge.RuntimeBridge.dll"
+      ]
+    },
+    "run": {
+      "pid": 45912,
+      "listening": [
+        "0.0.0.0:55001",
+        "127.0.0.1:6401"
+      ],
+      "lockfile": [
+        "45912.json"
+      ],
+      "bridgeLogLines": [
+        "[unity-cli] Port 6400 is already in use; trying the next port.",
+        "[unity-cli] Configured port 6400 is in use; listening on 6401 instead.",
+        "[unity-cli] Runtime bridge listening on 127.0.0.1:6401 (host=127.0.0.1)"
+      ],
+      "guardedCodeRan": true,
+      "userTool": "{\"command\":\"tool call strip_probe_echo\",\"data\":\"echo:hi\",\"errors\":[],\"success\":true,\"warnings\":[]}",
+      "playerSmoke": "Verified 10 Player builtins, runtime logs, and PNG capture. Player acknowledged quit.",
+      "lockfileAfterQuit": []
+    },
+    "status": "PASS",
+    "failures": []
+  },
+  {
+    "editor": "6000.0.85f2",
+    "target": "win64",
+    "backend": "mono",
+    "variant": "nodefine",
+    "startedAt": "2026-12-07T09:33:36+00:00",
+    "buildSeconds": 13,
+    "buildExit": 0,
+    "artifact": {
+      "shippedFiles": 135,
+      "bridgeDll": false,
+      "sharedRuntimeDll": false,
+      "bridgeMarkerFiles": [],
+      "stampMarkerFiles": [],
+      "guardedGameCode": false,
+      "controlMarkerFiles": [
+        "StripProbe_Data/Managed/Assembly-CSharp.dll"
+      ],
+      "il2cppOutput": null,
+      "buildLogStampLine": "NOT included",
+      "managedAssemblies": [
+        "Assembly-CSharp.dll"
+      ]
+    },
+    "run": {
+      "pid": 10500,
+      "unityPlayerConnection": [
+        "0.0.0.0:55000"
+      ],
+      "listening": [],
+      "lockfile": [],
+      "bridgeLogLines": [],
+      "guardedCodeRan": false
+    },
+    "status": "PASS",
+    "failures": []
+  },
+  {
+    "editor": "6000.0.85f2",
+    "target": "win64",
+    "backend": "il2cpp",
+    "variant": "release",
+    "startedAt": "2026-12-07T09:34:02+00:00",
+    "buildSeconds": 95,
+    "buildExit": 0,
+    "artifact": {
+      "shippedFiles": 22,
+      "bridgeDll": null,
+      "sharedRuntimeDll": null,
+      "bridgeMarkerFiles": [],
+      "stampMarkerFiles": [],
+      "guardedGameCode": false,
+      "controlMarkerFiles": [
+        "StripProbe_Data/il2cpp_data/Metadata/global-metadata.dat"
+      ],
+      "il2cppOutput": {
+        "files": 345,
+        "bridgeNamedFiles": [],
+        "bridgeMarkerFiles": 0
+      },
+      "buildLogStampLine": "NOT included",
+      "managedAssemblies": []
+    },
+    "run": {
+      "pid": 48084,
+      "unityPlayerConnection": [],
+      "listening": [],
+      "lockfile": [],
+      "bridgeLogLines": [],
+      "guardedCodeRan": false
+    },
+    "status": "PASS",
+    "failures": []
+  },
+  {
+    "editor": "6000.0.85f2",
+    "target": "win64",
+    "backend": "il2cpp",
+    "variant": "dev",
+    "startedAt": "2026-12-07T09:35:57+00:00",
+    "buildSeconds": 89,
+    "buildExit": 0,
+    "artifact": {
+      "shippedFiles": 25,
+      "bridgeDll": null,
+      "sharedRuntimeDll": null,
+      "bridgeMarkerFiles": [
+        "GameAssembly.dll",
+        "StripProbe_Data/RuntimeInitializeOnLoads.json",
+        "StripProbe_Data/ScriptingAssemblies.json",
+        "StripProbe_Data/globalgamemanagers.assets",
+        "StripProbe_Data/il2cpp_data/Metadata/global-metadata.dat"
+      ],
+      "stampMarkerFiles": [
+        "StripProbe_Data/globalgamemanagers.assets",
+        "StripProbe_Data/il2cpp_data/Metadata/global-metadata.dat",
+        "StripProbe_Data/resources.assets"
+      ],
+      "guardedGameCode": true,
+      "controlMarkerFiles": [
+        "StripProbe_Data/il2cpp_data/Metadata/global-metadata.dat"
+      ],
+      "il2cppOutput": {
+        "files": 358,
+        "bridgeNamedFiles": [
+          "UnityCliBridge.RuntimeBridge.cpp",
+          "UnityCliBridge.RuntimeBridge_CodeGen.c"
+        ],
+        "bridgeMarkerFiles": 8
+      },
+      "buildLogStampLine": "INCLUDED",
+      "managedAssemblies": []
+    },
+    "run": {
+      "pid": 42288,
+      "unityPlayerConnection": [
+        "0.0.0.0:55000"
+      ],
+      "listening": [
+        "127.0.0.1:6400"
+      ],
+      "lockfile": [
+        "42288.json"
+      ],
+      "bridgeLogLines": [
+        "[unity-cli] Runtime bridge listening on 127.0.0.1:6400 (host=127.0.0.1)"
+      ],
+      "guardedCodeRan": true,
+      "userTool": "{\"command\":\"tool call strip_probe_echo\",\"data\":\"echo:hi\",\"errors\":[],\"success\":true,\"warnings\":[]}",
+      "playerSmoke": "Verified 10 Player builtins, runtime logs, and PNG capture. Player acknowledged quit.",
+      "secondsToExitAfterQuit": 0.5,
+      "lockfileAfterQuit": []
+    },
+    "status": "PASS",
+    "failures": []
+  },
+  {
+    "editor": "6000.0.85f2",
+    "target": "win64",
+    "backend": "il2cpp",
+    "variant": "nodefine",
+    "startedAt": "2026-12-07T09:38:45+00:00",
+    "buildSeconds": 80,
+    "buildExit": 0,
+    "artifact": {
+      "shippedFiles": 24,
+      "bridgeDll": null,
+      "sharedRuntimeDll": null,
+      "bridgeMarkerFiles": [],
+      "stampMarkerFiles": [],
+      "guardedGameCode": false,
+      "controlMarkerFiles": [
+        "StripProbe_Data/il2cpp_data/Metadata/global-metadata.dat"
+      ],
+      "il2cppOutput": {
+        "files": 348,
+        "bridgeNamedFiles": [],
+        "bridgeMarkerFiles": 0
+      },
+      "buildLogStampLine": "NOT included",
+      "managedAssemblies": []
+    },
+    "run": {
+      "pid": 28496,
+      "unityPlayerConnection": [
+        "0.0.0.0:55000"
+      ],
+      "listening": [],
+      "lockfile": [],
+      "bridgeLogLines": [],
+      "guardedCodeRan": false
+    },
+    "status": "PASS",
+    "failures": []
+  },
+  {
+    "editor": "6000.0.85f2",
+    "target": "linux64",
+    "status": "SKIP",
+    "reason": "LinuxStandaloneSupport is not installed"
+  },
+  {
+    "editor": "6000.3.30f1",
+    "target": "win64",
+    "backend": "mono",
+    "variant": "release",
+    "startedAt": "2026-12-07T09:16:06+00:00",
+    "buildSeconds": 56,
+    "buildExit": 0,
+    "artifact": {
+      "shippedFiles": 137,
+      "bridgeDll": false,
+      "sharedRuntimeDll": false,
+      "bridgeMarkerFiles": [],
+      "stampMarkerFiles": [],
+      "guardedGameCode": false,
+      "controlMarkerFiles": [
+        "StripProbe_Data/Managed/Assembly-CSharp.dll"
+      ],
+      "il2cppOutput": null,
+      "buildLogStampLine": "NOT included",
+      "managedAssemblies": [
+        "Assembly-CSharp.dll"
+      ]
+    },
+    "run": {
+      "pid": 25656,
+      "listening": [],
+      "lockfile": [],
+      "bridgeLogLines": [],
+      "guardedCodeRan": false
+    },
+    "status": "PASS",
+    "failures": []
+  },
+  {
+    "editor": "6000.3.30f1",
+    "target": "win64",
+    "backend": "mono",
+    "variant": "dev",
+    "startedAt": "2026-12-07T09:17:25+00:00",
+    "buildSeconds": 38,
+    "buildExit": 0,
+    "artifact": {
+      "shippedFiles": 148,
+      "bridgeDll": true,
+      "sharedRuntimeDll": true,
+      "bridgeMarkerFiles": [
+        "StripProbe_Data/Managed/Assembly-CSharp.dll",
+        "StripProbe_Data/Managed/Assembly-CSharp.pdb",
+        "StripProbe_Data/Managed/UnityCliBridge.Runtime.dll",
+        "StripProbe_Data/Managed/UnityCliBridge.RuntimeBridge.dll",
+        "StripProbe_Data/Managed/UnityCliBridge.RuntimeBridge.pdb",
+        "StripProbe_Data/RuntimeInitializeOnLoads.json",
+        "StripProbe_Data/ScriptingAssemblies.json",
+        "StripProbe_Data/globalgamemanagers.assets"
+      ],
+      "stampMarkerFiles": [
+        "StripProbe_Data/Managed/UnityCliBridge.RuntimeBridge.dll",
+        "StripProbe_Data/Managed/UnityCliBridge.RuntimeBridge.pdb",
+        "StripProbe_Data/globalgamemanagers.assets",
+        "StripProbe_Data/resources.assets"
+      ],
+      "guardedGameCode": true,
+      "controlMarkerFiles": [
+        "StripProbe_Data/Managed/Assembly-CSharp.dll"
+      ],
+      "il2cppOutput": null,
+      "buildLogStampLine": "INCLUDED",
+      "managedAssemblies": [
+        "Assembly-CSharp.dll",
+        "UnityCliBridge.Runtime.dll",
+        "UnityCliBridge.RuntimeBridge.dll"
+      ]
+    },
+    "run": {
+      "pid": 50912,
+      "listening": [
+        "0.0.0.0:55000",
+        "127.0.0.1:6400"
+      ],
+      "lockfile": [
+        "50912.json"
+      ],
+      "bridgeLogLines": [
+        "[unity-cli] Runtime bridge listening on 127.0.0.1:6400 (host=127.0.0.1)"
+      ],
+      "guardedCodeRan": true,
+      "userTool": "{\"command\":\"tool call strip_probe_echo\",\"data\":\"echo:hi\",\"errors\":[],\"success\":true,\"warnings\":[]}",
+      "playerSmoke": "Verified 10 Player builtins, runtime logs, and PNG capture. Player acknowledged quit.",
+      "lockfileAfterQuit": []
+    },
+    "status": "PASS",
+    "failures": []
+  },
+  {
+    "editor": "6000.3.30f1",
+    "target": "win64",
+    "backend": "il2cpp",
+    "variant": "release",
+    "startedAt": "2026-12-07T09:20:09+00:00",
+    "buildSeconds": 103,
+    "buildExit": 0,
+    "artifact": {
+      "shippedFiles": 22,
+      "bridgeDll": null,
+      "sharedRuntimeDll": null,
+      "bridgeMarkerFiles": [],
+      "stampMarkerFiles": [],
+      "guardedGameCode": false,
+      "controlMarkerFiles": [
+        "StripProbe_Data/il2cpp_data/Metadata/global-metadata.dat"
+      ],
+      "il2cppOutput": {
+        "files": 367,
+        "bridgeNamedFiles": [],
+        "bridgeMarkerFiles": 0
+      },
+      "buildLogStampLine": "NOT included",
+      "managedAssemblies": []
+    },
+    "run": {
+      "pid": 12708,
+      "listening": [],
+      "lockfile": [],
+      "bridgeLogLines": [],
+      "guardedCodeRan": false
+    },
+    "status": "PASS",
+    "failures": []
+  },
+  {
+    "editor": "6000.3.30f1",
+    "target": "win64",
+    "backend": "il2cpp",
+    "variant": "dev",
+    "startedAt": "2026-12-07T09:22:17+00:00",
+    "buildSeconds": 107,
+    "buildExit": 0,
+    "artifact": {
+      "shippedFiles": 25,
+      "bridgeDll": null,
+      "sharedRuntimeDll": null,
+      "bridgeMarkerFiles": [
+        "GameAssembly.dll",
+        "StripProbe_Data/RuntimeInitializeOnLoads.json",
+        "StripProbe_Data/ScriptingAssemblies.json",
+        "StripProbe_Data/globalgamemanagers.assets",
+        "StripProbe_Data/il2cpp_data/Metadata/global-metadata.dat"
+      ],
+      "stampMarkerFiles": [
+        "StripProbe_Data/globalgamemanagers.assets",
+        "StripProbe_Data/il2cpp_data/Metadata/global-metadata.dat",
+        "StripProbe_Data/resources.assets"
+      ],
+      "guardedGameCode": true,
+      "controlMarkerFiles": [
+        "StripProbe_Data/il2cpp_data/Metadata/global-metadata.dat"
+      ],
+      "il2cppOutput": {
+        "files": 381,
+        "bridgeNamedFiles": [
+          "UnityCliBridge.RuntimeBridge.cpp",
+          "UnityCliBridge.RuntimeBridge_CodeGen.c"
+        ],
+        "bridgeMarkerFiles": 8
+      },
+      "buildLogStampLine": "INCLUDED",
+      "managedAssemblies": []
+    },
+    "run": {
+      "pid": 46920,
+      "listening": [
+        "0.0.0.0:55000",
+        "127.0.0.1:6400"
+      ],
+      "lockfile": [
+        "46920.json"
+      ],
+      "bridgeLogLines": [
+        "[unity-cli] Runtime bridge listening on 127.0.0.1:6400 (host=127.0.0.1)"
+      ],
+      "guardedCodeRan": true,
+      "userTool": "{\"command\":\"tool call strip_probe_echo\",\"data\":\"echo:hi\",\"errors\":[],\"success\":true,\"warnings\":[]}",
+      "playerSmoke": "Verified 10 Player builtins, runtime logs, and PNG capture. Player acknowledged quit.",
+      "lockfileAfterQuit": []
+    },
+    "status": "PASS",
+    "failures": []
+  },
+  {
+    "editor": "6000.3.30f1",
+    "target": "win64",
+    "backend": "mono",
+    "variant": "nodefine",
+    "startedAt": "2026-12-07T09:28:48+00:00",
+    "buildSeconds": 29,
+    "buildExit": 0,
+    "artifact": {
+      "shippedFiles": 139,
+      "bridgeDll": false,
+      "sharedRuntimeDll": false,
+      "bridgeMarkerFiles": [],
+      "stampMarkerFiles": [],
+      "guardedGameCode": false,
+      "controlMarkerFiles": [
+        "StripProbe_Data/Managed/Assembly-CSharp.dll"
+      ],
+      "il2cppOutput": null,
+      "buildLogStampLine": "NOT included",
+      "managedAssemblies": [
+        "Assembly-CSharp.dll"
+      ]
+    },
+    "run": {
+      "pid": 676,
+      "unityPlayerConnection": [
+        "0.0.0.0:55000"
+      ],
+      "listening": [],
+      "lockfile": [],
+      "bridgeLogLines": [],
+      "guardedCodeRan": false
+    },
+    "status": "PASS",
+    "failures": []
+  },
+  {
+    "editor": "6000.3.30f1",
+    "target": "win64",
+    "backend": "il2cpp",
+    "variant": "nodefine",
+    "startedAt": "2026-12-07T09:29:30+00:00",
+    "buildSeconds": 25,
+    "buildExit": 0,
+    "artifact": {
+      "shippedFiles": 24,
+      "bridgeDll": null,
+      "sharedRuntimeDll": null,
+      "bridgeMarkerFiles": [],
+      "stampMarkerFiles": [],
+      "guardedGameCode": false,
+      "controlMarkerFiles": [
+        "StripProbe_Data/il2cpp_data/Metadata/global-metadata.dat"
+      ],
+      "il2cppOutput": {
+        "files": 371,
+        "bridgeNamedFiles": [],
+        "bridgeMarkerFiles": 0
+      },
+      "buildLogStampLine": "NOT included",
+      "managedAssemblies": []
+    },
+    "run": {
+      "pid": 41080,
+      "unityPlayerConnection": [
+        "0.0.0.0:55000"
+      ],
+      "listening": [],
+      "lockfile": [],
+      "bridgeLogLines": [],
+      "guardedCodeRan": false
+    },
+    "status": "PASS",
+    "failures": []
+  },
+  {
+    "editor": "6000.3.30f1",
+    "target": "linux64",
+    "status": "SKIP",
+    "reason": "LinuxStandaloneSupport is not installed"
+  },
+  {
+    "editor": "6000.6.12f1",
+    "target": "win64",
+    "backend": "mono",
+    "variant": "release",
+    "startedAt": "2026-12-07T09:16:06+00:00",
+    "buildSeconds": 114,
+    "buildExit": 0,
+    "artifact": {
+      "shippedFiles": 100,
+      "bridgeDll": false,
+      "sharedRuntimeDll": false,
+      "bridgeMarkerFiles": [],
+      "stampMarkerFiles": [],
+      "guardedGameCode": false,
+      "controlMarkerFiles": [
+        "StripProbe_Data/Managed/Assembly-CSharp.dll"
+      ],
+      "il2cppOutput": null,
+      "buildLogStampLine": "NOT included",
+      "managedAssemblies": [
+        "Assembly-CSharp.dll"
+      ]
+    },
+    "run": {
+      "pid": 32480,
+      "listening": [],
+      "lockfile": [],
+      "bridgeLogLines": [],
+      "guardedCodeRan": false
+    },
+    "status": "PASS",
+    "failures": []
+  },
+  {
+    "editor": "6000.6.12f1",
+    "target": "win64",
+    "backend": "mono",
+    "variant": "dev",
+    "startedAt": "2026-12-07T09:18:17+00:00",
+    "buildSeconds": 50,
+    "buildExit": 0,
+    "artifact": {
+      "shippedFiles": 107,
+      "bridgeDll": true,
+      "sharedRuntimeDll": true,
+      "bridgeMarkerFiles": [
+        "StripProbe_Data/Managed/Assembly-CSharp.dll",
+        "StripProbe_Data/Managed/UnityCliBridge.Runtime.dll",
+        "StripProbe_Data/Managed/UnityCliBridge.RuntimeBridge.dll",
+        "StripProbe_Data/RuntimeInitializeOnLoads.json",
+        "StripProbe_Data/ScriptingAssemblies.json",
+        "StripProbe_Data/globalgamemanagers.assets"
+      ],
+      "stampMarkerFiles": [
+        "StripProbe_Data/Managed/UnityCliBridge.RuntimeBridge.dll",
+        "StripProbe_Data/globalgamemanagers.assets",
+        "StripProbe_Data/resources.assets"
+      ],
+      "guardedGameCode": true,
+      "controlMarkerFiles": [
+        "StripProbe_Data/Managed/Assembly-CSharp.dll"
+      ],
+      "il2cppOutput": null,
+      "buildLogStampLine": "INCLUDED",
+      "managedAssemblies": [
+        "Assembly-CSharp.dll",
+        "UnityCliBridge.Runtime.dll",
+        "UnityCliBridge.RuntimeBridge.dll"
+      ]
+    },
+    "run": {
+      "pid": 46816,
+      "listening": [
+        "0.0.0.0:55002",
+        "127.0.0.1:6402"
+      ],
+      "lockfile": [
+        "46816.json"
+      ],
+      "bridgeLogLines": [
+        "[unity-cli] Port 6400 is already in use; trying the next port.",
+        "[unity-cli] Port 6401 is already in use; trying the next port.",
+        "[unity-cli] Configured port 6400 is in use; listening on 6402 instead.",
+        "[unity-cli] Runtime bridge listening on 127.0.0.1:6402 (host=127.0.0.1)"
+      ],
+      "guardedCodeRan": true,
+      "userTool": "{\"command\":\"tool call strip_probe_echo\",\"data\":\"echo:hi\",\"errors\":[],\"success\":true,\"warnings\":[]}",
+      "playerSmoke": "Verified 10 Player builtins, runtime logs, and PNG capture. Player acknowledged quit.",
+      "lockfileAfterQuit": []
+    },
+    "status": "PASS",
+    "failures": []
+  },
+  {
+    "editor": "6000.6.12f1",
+    "target": "win64",
+    "backend": "il2cpp",
+    "variant": "release",
+    "startedAt": "2026-12-07T09:21:40+00:00",
+    "buildSeconds": 84,
+    "buildExit": 0,
+    "artifact": {
+      "shippedFiles": 24,
+      "bridgeDll": null,
+      "sharedRuntimeDll": null,
+      "bridgeMarkerFiles": [],
+      "stampMarkerFiles": [],
+      "guardedGameCode": false,
+      "controlMarkerFiles": [
+        "StripProbe_Data/il2cpp_data/Metadata/global-metadata.dat"
+      ],
+      "il2cppOutput": {
+        "files": 281,
+        "bridgeNamedFiles": [],
+        "bridgeMarkerFiles": 0
+      },
+      "buildLogStampLine": "NOT included",
+      "managedAssemblies": []
+    },
+    "run": {
+      "pid": 11432,
+      "listening": [],
+      "lockfile": [],
+      "bridgeLogLines": [],
+      "guardedCodeRan": false
+    },
+    "status": "PASS",
+    "failures": []
+  },
+  {
+    "editor": "6000.6.12f1",
+    "target": "win64",
+    "backend": "mono",
+    "variant": "nodefine",
+    "startedAt": "2026-12-07T09:30:11+00:00",
+    "buildSeconds": 32,
+    "buildExit": 0,
+    "artifact": {
+      "shippedFiles": 102,
+      "bridgeDll": false,
+      "sharedRuntimeDll": false,
+      "bridgeMarkerFiles": [],
+      "stampMarkerFiles": [],
+      "guardedGameCode": false,
+      "controlMarkerFiles": [
+        "StripProbe_Data/Managed/Assembly-CSharp.dll"
+      ],
+      "il2cppOutput": null,
+      "buildLogStampLine": "NOT included",
+      "managedAssemblies": [
+        "Assembly-CSharp.dll"
+      ]
+    },
+    "run": {
+      "pid": 6212,
+      "unityPlayerConnection": [
+        "0.0.0.0:55000"
+      ],
+      "listening": [],
+      "lockfile": [],
+      "bridgeLogLines": [],
+      "guardedCodeRan": false
+    },
+    "status": "PASS",
+    "failures": []
+  },
+  {
+    "editor": "6000.6.12f1",
+    "target": "win64",
+    "backend": "il2cpp",
+    "variant": "nodefine",
+    "startedAt": "2026-12-07T09:30:56+00:00",
+    "buildSeconds": 27,
+    "buildExit": 0,
+    "artifact": {
+      "shippedFiles": 26,
+      "bridgeDll": null,
+      "sharedRuntimeDll": null,
+      "bridgeMarkerFiles": [],
+      "stampMarkerFiles": [],
+      "guardedGameCode": false,
+      "controlMarkerFiles": [
+        "StripProbe_Data/il2cpp_data/Metadata/global-metadata.dat"
+      ],
+      "il2cppOutput": {
+        "files": 281,
+        "bridgeNamedFiles": [],
+        "bridgeMarkerFiles": 0
+      },
+      "buildLogStampLine": "NOT included",
+      "managedAssemblies": []
+    },
+    "run": {
+      "pid": 50660,
+      "unityPlayerConnection": [
+        "0.0.0.0:55000"
+      ],
+      "listening": [],
+      "lockfile": [],
+      "bridgeLogLines": [],
+      "guardedCodeRan": false
+    },
+    "status": "PASS",
+    "failures": []
+  },
+  {
+    "editor": "6000.6.12f1",
+    "target": "win64",
+    "backend": "il2cpp",
+    "variant": "dev",
+    "startedAt": "2026-12-07T09:31:37+00:00",
+    "buildSeconds": 52,
+    "buildExit": 0,
+    "artifact": {
+      "shippedFiles": 27,
+      "bridgeDll": null,
+      "sharedRuntimeDll": null,
+      "bridgeMarkerFiles": [
+        "GameAssembly.dll",
+        "StripProbe_Data/RuntimeInitializeOnLoads.json",
+        "StripProbe_Data/ScriptingAssemblies.json",
+        "StripProbe_Data/il2cpp_data/Metadata/global-metadata.dat"
+      ],
+      "stampMarkerFiles": [
+        "StripProbe_Data/il2cpp_data/Metadata/global-metadata.dat",
+        "StripProbe_Data/resources.assets"
+      ],
+      "guardedGameCode": true,
+      "controlMarkerFiles": [
+        "StripProbe_Data/il2cpp_data/Metadata/global-metadata.dat"
+      ],
+      "il2cppOutput": {
+        "files": 291,
+        "bridgeNamedFiles": [
+          "UnityCliBridge.RuntimeBridge.cpp",
+          "UnityCliBridge.RuntimeBridge_CodeGen.c"
+        ],
+        "bridgeMarkerFiles": 10
+      },
+      "buildLogStampLine": "INCLUDED",
+      "managedAssemblies": []
+    },
+    "run": {
+      "pid": 34540,
+      "unityPlayerConnection": [
+        "0.0.0.0:55000"
+      ],
+      "listening": [
+        "127.0.0.1:6400"
+      ],
+      "lockfile": [
+        "34540.json"
+      ],
+      "bridgeLogLines": [
+        "[unity-cli] Runtime bridge listening on 127.0.0.1:6400 (host=127.0.0.1)"
+      ],
+      "guardedCodeRan": true,
+      "userTool": "{\"command\":\"tool call strip_probe_echo\",\"data\":\"echo:hi\",\"errors\":[],\"success\":true,\"warnings\":[]}",
+      "playerSmoke": "Verified 10 Player builtins, runtime logs, and PNG capture. Player acknowledged quit.",
+      "secondsToExitAfterQuit": 1.0,
+      "lockfileAfterQuit": []
+    },
+    "status": "PASS",
+    "failures": []
+  },
+  {
+    "editor": "6000.6.12f1",
+    "target": "linux64",
+    "status": "SKIP",
+    "reason": "LinuxStandaloneSupport is not installed"
+  }
+]
