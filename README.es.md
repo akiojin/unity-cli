@@ -127,7 +127,7 @@ Ambos instaladores descargan el binario de la release en la estructura administr
 de instalar; si la suma de comprobacion no coincide, la instalacion se cancela y el binario
 existente no se toca. `install.sh` crea un symlink en `~/.local/bin/unity-cli`;
 `install.ps1` agrega el directorio administrado al `PATH` del usuario. Defina
-`UNITY_CLI_VERSION=v0.19.1` para fijar una release. Tras la instalacion inicial, el CLI
+`UNITY_CLI_VERSION=v0.20.0` para fijar una release. Tras la instalacion inicial, el CLI
 busca actualizaciones automaticamente en segundo plano, y cada actualizacion se verifica
 con las mismas sumas de comprobacion.
 
