@@ -92,8 +92,10 @@ Windows で実行する場合（v0.20.0 のオーナー決定）は、同じス�
 ### 3. リリース対象コミット確認
 
 ```bash
-PREV_TAG=$(git tag --list 'v[0-9]*' --sort=-version:refname | head -1)
+PREV_TAG=$(git tag --list 'v[0-9]*' --sort=-version:refname | grep -v -- '-rc\.' | head -1)
 ```
+
+`v<version>-rc.<n>` は develop への push ごとに `release-rc.yml` が作る RC タグで、前回リリースタグには数えない。
 
 上記で取得したタグから現在までのコミット数を確認:
 

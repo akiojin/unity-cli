@@ -81,6 +81,10 @@ filter_commits = false
 fail_on_unmatched_commit = false
 # An array of link parsers for extracting external references, and turning them into URLs, using regex.
 link_parsers = []
+# Release-candidate tags (v<version>-rc.<n>, created by release-rc.yml on develop)
+# are not releases: only stable vX.Y.Z tags delimit changelog sections, so the
+# commits of a release candidate belong to the next stable tag.
+tag_pattern = '^v[0-9]+\.[0-9]+\.[0-9]+$'
 # Include only the tags that belong to the current branch.
 use_branch_tags = false
 # Order releases topologically instead of chronologically.

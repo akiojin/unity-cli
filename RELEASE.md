@@ -29,6 +29,10 @@ After the push, GitHub Actions `release.yml` builds the release binaries, genera
 
 All release tags use the format `vX.Y.Z` (for example `v0.2.3`).
 
+Release candidates use `vX.Y.Z-rc.N` and are created only by `release-rc.yml`
+(see below). They are prereleases, not releases: changelog tooling and the
+previous-tag lookup in `/release` skip them.
+
 ## Release Workflow Details
 
 ### `scripts/publish.sh`
@@ -81,6 +85,26 @@ Release artifacts include:
 - `csharp-lsp-osx-arm64`
 - `csharp-lsp-win-x64`
 - `csharp-lsp-manifest.json`
+
+### `.github/workflows/release-rc.yml`
+
+Triggered by every push to `develop` (and by manual dispatch from `develop`).
+It publishes a GitHub **prerelease** so a build of `develop` can be tried
+before the stable release.
+
+- Tag: `vX.Y.Z-rc.N`. `X.Y.Z` is the current `Cargo.toml` version; `N` is one
+  more than the highest existing `vX.Y.Z-rc.*` tag
+  (`scripts/release/next-rc-tag.sh`), starting at 1.
+- Assets: the same binaries, managed-binary manifests and `SHA256SUMS` as a
+  stable release. The binaries still report `X.Y.Z`.
+- The tag and the prerelease are created at the end, after every build
+  succeeded, so a failed run leaves nothing behind and does not use up a number.
+- Not published to crates.io, Homebrew or winget. A prerelease is never
+  `releases/latest`, so `install.sh`, `install.ps1` and self-update keep using
+  the latest stable release.
+- `Cargo.toml` on `develop` keeps the last released version until the next
+  bump, so candidates built after `vX.Y.Z` shipped are still named
+  `vX.Y.Z-rc.N`.
 
 ## Step-by-Step Release Checklist
 
