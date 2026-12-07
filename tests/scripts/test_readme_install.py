@@ -31,6 +31,20 @@ BRIDGE_STEPS = [
     'unknown',
 ]
 
+# What an agent does when the user only says "set up akiojin/unity-cli". The
+# order and the commands mirror the unity-cli-usage skill's bootstrap flow.
+ONE_LINE_REQUEST_STEPS = [
+    'scripts/install.sh | sh',
+    'scripts/install.ps1 | iex',
+    'Packages/manifest.json',
+    'unity-cli --output json setup --launch-editor',
+    'unity-cli lsp install',
+    'unity-cli lsp doctor',
+    'unity-cli system ping',
+    'unity-cli doctor --output json',
+]
+USAGE_SKILL = '.claude-plugin/plugins/unity-cli/skills/unity-cli-usage/SKILL.md'
+
 # Heading words that say "install or update" in each README language.
 UPDATE_HEADINGS = {
     'README.md': 'update', 'README.ja.md': '更新', 'README.zh.md': '更新',
@@ -99,6 +113,25 @@ class ReadmeInstallStructureTest(unittest.TestCase):
                 self.assertLess(positions[6], positions[3])
                 self.assertIn('/plugin marketplace add akiojin/unity-cli', llm)
                 self.assertIn('.agents/skills/', llm)
+
+    def test_llm_section_starts_with_one_line_request_and_agent_steps(self):
+        skill = (ROOT / USAGE_SKILL).read_text(encoding='utf-8')
+        for name in READMES:
+            with self.subTest(readme=name):
+                llm = subsections(getting_started((ROOT / name).read_text(encoding='utf-8')))[1][1]
+                intro = llm[:llm.index('```text')]
+                # the request itself is a one-line quote naming the repository
+                self.assertRegex(intro, r'(?m)^> .*akiojin/unity-cli')
+                positions = [intro.find(step) for step in ONE_LINE_REQUEST_STEPS]
+                for step, pos in zip(ONE_LINE_REQUEST_STEPS, positions):
+                    self.assertGreaterEqual(pos, 0, step)
+                # install, then the manifest notice, then setup, LSP and ping
+                ordered = [positions[0], positions[2], positions[3], positions[4], positions[6]]
+                self.assertEqual(ordered, sorted(ordered))
+                self.assertIn('unity-cli-usage', intro)
+                self.assertIn('activeInputHandler', intro)
+                for step in ONE_LINE_REQUEST_STEPS:
+                    self.assertIn(step, skill, f'{step} is not in the unity-cli-usage skill')
 
     def test_llm_prompt_updates_cli_and_bridge(self):
         for name in READMES:
