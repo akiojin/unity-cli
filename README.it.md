@@ -158,7 +158,7 @@ Entrambi gli installer scaricano il binario della release nella struttura gestit
 dell'installazione; se il checksum non corrisponde, l'installazione viene interrotta e il
 binario esistente non viene toccato. `install.sh` crea un symlink in `~/.local/bin/unity-cli`;
 `install.ps1` aggiunge la directory gestita al `PATH` utente. Impostare
-`UNITY_CLI_VERSION=v0.20.0` per fissare una release. Dopo l'installazione iniziale la CLI
+`UNITY_CLI_VERSION=v0.21.0` per fissare una release. Dopo l'installazione iniziale la CLI
 controlla automaticamente gli aggiornamenti in background, e ogni aggiornamento viene
 verificato con gli stessi checksum.
 
