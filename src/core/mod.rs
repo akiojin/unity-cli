@@ -4,6 +4,7 @@ pub mod config;
 pub mod contracts;
 pub mod doctor;
 pub mod editor_discovery;
+pub mod editor_prefs;
 pub mod endpoint;
 pub mod failure;
 pub mod instances;

@@ -61,6 +61,10 @@ fastembed = { version = "7", default-features = false, features = ["hf-hub-rustl
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+# EditorPrefs (CLI settings edited in the Unity Editor) live in the registry.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Registry"] }
+
 [profile.release]
 lto = true
 codegen-units = 1
