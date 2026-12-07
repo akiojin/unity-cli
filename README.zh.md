@@ -8,7 +8,7 @@
 ## 为什么使用 unity-cli
 
 - 通过按领域划分的 skills 和 typed 命令，从 Claude Code 操作 Unity。
-- 提供 143 个 runtime Unity Tool API 和 11 个 Reference Cache 工具，覆盖场景、资源、代码、测试、UI 和编辑器。
+- 提供 144 个 runtime Unity Tool API 和 11 个 Reference Cache 工具，覆盖场景、资源、代码、测试、UI 和编辑器。
 - 单一可执行文件，启动快、开销低。
 
 ## v0.13 之后新增的功能
@@ -45,6 +45,32 @@ Windows 基线与全工具检查已在 6000.3.28f1、6000.6.8f1 和 Unity 7.0 Al
 其中 7000.0.0a16 的 Editor 运行在 CoreCLR 上；确切的 alpha 构建、包和测试范围见所链接的 Windows 结果。
 
 ### 使用 LLM 代理安装或更新
+
+最简单的方式是直接提出请求。在 Unity 项目中打开 Claude Code、Codex 或其他编码代理，然后说:
+
+> 请设置 akiojin/unity-cli
+
+只需这一句话。代理会阅读本节（如果安装了下面的插件，则阅读 `unity-cli-usage` 技能），
+并自行执行以下步骤:
+
+1. 如果 `PATH` 中没有 `unity-cli`，直接运行快速安装脚本，不要求手动操作:
+   - macOS / Linux: `curl -fsSL https://raw.githubusercontent.com/akiojin/unity-cli/main/scripts/install.sh | sh`
+     （如果 `~/.local/bin` 不在 `PATH` 中，使用 `~/.local/bin/unity-cli`）
+   - Windows (PowerShell): `irm https://raw.githubusercontent.com/akiojin/unity-cli/main/scripts/install.ps1 | iex`
+     （打开新的 shell 以应用更新后的用户 `PATH`）
+2. 在修改项目之前，告知用户 setup 会编辑 `Packages/manifest.json`（添加 OpenUPM scoped
+   registry 以及固定为 CLI 版本的 `com.akiojin.unity-cli-bridge`），并且对仅使用旧版 Input 的
+   项目，会把 `ProjectSettings/ProjectSettings.asset` 中的 `activeInputHandler` 设为 Both。
+3. 在 Unity 项目根目录运行 `unity-cli --output json setup --launch-editor`。`ok: true` 表示
+   Editor 已响应该项目的 `ping`。如果 `ok: false`，按照 `editor.hint` 处理（首次导入可能需要
+   几分钟；重新运行 `setup` 可继续等待）。
+4. 运行 `unity-cli lsp install`，然后运行 `unity-cli lsp doctor`，确认 `binaryExists: true`。
+   C# 编辑工具需要 LSP。
+5. 使用 `unity-cli system ping` 验证连接。如果失败，运行 `unity-cli doctor --output json` 并按照
+   `diagnosis` 代码处理。
+
+如果需要更细的控制（更新已有安装、固定版本的处理、让 bridge 包与 CLI 版本保持一致），
+请改用下面的完整提示词。
 
 在 Unity 项目中打开 Claude Code、Codex 或其他编码代理，然后直接粘贴以下提示词。之后再次运行
 同一提示词，即可同时更新 CLI 和 Unity 端的 bridge 包:

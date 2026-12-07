@@ -135,6 +135,7 @@ namespace UnityCliBridge.Tools
             "run_tests",
             "build_player",
             "get_build_status",
+            "cancel_build",
             "click_ui_element",
             "find_ui_elements",
             "get_ui_element_state",

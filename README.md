@@ -8,7 +8,7 @@ It is the successor to [`unity-mcp-server`](https://github.com/akiojin/unity-mcp
 ## Why unity-cli
 
 - Operate Unity from Claude Code with focused skills and typed commands.
-- Access 143 runtime Unity Tool APIs and 11 Reference Cache tools across scene, asset, code, test, UI, and editor domains.
+- Access 144 runtime Unity Tool APIs and 11 Reference Cache tools across scene, asset, code, test, UI, and editor domains.
 - Run as a single binary with fast startup and low overhead.
 
 ## Features added since v0.13
@@ -51,6 +51,37 @@ The latter runs its Editor on CoreCLR; see the linked Windows results for the
 exact alpha build, packages and tested scope.
 
 ### Install or update with an LLM agent
+
+The shortest way is to ask. Open Claude Code, Codex, or another coding agent in
+your Unity project and say:
+
+> Set up akiojin/unity-cli
+
+That one request is enough. The agent reads this section (or, with the plugin
+below, the `unity-cli-usage` skill) and runs these steps itself:
+
+1. If `unity-cli` is not on `PATH`, run the Quick Install script without asking
+   for a manual step:
+   - macOS / Linux: `curl -fsSL https://raw.githubusercontent.com/akiojin/unity-cli/main/scripts/install.sh | sh`
+     (use `~/.local/bin/unity-cli` if `~/.local/bin` is not on `PATH`)
+   - Windows (PowerShell): `irm https://raw.githubusercontent.com/akiojin/unity-cli/main/scripts/install.ps1 | iex`
+     (open a new shell to pick up the updated user `PATH`)
+2. Before changing the project, tell the user that setup edits
+   `Packages/manifest.json` (adds the OpenUPM scoped registry and
+   `com.akiojin.unity-cli-bridge` pinned to the CLI version) and, for
+   legacy-input-only projects, sets `activeInputHandler` to Both in
+   `ProjectSettings/ProjectSettings.asset`.
+3. From the Unity project root, run
+   `unity-cli --output json setup --launch-editor`. `ok: true` means the Editor
+   answered `ping` for this project. On `ok: false`, follow `editor.hint` (the
+   first import can take several minutes; rerun `setup` to keep waiting).
+4. Run `unity-cli lsp install`, then `unity-cli lsp doctor`, and confirm
+   `binaryExists: true`. The C# editing tools need the LSP.
+5. Verify with `unity-cli system ping`. If it fails, run
+   `unity-cli doctor --output json` and follow the `diagnosis` code.
+
+For more control (updating an existing install, pinned versions, and keeping the
+bridge package on the CLI version), use the full prompt instead.
 
 Copy this prompt into Claude Code, Codex, or another coding agent opened in
 your Unity project. Run the same prompt again later to update the CLI and the

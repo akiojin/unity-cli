@@ -128,7 +128,7 @@ def main(argv=None):
         return json.loads(proc.stdout)["data"] if proc.stdout.strip() else None
 
     def settings():
-        return {str(p.relative_to(PROJECT)): hashlib.sha256(p.read_bytes()).hexdigest()
+        return {p.relative_to(PROJECT).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
                 for p in (PROJECT / "ProjectSettings").glob("*") if p.is_file()}
 
     try:
@@ -136,7 +136,9 @@ def main(argv=None):
             xml = run / "editmode.xml"
             test_filter = ";".join(("UnityCliBridge.Tests.PlayerBuildHandlerTests",
                                     "UnityCliBridge.Tests.Editor.Core.BridgeCommandRouterTests",
-                                    "UnityCliBridge.Tests.Editor.UnityCliBridgeHostConnectionTests"))
+                                    "UnityCliBridge.Tests.Editor.UnityCliBridgeHostConnectionTests",
+                                    "UnityCliBridge.Tests.Helpers.EditorUpdateSchedulerTests",
+                                    "UnityCliBridge.Tests.UnityPackageHandlerTests"))
             unit = subprocess.run([unity, "-batchmode", "-nographics", "-projectPath", str(PROJECT),
                                    "-runTests", "-testPlatform", "EditMode", "-testFilter", test_filter,
                                    "-testResults", str(xml), "-logFile", str(run / "editmode.log")],
@@ -238,6 +240,7 @@ public class PlayerBuildFailure : IPreprocessBuildWithReport {
         while True:
             snapshot = tcp("get_build_status", {"buildId": build_id})
             result = snapshot.get("result") or snapshot.get("details")
+            assert result, f"get_build_status returned no build snapshot: {snapshot}"
             state = result["state"]
             if state == "running":
                 if not saw_running:
@@ -265,6 +268,37 @@ public class PlayerBuildFailure : IPreprocessBuildWithReport {
         check("scene build settings unchanged", before.get("ProjectSettings/EditorBuildSettings.asset") == after.get("ProjectSettings/EditorBuildSettings.asset"))
         check("Unity build setting changes explicitly reported", changed == sorted(result["changedProjectSettings"]))
         check("existing output rejected", tcp("build_player", params)["code"] == "INVALID_OUTPUT_PATH")
+        # cancel_build (Issue #578 follow-up): the request is answered while the build
+        # holds the main thread, the build stops at Unity's next build callback, and
+        # the bridge accepts commands again without an Editor restart.
+        cancel_output = run / "cancelled" / player_name
+        cancel_start = tcp("build_player", dict(params, outputPath=str(cancel_output)))
+        cancel_id = cancel_start["result"]["buildId"]
+        cancel_ack = tcp("cancel_build", {"buildId": cancel_id})
+        (run / "cancel-ack.json").write_text(json.dumps(cancel_ack, indent=2))
+        ack = cancel_ack.get("result") or {}
+        check("cancel_build is answered while the build is active",
+              cancel_ack["status"] == "success" and
+              (ack.get("state") == "cancelled" or (ack.get("state") == "running" and ack.get("cancelRequested") is True)))
+        deadline = time.monotonic() + 300
+        while True:
+            cancelled = tcp("get_build_status", {"buildId": cancel_id})
+            cancelled_state = (cancelled.get("result") or cancelled.get("details"))["state"]
+            if cancelled_state not in ("queued", "running"):
+                break
+            assert time.monotonic() < deadline, "Cancelled build did not settle"
+            time.sleep(0.2)
+        (run / "cancel-status.json").write_text(json.dumps(cancelled, indent=2))
+        check("cancelled build ends as BUILD_CANCELLED",
+              cancelled.get("code") == "BUILD_CANCELLED" and cancelled_state == "cancelled")
+        check("cancelled build produced no Player", not cancel_output.exists())
+        check("bridge accepts commands after cancel", tcp("ping", {})["status"] == "success")
+        check("cancelling a finished build changes nothing",
+              tcp("cancel_build", {"buildId": cancel_id})["result"]["state"] == "cancelled" and
+              tcp("cancel_build", {"buildId": build_id})["result"]["state"] == "succeeded")
+        cancelled_cli = cli("get_build_status", {"buildId": cancel_id}, success=False)
+        check("cancelled CLI status exits nonzero with details", cancelled_cli["details"]["state"] == "cancelled")
+        check("unknown build cancel rejected", tcp("cancel_build", {"buildId": "missing"})["code"] == "BUILD_NOT_FOUND")
         if args.launch:
             failure_marker.touch()
             failed_start = tcp("build_player", dict(params, outputPath=str(run / "failed" / player_name)))
@@ -307,11 +341,17 @@ public class PlayerBuildFailure : IPreprocessBuildWithReport {
             while True:
                 try:
                     interrupted = tcp("get_build_status", {"buildId": interrupted_id})
+                    # The restarted Editor listens before its lockfile carries the new
+                    # token; until then the request goes out with stale or no credentials.
+                    if interrupted.get("code") == "UNAUTHORIZED":
+                        raise OSError("restarted Editor has not published its token yet")
                     break
                 except (OSError, EOFError):
                     assert time.monotonic() < deadline, "Editor restart timed out"
                     time.sleep(2)
-            check("restart marks unfinished job interrupted", interrupted["details"]["state"] == "interrupted")
+            (run / "interrupted-status.json").write_text(json.dumps(interrupted, indent=2))
+            check("restart marks unfinished job interrupted",
+                  (interrupted.get("details") or {}).get("state") == "interrupted")
             interrupted_cli = cli("get_build_status", {"buildId": interrupted_id}, success=False)
             check("interrupted CLI preserves details and exits nonzero", interrupted_cli["details"]["state"] == "interrupted")
             compile_error.write_text("#error Intentional Player build E2E compilation failure\n")

@@ -8,7 +8,7 @@ E il successore di [`unity-mcp-server`](https://github.com/akiojin/unity-mcp-ser
 ## Perche unity-cli
 
 - Controlla Unity da Claude Code con skill mirati e comandi typed.
-- Usa 143 runtime Unity Tool APIs e 11 strumenti Reference Cache per scene, asset, codice, test, UI ed editor.
+- Usa 144 runtime Unity Tool APIs e 11 strumenti Reference Cache per scene, asset, codice, test, UI ed editor.
 - Binario unico con avvio rapido e overhead ridotto.
 
 ## Funzioni aggiunte da v0.13
@@ -45,6 +45,37 @@ I controlli baseline e di tutti gli strumenti su Windows sono passati su 6000.3.
 Quest ultimo esegue l Editor su CoreCLR; i risultati Windows collegati indicano la build alpha esatta, i package e l ambito verificato.
 
 ### Installare o aggiornare con un agente LLM
+
+Il modo piu breve e chiederlo. Aprire Claude Code, Codex o un altro agente di
+programmazione nel proprio progetto Unity e dire:
+
+> Configura akiojin/unity-cli
+
+Questa sola richiesta basta. L'agente legge questa sezione (oppure, con il plugin indicato
+piu sotto, lo skill `unity-cli-usage`) ed esegue da solo questi passaggi:
+
+1. Se `unity-cli` non e nel `PATH`, eseguire lo script Quick Install senza chiedere un
+   passaggio manuale:
+   - macOS / Linux: `curl -fsSL https://raw.githubusercontent.com/akiojin/unity-cli/main/scripts/install.sh | sh`
+     (usare `~/.local/bin/unity-cli` se `~/.local/bin` non e nel `PATH`)
+   - Windows (PowerShell): `irm https://raw.githubusercontent.com/akiojin/unity-cli/main/scripts/install.ps1 | iex`
+     (aprire una nuova shell per applicare il `PATH` utente aggiornato)
+2. Prima di modificare il progetto, avvisare l'utente che setup modifica
+   `Packages/manifest.json` (aggiunge lo scoped registry OpenUPM e
+   `com.akiojin.unity-cli-bridge` fissato alla versione della CLI) e, per i progetti che
+   usano solo il vecchio Input, imposta `activeInputHandler` su Both in
+   `ProjectSettings/ProjectSettings.asset`.
+3. Dalla radice del progetto Unity, eseguire
+   `unity-cli --output json setup --launch-editor`. `ok: true` significa che l'Editor ha
+   risposto a `ping` per questo progetto. Con `ok: false`, seguire `editor.hint` (il primo
+   import puo richiedere diversi minuti; rieseguire `setup` per continuare ad attendere).
+4. Eseguire `unity-cli lsp install`, poi `unity-cli lsp doctor`, e confermare
+   `binaryExists: true`. Gli strumenti di modifica C# richiedono il LSP.
+5. Verificare con `unity-cli system ping`. Se fallisce, eseguire
+   `unity-cli doctor --output json` e seguire il codice `diagnosis`.
+
+Per un controllo maggiore (aggiornare un'installazione esistente, versioni fissate e
+mantenere il pacchetto bridge alla versione della CLI), usare invece il prompt completo.
 
 Copiare questo prompt in Claude Code, Codex o un altro agente di programmazione aperto
 nel proprio progetto Unity. Eseguire di nuovo lo stesso prompt in seguito per aggiornare
