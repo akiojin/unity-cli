@@ -108,7 +108,10 @@ Paket auf derselben Version wie die CLI und verbinde es mit dem Unity Editor.
 6. Fuhre im Unity Projektstamm aus: unity-cli --output json setup --launch-editor
    Wenn das JSON ok: false enthalt, folge editor.hint (der erste Import kann einige
    Minuten dauern; fuhre setup erneut aus, um weiter zu warten).
-7. Prufe die Bridge Version mit: unity-cli --output json bridge status
+7. Installiere den C# LSP, den die C# Bearbeitungswerkzeuge benotigen: unity-cli lsp install
+   Fuhre danach aus: unity-cli lsp doctor
+   Bestatige, dass binaryExists true ist.
+8. Prufe die Bridge Version mit: unity-cli --output json bridge status
    - Wenn source registry ist und versionCheck.status (hier oder im setup Bericht) mismatch ist:
      sag mir, dass dies die Zeile com.akiojin.unity-cli-bridge in Packages/manifest.json auf
      die CLI Version andert, und warte auf meine Bestatigung. Fuhre dann unity-cli bridge upgrade
@@ -116,9 +119,9 @@ Paket auf derselben Version wie die CLI und verbinde es mit dem Unity Editor.
    - Wenn source custom oder embedded ist (Git URL, lokaler Pfad oder eine Kopie unter
      Packages/) oder versionCheck.status unknown ist: nicht umschreiben. Melde mir stattdessen
      source und beide Versionen.
-8. Prufe die Verbindung mit: unity-cli system ping
+9. Prufe die Verbindung mit: unity-cli system ping
    Bestatige, dass versionCheck.status match ist (CLI und Bridge haben dieselbe Version).
-9. Wenn ein Schritt fehlschlagt, fuhre aus: unity-cli doctor --output json
+10. Wenn ein Schritt fehlschlagt, fuhre aus: unity-cli doctor --output json
    Melde den diagnosis Code und folge dessen Hinweis, bevor du es erneut versuchst.
 ```
 
@@ -163,6 +166,8 @@ das vorhandene Binary bleibt unverandert. `install.sh` legt einen Symlink unter
 `PATH` hinzu. Mit `UNITY_CLI_VERSION=v0.21.1` fixieren Sie ein Release. Nach der
 Erstinstallation pruft die CLI im Hintergrund automatisch auf Updates, und jedes Update
 wird gegen dieselben Prufsummen verifiziert.
+
+Die Installer richten nur die CLI ein. Die C# Bearbeitungswerkzeuge benotigen zusatzlich den C# LSP; installieren Sie ihn mit `unity-cli lsp install`, wie unten unter "Projekt Einrichtung" beschrieben.
 
 Wenn `~/.local/bin` nicht im PATH ist, fugen Sie Folgendes zu Ihrem Shell Profil hinzu
 (z. B. `~/.zshrc` oder `~/.bashrc`):
@@ -236,6 +241,13 @@ openupm add com.akiojin.unity-cli-bridge
 
 ```text
 https://github.com/akiojin/unity-cli.git?path=UnityCliBridge/Packages/unity-cli-bridge
+```
+
+Die C# Bearbeitungswerkzeuge (`write_csharp_file`, `create_csharp_file`, `apply_csharp_edits`, `rename_symbol`, `replace_symbol_body`, `insert_before_symbol`, `insert_after_symbol`, `remove_symbol`) benotigen den C# LSP, der separat installiert wird. Installieren Sie den LSP unabhangig von der Installationsart der CLI einmal pro Rechner und prufen Sie, dass `lsp doctor` `binaryExists: true` meldet:
+
+```bash
+unity-cli lsp install
+unity-cli lsp doctor
 ```
 
 #### Verbindungstest
