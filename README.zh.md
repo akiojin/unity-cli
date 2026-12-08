@@ -100,15 +100,18 @@ Windows 基线与全工具检查已在 6000.3.28f1、6000.6.8f1 和 Unity 7.0 Al
 6. 在 Unity 项目根目录运行: unity-cli --output json setup --launch-editor
    如果 JSON 返回 ok: false，请按照 editor.hint 处理（首次导入可能需要几分钟；
    重新运行 setup 可继续等待）。
-7. 使用以下命令检查 bridge 版本: unity-cli --output json bridge status
+7. 安装 C# 编辑工具所需的 C# LSP: unity-cli lsp install
+   然后运行: unity-cli lsp doctor
+   确认 binaryExists 为 true。
+8. 使用以下命令检查 bridge 版本: unity-cli --output json bridge status
    - 如果 source 为 registry，且 versionCheck.status（此结果或 setup 报告中）为 mismatch:
      告诉我这会把 Packages/manifest.json 中 com.akiojin.unity-cli-bridge 这一行改为 CLI 版本，
      并等待我的确认。然后运行 unity-cli bridge upgrade，并让 Unity Editor 重新导入该包。
    - 如果 source 为 custom 或 embedded（Git URL、本地路径或 Packages/ 下的副本），
      或 versionCheck.status 为 unknown: 不要改写它，而是向我报告 source 和两个版本。
-8. 使用以下命令验证连接: unity-cli system ping
+9. 使用以下命令验证连接: unity-cli system ping
    确认 versionCheck.status 为 match（CLI 与 bridge 版本相同）。
-9. 如果任何步骤失败，请运行: unity-cli doctor --output json
+10. 如果任何步骤失败，请运行: unity-cli doctor --output json
    报告 diagnosis 代码，并按照其提示处理后再重试。
 ```
 
@@ -149,6 +152,8 @@ irm https://raw.githubusercontent.com/akiojin/unity-cli/main/scripts/install.ps1
 `~/.local/bin/unity-cli` 符号链接；`install.ps1` 会把 managed 目录加入用户 `PATH`。
 设置 `UNITY_CLI_VERSION=v0.21.1` 可固定发布版本。首次安装后，CLI 会在后台自动检查更新，
 每次更新都使用相同的校验和进行验证。
+
+安装脚本只安装 CLI。C# 编辑工具还需要 C# LSP，请按下文“项目设置”中的说明使用 `unity-cli lsp install` 安装。
 
 如果 `~/.local/bin` 不在 PATH 中，请将以下内容加入 shell 配置文件
 （例如 `~/.zshrc` 或 `~/.bashrc`）:
@@ -218,6 +223,13 @@ openupm add com.akiojin.unity-cli-bridge
 
 ```text
 https://github.com/akiojin/unity-cli.git?path=UnityCliBridge/Packages/unity-cli-bridge
+```
+
+C# 编辑工具（`write_csharp_file`, `create_csharp_file`, `apply_csharp_edits`, `rename_symbol`, `replace_symbol_body`, `insert_before_symbol`, `insert_after_symbol`, `remove_symbol`）需要 C# LSP，它需要单独安装。无论 CLI 以何种方式安装，请在每台计算机上安装一次 LSP，并确认 `lsp doctor` 返回 `binaryExists: true`:
+
+```bash
+unity-cli lsp install
+unity-cli lsp doctor
 ```
 
 #### 连接检查

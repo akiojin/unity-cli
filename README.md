@@ -114,7 +114,10 @@ package on the same version as the CLI, and connect it to the Unity Editor.
 6. From the Unity project root, run: unity-cli --output json setup --launch-editor
    If the JSON has ok: false, follow editor.hint (the first import can take
    several minutes; rerun setup to keep waiting).
-7. Check the bridge version with: unity-cli --output json bridge status
+7. Install the C# LSP, which the C# editing tools need: unity-cli lsp install
+   Then run: unity-cli lsp doctor
+   Confirm that binaryExists is true.
+8. Check the bridge version with: unity-cli --output json bridge status
    - If source is registry and versionCheck.status (here or in the setup
      report) is mismatch: tell me that this changes the
      com.akiojin.unity-cli-bridge line in Packages/manifest.json to the CLI
@@ -123,10 +126,10 @@ package on the same version as the CLI, and connect it to the Unity Editor.
    - If source is custom or embedded (Git URL, local path, or a copy under
      Packages/), or versionCheck.status is unknown: do not rewrite it. Report
      the source and both versions to me instead.
-8. Verify the connection with: unity-cli system ping
+9. Verify the connection with: unity-cli system ping
    Confirm that versionCheck.status is match (the CLI and the bridge use the
    same version).
-9. If any step fails, run: unity-cli doctor --output json
+10. If any step fails, run: unity-cli doctor --output json
    Report the diagnosis code and follow its hint before retrying.
 ```
 
@@ -171,6 +174,8 @@ leaves the existing binary untouched. `install.sh` symlinks it to
 `PATH`. Set `UNITY_CLI_VERSION=v0.21.1` to pin a release. After the initial
 install the CLI checks for updates automatically in the background, and every
 update is verified against the same checksums.
+
+The installers set up the CLI only. The C# editing tools also need the C# LSP; install it with `unity-cli lsp install` as described under "Project setup" below.
 
 If `~/.local/bin` is not in your PATH, add the following to your shell profile
 (e.g. `~/.zshrc` or `~/.bashrc`):
@@ -251,6 +256,13 @@ openupm add com.akiojin.unity-cli-bridge
 
 ```text
 https://github.com/akiojin/unity-cli.git?path=UnityCliBridge/Packages/unity-cli-bridge
+```
+
+The C# editing tools (`write_csharp_file`, `create_csharp_file`, `apply_csharp_edits`, `rename_symbol`, `replace_symbol_body`, `insert_before_symbol`, `insert_after_symbol`, `remove_symbol`) need the C# LSP, which is installed separately. Whichever way the CLI was installed, install the LSP once per computer and confirm that `lsp doctor` reports `binaryExists: true`:
+
+```bash
+unity-cli lsp install
+unity-cli lsp doctor
 ```
 
 #### Connection check
