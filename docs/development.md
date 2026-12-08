@@ -292,6 +292,15 @@ Unity E2E is not executed in CI. Use it only for local validation against a runn
 2. Ensure the Unity CLI Bridge package is loaded.
 3. Confirm the listener is active on `UNITY_CLI_HOST` / `UNITY_CLI_PORT` (default `127.0.0.1:6400`).
 
+Input simulation needs the player loop to run. In dynamic update mode a simulated
+keyboard, mouse or gamepad change is applied in the player's next input update, so
+when the game stops updating the change never arrives and the E2E waits until it
+times out. `UnityCliBridge` has **Run In Background** enabled (Player Settings >
+Resolution and Presentation), which keeps Play Mode running while the Editor is
+not the foreground window. In another project, enable it before entering Play Mode
+or keep the Editor focused: turning it on during a Play session did not restart
+the loop in the report on Issue #570.
+
 ### Execution
 
 ```bash
@@ -1196,6 +1205,14 @@ Unity ログ・CLI 応答・集計 `summary.json` は出力された一時ディ
 1. `UnityCliBridge` プロジェクトを Unity Editor で開く
 2. Unity CLI Bridge パッケージが読み込まれていることを確認する
 3. `UNITY_CLI_HOST` / `UNITY_CLI_PORT` の listener が起動していることを確認する
+
+入力シミュレーションはプレイヤーループが動いていることを前提にします。動的更新モードでは、
+シミュレートしたキーボード・マウス・ゲームパッドの変更をプレイヤーの次の入力更新で
+適用するため、ゲームの更新が止まると変更が届かず、E2E はタイムアウトまで待ちます。
+`UnityCliBridge` は **Run In Background**（Player Settings > Resolution and Presentation）を
+有効にしてあり、Editor が前面でなくても Play Mode が進みます。別のプロジェクトでは、
+Play Mode に入る前に有効にするか、Editor を前面にしてください。Issue #570 の報告では、
+Play 中に有効化してもループは再開しませんでした。
 
 ### 実行
 

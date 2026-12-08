@@ -770,9 +770,10 @@ namespace UnityCliBridge.Handlers
         }
 
         /// <summary>
-        /// Removes the virtual mouse / gamepad / touchscreen added for simulation in Play
-        /// Mode. They exist only to feed the running game, and would otherwise stay in the
-        /// Input System after Play Mode ends (#584).
+        /// Ends the simulated input of a Play session. The virtual mouse / gamepad /
+        /// touchscreen exist only to feed the running game and would otherwise stay in the
+        /// Input System (#584). Keyboard simulation writes to a keyboard that outlives the
+        /// session, so its held keys are released instead (#596).
         /// </summary>
         private static void OnVirtualDevicesPlayModeChanged(PlayModeStateChange state)
         {
@@ -780,6 +781,11 @@ namespace UnityCliBridge.Handlers
             {
                 return;
             }
+
+            // A hold that has not run out belongs to the session that is ending. Left in
+            // place, it would release the same key or button in the next session.
+            scheduledReleases.Clear();
+            ReleaseHeldKeys();
 
             foreach (var device in InputSystem.devices.ToArray())
             {
@@ -789,6 +795,31 @@ namespace UnityCliBridge.Handlers
                 {
                     InputSystem.RemoveDevice(device);
                 }
+            }
+        }
+
+        /// <summary>
+        /// Releases every key the simulation holds down. While a key stays in pressedKeys,
+        /// pressing it again changes nothing, so a key held when Play Mode ended could not
+        /// be pressed in the next session until it was released by hand (#596).
+        /// </summary>
+        private static void ReleaseHeldKeys()
+        {
+            if (pressedKeys.Count == 0)
+            {
+                return;
+            }
+
+            pressedKeys.Clear();
+
+            // Not through ApplyStateChange: it may wait for a player input update, and the
+            // session can end before another one runs.
+            pendingStateChanges.RemoveAll(change => change.Device is Keyboard);
+            EnsureSimulationUpdateContext();
+            foreach (var keyboard in InputSystem.devices.OfType<Keyboard>().Where(k => k.added).ToArray())
+            {
+                requestedDeviceStates.Remove(keyboard);
+                InputState.Change(keyboard, CreateKeyboardState(), GetSimulationUpdateType());
             }
         }
 
