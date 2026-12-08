@@ -29,9 +29,12 @@ impl UnityCommandError {
             .as_array()
             .and_then(|items| items.iter().find(|item| item["ok"] == false))
             .unwrap_or(&response);
+        // Local tools report `error` as `{code, message}`; the Bridge as text.
+        let structured = detail.get("error").filter(|error| error.is_object());
         let error = detail
             .get("error")
             .and_then(Value::as_str)
+            .or_else(|| structured.and_then(|error| error["message"].as_str()))
             .unwrap_or_else(|| {
                 if detail
                     .get("status")
@@ -46,6 +49,7 @@ impl UnityCommandError {
         let code = detail
             .get("code")
             .and_then(Value::as_str)
+            .or_else(|| structured.and_then(|error| error["code"].as_str()))
             .unwrap_or("UNKNOWN_ERROR");
         let message = format!("{error} (code: {code})");
         Self { response, message }
@@ -168,6 +172,23 @@ pub fn batch_error(error: &Error) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn structured_error_object_reports_its_own_code_and_message() {
+        // Issue #600: local tools report `error` as `{code, message}`.
+        let response = serde_json::json!({
+            "success": false,
+            "applied": true,
+            "error": {"code": "compile_wait_failed", "message": "compilation state unavailable"}
+        });
+        let failure = classify(&check_response(&response).unwrap_err());
+        assert_eq!(failure.code, "compile_wait_failed");
+        assert_eq!(
+            failure.message,
+            "compilation state unavailable (code: compile_wait_failed)"
+        );
+        assert_eq!(failure.exit, exit_code::OPERATION_FAILED);
+    }
 
     #[test]
     fn failed_batch_preserves_first_failure_message_and_all_results() {

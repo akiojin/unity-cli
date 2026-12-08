@@ -853,12 +853,25 @@ async fn call_remote_tool(config: &RuntimeConfig, tool_name: &str, params: Value
 }
 
 async fn wait_for_compile_state(config: &RuntimeConfig) -> Result<Value> {
-    tokio::time::timeout(Duration::from_secs(60), poll_compile_state(config))
-        .await
-        .context("Timed out waiting for Unity compilation after saving files")?
+    wait_for_compile_state_within(config, Duration::from_secs(60)).await
 }
 
-async fn poll_compile_state(config: &RuntimeConfig) -> Result<Value> {
+async fn wait_for_compile_state_within(config: &RuntimeConfig, limit: Duration) -> Result<Value> {
+    let mut rejected = None;
+    let outcome = tokio::time::timeout(limit, poll_compile_state(config, &mut rejected)).await;
+    match (outcome, rejected) {
+        (Ok(result), _) => result,
+        // A credential that never became valid is the failure to report.
+        (Err(_), Some(error)) => Err(error),
+        (Err(elapsed), None) => Err(anyhow::Error::new(elapsed)
+            .context("Timed out waiting for Unity compilation after saving files")),
+    }
+}
+
+async fn poll_compile_state(
+    config: &RuntimeConfig,
+    rejected: &mut Option<anyhow::Error>,
+) -> Result<Value> {
     loop {
         let state = call_remote_tool(
             config,
@@ -868,6 +881,20 @@ async fn poll_compile_state(config: &RuntimeConfig) -> Result<Value> {
         .await;
         let state = match state {
             Ok(state) => state,
+            Err(error)
+                if error
+                    .downcast_ref::<crate::transport::UnityCommandError>()
+                    .is_some_and(|failure| failure.response["code"] == "UNAUTHORIZED") =>
+            {
+                // Issue #600: a Domain Reload gives the Editor a new token. A
+                // connection opened while the listener was down can present the
+                // previous one. The Bridge rejected this read without running
+                // it; the next attempt reconnects and reads the token again.
+                tracing::debug!("compile wait: read rejected as UNAUTHORIZED; retrying");
+                *rejected = Some(error);
+                tokio::time::sleep(Duration::from_millis(250)).await;
+                continue;
+            }
             Err(error)
                 if error
                     .downcast_ref::<crate::transport::UnityCommandError>()
@@ -882,6 +909,8 @@ async fn poll_compile_state(config: &RuntimeConfig) -> Result<Value> {
                 continue;
             }
         };
+        // An accepted read means a later timeout is a slow compilation.
+        *rejected = None;
         let is_compiling = state
             .get("isCompiling")
             .and_then(Value::as_bool)
@@ -1538,9 +1567,10 @@ mod tests {
         resolve_candidate_project_path, strip_csharp_comments, symbol_name_matches, IndexedFile,
         SymbolIndex,
     };
-    use serde_json::json;
+    use serde_json::{json, Value};
     use std::path::{Path, PathBuf};
     use std::sync::{Mutex, OnceLock};
+    use std::time::Duration;
 
     fn env_lock() -> &'static Mutex<()> {
         static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
@@ -1574,6 +1604,108 @@ mod tests {
             std::fs::create_dir_all(parent).expect("parent directory should be created");
         }
         std::fs::write(path, content).expect("file should be written");
+    }
+
+    /// Answers one framed request per connection, as the Bridge does around a reload.
+    fn compile_state_bridge(
+        responses: Vec<Value>,
+        repeat_last: bool,
+    ) -> (crate::config::RuntimeConfig, std::thread::JoinHandle<usize>) {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let config = crate::config::RuntimeConfig {
+            host: "127.0.0.1".into(),
+            port: listener.local_addr().unwrap().port(),
+            timeout: Duration::from_secs(5),
+        };
+        listener.set_nonblocking(true).unwrap();
+        let task = std::thread::spawn(move || {
+            let deadline = std::time::Instant::now() + Duration::from_secs(10);
+            let mut served = 0;
+            while repeat_last || served < responses.len() {
+                let mut socket = match listener.accept() {
+                    Ok((socket, _)) => socket,
+                    Err(_) if std::time::Instant::now() < deadline => {
+                        std::thread::sleep(Duration::from_millis(5));
+                        continue;
+                    }
+                    Err(_) => break,
+                };
+                socket.set_nonblocking(false).unwrap();
+                let mut size = [0; 4];
+                socket.read_exact(&mut size).unwrap();
+                let mut request = vec![0; i32::from_be_bytes(size) as usize];
+                socket.read_exact(&mut request).unwrap();
+                let request: Value = serde_json::from_slice(&request).unwrap();
+                assert_eq!(request["type"], "get_compilation_state");
+                let data = serde_json::to_vec(&responses[served.min(responses.len() - 1)]).unwrap();
+                socket
+                    .write_all(&(data.len() as i32).to_be_bytes())
+                    .unwrap();
+                socket.write_all(&data).unwrap();
+                served += 1;
+            }
+            served
+        });
+        (config, task)
+    }
+
+    fn unauthorized() -> Value {
+        json!({"status":"error","code":"UNAUTHORIZED","error":"Missing or invalid authentication token"})
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    #[allow(clippy::await_holding_lock)]
+    async fn compile_wait_retries_a_read_rejected_while_the_reload_rotates_the_token() {
+        let guard = crate::test_env::env_lock()
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        let _environment = crate::test_env::TestEnvironment::new(&guard);
+        let (config, bridge) = compile_state_bridge(
+            vec![
+                unauthorized(),
+                json!({"status":"success","result":{"isCompiling":true,"isUpdating":false}}),
+                json!({"status":"success","result":{"isCompiling":false,"isUpdating":false,"errorCount":0}}),
+            ],
+            false,
+        );
+        let state = super::wait_for_compile_state(&config).await.unwrap();
+        assert_eq!(state["errorCount"], 0);
+        assert_eq!(bridge.join().unwrap(), 3);
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    #[allow(clippy::await_holding_lock)]
+    async fn compile_wait_reports_the_rejection_when_the_token_never_becomes_valid() {
+        let guard = crate::test_env::env_lock()
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        let _environment = crate::test_env::TestEnvironment::new(&guard);
+        let (config, bridge) = compile_state_bridge(vec![unauthorized()], true);
+        let error = super::wait_for_compile_state_within(&config, Duration::from_millis(700))
+            .await
+            .unwrap_err();
+        let failure = error
+            .downcast_ref::<crate::transport::UnityCommandError>()
+            .expect("the Bridge's rejection, not a bare timeout");
+        assert_eq!(failure.response["code"], "UNAUTHORIZED");
+        assert!(bridge.join().unwrap() >= 2, "the read is retried");
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    #[allow(clippy::await_holding_lock)]
+    async fn compile_wait_does_not_retry_other_command_failures() {
+        let guard = crate::test_env::env_lock()
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        let _environment = crate::test_env::TestEnvironment::new(&guard);
+        let (config, bridge) = compile_state_bridge(
+            vec![json!({"status":"error","error":"compilation state unavailable"})],
+            false,
+        );
+        let error = super::wait_for_compile_state(&config).await.unwrap_err();
+        assert!(format!("{error:#}").contains("compilation state unavailable"));
+        assert_eq!(bridge.join().unwrap(), 1);
     }
 
     #[tokio::test(flavor = "current_thread")]
