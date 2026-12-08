@@ -4,8 +4,9 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, SystemTime};
 
 use crate::core::managed_binaries::{
-    auto_update_disabled, binary_path_for, detect_rid, download_latest_binary,
-    fetch_latest_release, install_dir_for, read_local_version_for, ManagedBinary,
+    auto_update_disabled, auto_update_disabled_by_env, binary_path_for, detect_rid,
+    download_latest_binary, fetch_latest_release, install_dir_for, read_local_version_for,
+    ManagedBinary,
 };
 
 const THROTTLE_SECS: u64 = 4 * 60 * 60; // 4 hours
@@ -14,7 +15,7 @@ const THROTTLE_SECS: u64 = 4 * 60 * 60; // 4 hours
 /// binary if a newer version is available.  Returns `None` when the check is
 /// skipped (opt-out env, throttle, or error resolving paths).
 pub fn maybe_self_update() -> Option<JoinHandle<()>> {
-    if auto_update_disabled() {
+    if auto_update_disabled_by_env() {
         tracing::debug!("self-update skipped: UNITY_CLI_NO_AUTO_UPDATE=1");
         return None;
     }
@@ -22,6 +23,12 @@ pub fn maybe_self_update() -> Option<JoinHandle<()>> {
     let marker = last_check_path().ok()?;
     if is_recent(&marker) {
         tracing::debug!("self-update skipped: last check within throttle window");
+        return None;
+    }
+
+    // Read EditorPrefs only when a check is due, not on every invocation.
+    if auto_update_disabled() {
+        tracing::debug!("self-update skipped: auto-update is off in EditorPrefs");
         return None;
     }
 
@@ -139,6 +146,21 @@ mod tests {
         let _guard = env_lock().lock().unwrap_or_else(|p| p.into_inner());
         let _env = EnvVarGuard::set("UNITY_CLI_NO_AUTO_UPDATE", "1");
         assert!(maybe_self_update().is_none());
+    }
+
+    #[test]
+    fn maybe_self_update_skipped_when_auto_update_is_off_in_editor_prefs() {
+        let _guard = env_lock().lock().unwrap_or_else(|p| p.into_inner());
+        let _no_env = EnvVarGuard::unset("UNITY_CLI_NO_AUTO_UPDATE");
+        let tmp = tempfile::TempDir::new().unwrap();
+        let _tools_env = EnvVarGuard::set("UNITY_CLI_TOOLS_ROOT", tmp.path().to_str().unwrap());
+        let _pref = crate::core::editor_prefs::test_support::set(
+            crate::core::editor_prefs::AUTO_UPDATE_KEY,
+            false,
+        );
+        // No recent-check marker: without the pref a check would start.
+        assert!(maybe_self_update().is_none());
+        assert!(!last_check_path().unwrap().exists());
     }
 
     #[test]

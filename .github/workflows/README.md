@@ -29,6 +29,14 @@
   - runs after `chore(release):` pushes to `main` or manual dispatch
   - creates the release tag, builds release binaries for Linux/macOS/Windows
   - publishes GitHub Release assets
+- `release-rc.yml`
+  - runs on every push to `develop` (and on manual dispatch from `develop`)
+  - builds the same binaries, manifests and `SHA256SUMS` as `release.yml` and
+    publishes them as a GitHub prerelease tagged `v<version>-rc.<n>`
+    (`<version>` from `Cargo.toml`, `<n>` from `scripts/release/next-rc-tag.sh`)
+  - the tag and the prerelease are created only after every build succeeded
+  - never publishes to crates.io, Homebrew or winget; a prerelease is not
+    `releases/latest`, so installers and self-update ignore it
 - `published-install.yml`
   - installs the latest published release on `windows-latest` with
     `irm .../main/scripts/install.ps1 | iex` and checks `unity-cli --version`

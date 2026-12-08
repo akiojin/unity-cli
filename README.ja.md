@@ -8,7 +8,7 @@
 ## 特徴
 
 - Claude Code から、用途別スキルと typed コマンドで Unity を操作できます。
-- シーン、アセット、コード、テスト、UI、Editor を含む 143 個の runtime Unity Tool API と 11 個の Reference Cache ツールを利用できます。
+- シーン、アセット、コード、テスト、UI、Editor を含む 144 個の runtime Unity Tool API と 11 個の Reference Cache ツールを利用できます。
 - Unity 公式 C# リファレンス（[UnityCsReference](https://github.com/Unity-Technologies/UnityCsReference)）を `unity-cli reference fetch` でローカルキャッシュし、`unity-csharp-reference` スキルから読み取り専用で参照できます。
 - 単一バイナリで高速起動、低オーバーヘッドです。
 
@@ -46,6 +46,36 @@ Windows では 6000.3.28f1、6000.6.8f1、Unity 7.0 Alpha 7000.0.0a16 で、2026
 7000.0.0a16 の Editor は CoreCLR で動作します。正確なアルファビルド、パッケージ、検証範囲はリンク先の Windows 結果を参照してください。
 
 ### LLM エージェントでインストール・更新
+
+いちばん簡単な方法は、頼むことです。Unity プロジェクトで Claude Code や Codex などの
+コーディングエージェントを開き、次のように伝えてください:
+
+> akiojin/unity-cli をセットアップして
+
+この一言だけで構いません。エージェントはこの節（下記のプラグインを入れている場合は
+`unity-cli-usage` スキル）を読み、次の手順を自分で実行します:
+
+1. `unity-cli` が `PATH` に無ければ、手作業を求めずにクイックインストールスクリプトを実行する:
+   - macOS / Linux: `curl -fsSL https://raw.githubusercontent.com/akiojin/unity-cli/main/scripts/install.sh | sh`
+     （`~/.local/bin` が `PATH` に無い場合は `~/.local/bin/unity-cli` を使う）
+   - Windows (PowerShell): `irm https://raw.githubusercontent.com/akiojin/unity-cli/main/scripts/install.ps1 | iex`
+     （更新されたユーザー `PATH` を反映するため、新しいシェルを開く）
+2. プロジェクトを変更する前に、setup が `Packages/manifest.json` を編集すること
+   （OpenUPM の scoped registry と、CLI と同じバージョンに固定した
+   `com.akiojin.unity-cli-bridge` を追加）、および旧 Input のみのプロジェクトでは
+   `ProjectSettings/ProjectSettings.asset` の `activeInputHandler` を Both にすることを
+   ユーザーへ知らせる。
+3. Unity プロジェクトのルートで `unity-cli --output json setup --launch-editor` を実行する。
+   `ok: true` は Editor がこのプロジェクトの `ping` に応答したことを意味する。`ok: false` の
+   場合は `editor.hint` に従う（初回インポートには数分かかることがあり、`setup` を再実行すると
+   待機を続けられる）。
+4. `unity-cli lsp install` を実行し、続けて `unity-cli lsp doctor` で `binaryExists: true` を
+   確認する。C# 編集ツールには LSP が必要。
+5. `unity-cli system ping` で接続を確認する。失敗した場合は `unity-cli doctor --output json` を
+   実行し、`diagnosis` コードに従う。
+
+既存インストールの更新、バージョン固定の扱い、bridge パッケージと CLI のバージョン合わせまで
+細かく指示したい場合は、次の完全なプロンプトを使ってください。
 
 Unity プロジェクトで開いた Claude Code や Codex などのコーディングエージェントに、
 次のプロンプトをそのまま貼り付けてください。後から同じプロンプトを再実行すると、CLI と
@@ -128,7 +158,7 @@ irm https://raw.githubusercontent.com/akiojin/unity-cli/main/scripts/install.ps1
 `~/.unity/tools/unity-cli/{rid}/` に取得し、導入前にリリースの `SHA256SUMS` で検証します。
 ハッシュが一致しない場合は導入を中止し、既存のバイナリには触れません。
 `install.sh` は `~/.local/bin/unity-cli` にシンボリックリンクを作り、`install.ps1` は
-managed ディレクトリをユーザーの `PATH` に追加します。`UNITY_CLI_VERSION=v0.20.0` で
+managed ディレクトリをユーザーの `PATH` に追加します。`UNITY_CLI_VERSION=v0.21.0` で
 リリースを固定できます。導入後は CLI がバックグラウンドで自動更新を確認し、
 更新も同じチェックサムで検証されます。
 
@@ -139,7 +169,7 @@ managed ディレクトリをユーザーの `PATH` に追加します。`UNITY_
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
-自動更新を止めるには `UNITY_CLI_NO_AUTO_UPDATE=1` を設定してください。
+自動更新を止めるには、Unity Editor の Project Settings > Unity CLI Bridge で **Auto-update unity-cli** をオフにしてください。この設定は EditorPrefs（キー `UnityCli.Cli.AutoUpdate`）に保存されるため、このマシンのすべてのプロジェクトに適用され、バージョン管理では共有されません。`UNITY_CLI_NO_AUTO_UPDATE=1` を設定すると、この設定に関係なく自動更新が無効になります。実際に有効な値とその出どころは `unity-cli cli doctor` の `autoUpdate` で確認できます。
 
 Apple silicon 向け CLI は、同梱する ONNX Runtime に合わせて macOS 13.4 以降を
 必要とします。Intel 向け CLI のビルド対象は macOS 10.13 以降です。reference 埋め込みには
@@ -306,7 +336,7 @@ unity-cli tool call run_tests --json '{"mode":"editmode"}'
 | `UNITY_CLI_TOOLS_ROOT` | ダウンロード済みツールのルートディレクトリ | OS 既定 |
 | `UNITY_CLI_UNITYD_PORT` | Windows の unityd ループバック TCP ポート（クライアントと daemon） | `6422` |
 | `UNITY_CLI_LSPD_PORT` | Windows の LSP daemon ループバック TCP ポート（クライアントと daemon） | `6421` |
-| `UNITY_CLI_NO_AUTO_UPDATE` | バックグラウンド自動更新を無効にする（`1` で無効） | *(未設定)* |
+| `UNITY_CLI_NO_AUTO_UPDATE` | バックグラウンド自動更新を無効にする（`1` で無効）。EditorPrefs の設定より優先 | *(未設定)* |
 
 旧 MCP 接頭辞の環境変数は非対応です。`UNITY_CLI_*` のみ使用してください。
 Windows の daemon ポートは 1 から 65535 の整数です。未設定に戻すと既定値になります。daemon と CLI クライアントに同じ値を渡してください。

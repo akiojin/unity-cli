@@ -1,3 +1,56 @@
+## [0.21.0] - 2026-12-08
+
+### Features
+
+- *(cli)* Turn auto-update on or off in the Unity Editor: Project Settings >
+  Unity CLI Bridge > **Auto-update unity-cli** (default on). The value is
+  kept in EditorPrefs (key `UnityCli.Cli.AutoUpdate`), so it applies to every
+  project on the computer and is not shared through version control.
+  `unity-cli` reads it without a running Editor (registry on Windows,
+  preferences domain on macOS, prefs file on Linux) and never writes it.
+  `UNITY_CLI_NO_AUTO_UPDATE=1` still overrides the setting, and
+  `unity-cli cli doctor` reports the effective value and its source as
+  `autoUpdate` ([#593](https://github.com/akiojin/unity-cli/pull/593)).
+- *(build)* Add `cancel_build`. A queued Player build is cancelled at once; a
+  running build stops at Unity's next build callback and ends as `cancelled` /
+  `BUILD_CANCELLED`. The command is answered while the build blocks the main
+  thread ([#578](https://github.com/akiojin/unity-cli/issues/578),
+  [#592](https://github.com/akiojin/unity-cli/pull/592)).
+
+### 🐛 Bug Fixes
+
+- *(bridge)* Package import/export, debounced asset refresh, video capture
+  and the Fast Script Reload adapter no longer stall while the Editor is in
+  the background. They used `EditorApplication.delayCall`, which is not
+  pumped without focus; the bridge now schedules this work on
+  `EditorApplication.update`
+  ([#578](https://github.com/akiojin/unity-cli/issues/578),
+  [#592](https://github.com/akiojin/unity-cli/pull/592)).
+
+### 🧪 Testing
+
+- *(runtime)* Verify the Development-only runtime bridge on Windows with Mono
+  and IL2CPP (6000.0.85f2, 6000.3.30f1, 6000.6.12f1; release, Development and
+  Development without the define): 18 of 18 builds behave as designed, with
+  no product code change. Linux Build Support and Unity 2022.3 were not
+  available on the host and remain unverified
+  ([#581](https://github.com/akiojin/unity-cli/issues/581),
+  [#591](https://github.com/akiojin/unity-cli/pull/591)).
+- *(build)* The Player build E2E harness runs on Windows
+  ([#592](https://github.com/akiojin/unity-cli/pull/592)).
+
+### 📚 Documentation
+
+- *(readme)* The install section starts with a one-line request to an agent
+  ("Set up akiojin/unity-cli") and the steps the agent runs for it, in every
+  README language ([#590](https://github.com/akiojin/unity-cli/pull/590)).
+
+### ⚙️ Miscellaneous Tasks
+
+- *(release)* Publish a GitHub prerelease `v<version>-rc.<n>` for every push
+  to `develop`. Stable releases, crates.io, Homebrew and winget are unchanged
+  ([#589](https://github.com/akiojin/unity-cli/pull/589)).
+
 ## [0.20.0] - 2026-12-07
 
 ### Behavior changes and migration

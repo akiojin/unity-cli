@@ -1,6 +1,6 @@
 [package]
 name = "unity-cli"
-version = "0.20.0"
+version = "0.21.0"
 edition = "2021"
 description = "Rust CLI for Unity Editor automation over the Unity TCP protocol"
 readme = "README.md"
@@ -60,6 +60,10 @@ fastembed = { version = "7", default-features = false, features = ["hf-hub-rustl
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+# EditorPrefs (CLI settings edited in the Unity Editor) live in the registry.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Registry"] }
 
 [profile.release]
 lto = true

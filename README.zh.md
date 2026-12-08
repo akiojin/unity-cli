@@ -8,7 +8,7 @@
 ## 为什么使用 unity-cli
 
 - 通过按领域划分的 skills 和 typed 命令，从 Claude Code 操作 Unity。
-- 提供 143 个 runtime Unity Tool API 和 11 个 Reference Cache 工具，覆盖场景、资源、代码、测试、UI 和编辑器。
+- 提供 144 个 runtime Unity Tool API 和 11 个 Reference Cache 工具，覆盖场景、资源、代码、测试、UI 和编辑器。
 - 单一可执行文件，启动快、开销低。
 
 ## v0.13 之后新增的功能
@@ -45,6 +45,32 @@ Windows 基线与全工具检查已在 6000.3.28f1、6000.6.8f1 和 Unity 7.0 Al
 其中 7000.0.0a16 的 Editor 运行在 CoreCLR 上；确切的 alpha 构建、包和测试范围见所链接的 Windows 结果。
 
 ### 使用 LLM 代理安装或更新
+
+最简单的方式是直接提出请求。在 Unity 项目中打开 Claude Code、Codex 或其他编码代理，然后说:
+
+> 请设置 akiojin/unity-cli
+
+只需这一句话。代理会阅读本节（如果安装了下面的插件，则阅读 `unity-cli-usage` 技能），
+并自行执行以下步骤:
+
+1. 如果 `PATH` 中没有 `unity-cli`，直接运行快速安装脚本，不要求手动操作:
+   - macOS / Linux: `curl -fsSL https://raw.githubusercontent.com/akiojin/unity-cli/main/scripts/install.sh | sh`
+     （如果 `~/.local/bin` 不在 `PATH` 中，使用 `~/.local/bin/unity-cli`）
+   - Windows (PowerShell): `irm https://raw.githubusercontent.com/akiojin/unity-cli/main/scripts/install.ps1 | iex`
+     （打开新的 shell 以应用更新后的用户 `PATH`）
+2. 在修改项目之前，告知用户 setup 会编辑 `Packages/manifest.json`（添加 OpenUPM scoped
+   registry 以及固定为 CLI 版本的 `com.akiojin.unity-cli-bridge`），并且对仅使用旧版 Input 的
+   项目，会把 `ProjectSettings/ProjectSettings.asset` 中的 `activeInputHandler` 设为 Both。
+3. 在 Unity 项目根目录运行 `unity-cli --output json setup --launch-editor`。`ok: true` 表示
+   Editor 已响应该项目的 `ping`。如果 `ok: false`，按照 `editor.hint` 处理（首次导入可能需要
+   几分钟；重新运行 `setup` 可继续等待）。
+4. 运行 `unity-cli lsp install`，然后运行 `unity-cli lsp doctor`，确认 `binaryExists: true`。
+   C# 编辑工具需要 LSP。
+5. 使用 `unity-cli system ping` 验证连接。如果失败，运行 `unity-cli doctor --output json` 并按照
+   `diagnosis` 代码处理。
+
+如果需要更细的控制（更新已有安装、固定版本的处理、让 bridge 包与 CLI 版本保持一致），
+请改用下面的完整提示词。
 
 在 Unity 项目中打开 Claude Code、Codex 或其他编码代理，然后直接粘贴以下提示词。之后再次运行
 同一提示词，即可同时更新 CLI 和 Unity 端的 bridge 包:
@@ -121,7 +147,7 @@ irm https://raw.githubusercontent.com/akiojin/unity-cli/main/scripts/install.ps1
 `~/.unity/tools/unity-cli/{rid}/`，并在安装前使用发布版的 `SHA256SUMS` 校验；
 校验不一致时会中止安装，且不会改动已有的二进制文件。`install.sh` 会创建
 `~/.local/bin/unity-cli` 符号链接；`install.ps1` 会把 managed 目录加入用户 `PATH`。
-设置 `UNITY_CLI_VERSION=v0.20.0` 可固定发布版本。首次安装后，CLI 会在后台自动检查更新，
+设置 `UNITY_CLI_VERSION=v0.21.0` 可固定发布版本。首次安装后，CLI 会在后台自动检查更新，
 每次更新都使用相同的校验和进行验证。
 
 如果 `~/.local/bin` 不在 PATH 中，请将以下内容加入 shell 配置文件
@@ -131,7 +157,7 @@ irm https://raw.githubusercontent.com/akiojin/unity-cli/main/scripts/install.ps1
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
-设置 `UNITY_CLI_NO_AUTO_UPDATE=1` 可关闭自动更新。
+要关闭自动更新，请在 Unity Editor 的 Project Settings > Unity CLI Bridge 中取消勾选 **Auto-update unity-cli**。该设置保存在 EditorPrefs（键 `UnityCli.Cli.AutoUpdate`）中，因此对本机的所有项目生效，且不会通过版本管理共享。设置 `UNITY_CLI_NO_AUTO_UPDATE=1` 时，无论该设置如何都会关闭自动更新。`unity-cli cli doctor` 的 `autoUpdate` 会显示实际生效的值及其来源。
 
 #### 包管理器
 
@@ -289,7 +315,7 @@ unity-cli tool call run_tests --json '{"mode":"editmode"}'
 | `UNITY_CLI_TOOLS_ROOT` | 已下载工具根目录 | OS 默认 |
 | `UNITY_CLI_UNITYD_PORT` | Windows unityd 回环 TCP 端口（客户端与 daemon） | `6422` |
 | `UNITY_CLI_LSPD_PORT` | Windows LSP daemon 回环 TCP 端口（客户端与 daemon） | `6421` |
-| `UNITY_CLI_NO_AUTO_UPDATE` | 关闭后台自动更新（`1` 为关闭） | *(未设置)* |
+| `UNITY_CLI_NO_AUTO_UPDATE` | 关闭后台自动更新（`1` 为关闭）；优先于 EditorPrefs 设置 | *(未设置)* |
 
 不支持旧 MCP 前缀环境变量。请仅使用 `UNITY_CLI_*`。
 Windows daemon 端口接受 1 到 65535 的整数；取消设置即恢复默认值。请向 daemon 和 CLI 客户端传入相同的值。

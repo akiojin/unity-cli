@@ -8,7 +8,7 @@ E il successore di [`unity-mcp-server`](https://github.com/akiojin/unity-mcp-ser
 ## Perche unity-cli
 
 - Controlla Unity da Claude Code con skill mirati e comandi typed.
-- Usa 143 runtime Unity Tool APIs e 11 strumenti Reference Cache per scene, asset, codice, test, UI ed editor.
+- Usa 144 runtime Unity Tool APIs e 11 strumenti Reference Cache per scene, asset, codice, test, UI ed editor.
 - Binario unico con avvio rapido e overhead ridotto.
 
 ## Funzioni aggiunte da v0.13
@@ -45,6 +45,37 @@ I controlli baseline e di tutti gli strumenti su Windows sono passati su 6000.3.
 Quest ultimo esegue l Editor su CoreCLR; i risultati Windows collegati indicano la build alpha esatta, i package e l ambito verificato.
 
 ### Installare o aggiornare con un agente LLM
+
+Il modo piu breve e chiederlo. Aprire Claude Code, Codex o un altro agente di
+programmazione nel proprio progetto Unity e dire:
+
+> Configura akiojin/unity-cli
+
+Questa sola richiesta basta. L'agente legge questa sezione (oppure, con il plugin indicato
+piu sotto, lo skill `unity-cli-usage`) ed esegue da solo questi passaggi:
+
+1. Se `unity-cli` non e nel `PATH`, eseguire lo script Quick Install senza chiedere un
+   passaggio manuale:
+   - macOS / Linux: `curl -fsSL https://raw.githubusercontent.com/akiojin/unity-cli/main/scripts/install.sh | sh`
+     (usare `~/.local/bin/unity-cli` se `~/.local/bin` non e nel `PATH`)
+   - Windows (PowerShell): `irm https://raw.githubusercontent.com/akiojin/unity-cli/main/scripts/install.ps1 | iex`
+     (aprire una nuova shell per applicare il `PATH` utente aggiornato)
+2. Prima di modificare il progetto, avvisare l'utente che setup modifica
+   `Packages/manifest.json` (aggiunge lo scoped registry OpenUPM e
+   `com.akiojin.unity-cli-bridge` fissato alla versione della CLI) e, per i progetti che
+   usano solo il vecchio Input, imposta `activeInputHandler` su Both in
+   `ProjectSettings/ProjectSettings.asset`.
+3. Dalla radice del progetto Unity, eseguire
+   `unity-cli --output json setup --launch-editor`. `ok: true` significa che l'Editor ha
+   risposto a `ping` per questo progetto. Con `ok: false`, seguire `editor.hint` (il primo
+   import puo richiedere diversi minuti; rieseguire `setup` per continuare ad attendere).
+4. Eseguire `unity-cli lsp install`, poi `unity-cli lsp doctor`, e confermare
+   `binaryExists: true`. Gli strumenti di modifica C# richiedono il LSP.
+5. Verificare con `unity-cli system ping`. Se fallisce, eseguire
+   `unity-cli doctor --output json` e seguire il codice `diagnosis`.
+
+Per un controllo maggiore (aggiornare un'installazione esistente, versioni fissate e
+mantenere il pacchetto bridge alla versione della CLI), usare invece il prompt completo.
 
 Copiare questo prompt in Claude Code, Codex o un altro agente di programmazione aperto
 nel proprio progetto Unity. Eseguire di nuovo lo stesso prompt in seguito per aggiornare
@@ -127,7 +158,7 @@ Entrambi gli installer scaricano il binario della release nella struttura gestit
 dell'installazione; se il checksum non corrisponde, l'installazione viene interrotta e il
 binario esistente non viene toccato. `install.sh` crea un symlink in `~/.local/bin/unity-cli`;
 `install.ps1` aggiunge la directory gestita al `PATH` utente. Impostare
-`UNITY_CLI_VERSION=v0.20.0` per fissare una release. Dopo l'installazione iniziale la CLI
+`UNITY_CLI_VERSION=v0.21.0` per fissare una release. Dopo l'installazione iniziale la CLI
 controlla automaticamente gli aggiornamenti in background, e ogni aggiornamento viene
 verificato con gli stessi checksum.
 
@@ -138,7 +169,7 @@ Se `~/.local/bin` non e nel PATH, aggiungere quanto segue al profilo della shell
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
-Impostare `UNITY_CLI_NO_AUTO_UPDATE=1` per disattivare l'aggiornamento automatico.
+Per disattivare l'aggiornamento automatico, deselezionare **Auto-update unity-cli** nel Unity Editor, in Project Settings > Unity CLI Bridge. L'impostazione viene salvata in EditorPrefs (chiave `UnityCli.Cli.AutoUpdate`), quindi vale per tutti i progetti su questo computer e non viene condivisa tramite il controllo di versione. `UNITY_CLI_NO_AUTO_UPDATE=1` disattiva l'aggiornamento automatico a prescindere da questa impostazione. `unity-cli cli doctor` mostra il valore effettivo e la sua origine (`autoUpdate`).
 
 #### Gestori di pacchetti
 
@@ -298,7 +329,7 @@ I contributi esterni devono puntare al branch `develop`. Leggere
 | `UNITY_CLI_TOOLS_ROOT` | Directory root dei tool scaricati | OS default |
 | `UNITY_CLI_UNITYD_PORT` | Porta TCP loopback di unityd su Windows (client e daemon) | `6422` |
 | `UNITY_CLI_LSPD_PORT` | Porta TCP loopback del daemon LSP su Windows (client e daemon) | `6421` |
-| `UNITY_CLI_NO_AUTO_UPDATE` | Disattiva l aggiornamento automatico in background (`1` per disattivare) | *(unset)* |
+| `UNITY_CLI_NO_AUTO_UPDATE` | Disattiva l aggiornamento automatico in background (`1` per disattivare); ha la precedenza sull impostazione EditorPrefs | *(unset)* |
 
 Le variabili legacy con prefisso MCP non sono supportate. Usa solo `UNITY_CLI_*`.
 Le porte daemon di Windows accettano interi da 1 a 65535; toglierle ripristina i default. Passa gli stessi valori al daemon e ai client CLI.

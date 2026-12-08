@@ -1,0 +1,288 @@
+name: Release Candidate
+
+# Publishes a GitHub prerelease (v<version>-rc.<n>) for every push to develop.
+# The build jobs mirror release.yml on purpose; tests/scripts/
+# test_rc_release_workflow.py keeps the two in step. Nothing here touches
+# crates.io, Homebrew, winget, or the stable release flow, and a prerelease is
+# never `releases/latest`, so installers and self-update do not pick it up.
+on:
+  push:
+    branches: [develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One RC at a time, so the number chosen in `prepare` is still free in `publish`.
+concurrency:
+  group: release-rc
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  prepare:
+    name: Resolve RC tag
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/develop'
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+      rc_version: ${{ steps.version.outputs.rc_version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Run skill contract lint
+        run: cargo run --quiet -- skills lint --severity error --format text
+
+      - name: Resolve version and RC tag
+        id: version
+        run: |
+          git fetch --tags --force origin
+          VERSION="$(grep '^version' Cargo.toml | head -1 | sed 's/.*"\(.*\)".*/\1/')"
+          TAG="$(bash scripts/release/next-rc-tag.sh "$VERSION")"
+          {
+            echo "version=$VERSION"
+            echo "tag=$TAG"
+            echo "rc_version=${TAG#v}"
+          } >> "$GITHUB_OUTPUT"
+          echo "Version: $VERSION, RC tag: $TAG"
+
+  build:
+    name: Build (${{ matrix.target }})
+    needs: prepare
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-latest
+            artifact: unity-cli-linux-x64
+            binary: unity-cli
+          - target: aarch64-unknown-linux-gnu
+            os: ubuntu-24.04-arm
+            artifact: unity-cli-linux-arm64
+            binary: unity-cli
+          - target: aarch64-apple-darwin
+            os: macos-latest
+            artifact: unity-cli-osx-arm64
+            binary: unity-cli
+            deployment_target: '13.4'
+          - target: x86_64-apple-darwin
+            os: macos-latest
+            artifact: unity-cli-osx-x64
+            binary: unity-cli
+            deployment_target: '10.13'
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+            artifact: unity-cli-win-x64
+            binary: unity-cli.exe
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Cache cargo registry and build
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-${{ matrix.target }}-cargo-build-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ matrix.target }}-cargo-build-
+
+      - name: Build release binary
+        env:
+          MACOSX_DEPLOYMENT_TARGET: ${{ matrix.deployment_target }}
+        run: cargo build --locked --release --target ${{ matrix.target }}
+
+      - name: Rename artifact (Unix)
+        if: runner.os != 'Windows'
+        run: |
+          cp target/${{ matrix.target }}/release/${{ matrix.binary }} ${{ matrix.artifact }}
+
+      - name: Rename artifact (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          Copy-Item "target/${{ matrix.target }}/release/${{ matrix.binary }}" "${{ matrix.artifact }}"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.artifact }}
+          retention-days: 1
+
+  build-lsp:
+    name: Build LSP (${{ matrix.rid }})
+    needs: prepare
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rid: linux-x64
+            os: ubuntu-latest
+            artifact: csharp-lsp-linux-x64
+          - rid: linux-arm64
+            os: ubuntu-latest
+            artifact: csharp-lsp-linux-arm64
+          - rid: osx-arm64
+            os: macos-latest
+            artifact: csharp-lsp-osx-arm64
+          - rid: osx-x64
+            os: macos-latest
+            artifact: csharp-lsp-osx-x64
+          - rid: win-x64
+            os: windows-latest
+            artifact: csharp-lsp-win-x64
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Setup .NET SDK 10
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Publish LSP server
+        run: >
+          dotnet publish lsp/Server.csproj
+          -c Release
+          -r ${{ matrix.rid }}
+          --self-contained true
+          -p:PublishSingleFile=true
+
+      - name: Rename artifact (Unix)
+        if: runner.os != 'Windows'
+        run: cp lsp/bin/Release/net10.0/${{ matrix.rid }}/publish/Server ${{ matrix.artifact }}
+
+      - name: Rename artifact (Windows)
+        if: runner.os == 'Windows'
+        run: Copy-Item "lsp/bin/Release/net10.0/${{ matrix.rid }}/publish/Server.exe" "${{ matrix.artifact }}"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.artifact }}
+          retention-days: 1
+
+  publish:
+    name: Publish prerelease
+    needs: [prepare, build, build-lsp]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+
+      - name: Download all artifacts
+        uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+
+      - name: Generate managed binary manifests
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+          VERSION: ${{ needs.prepare.outputs.rc_version }}
+          REPO: ${{ github.repository }}
+        run: |
+          generate_manifest() {
+            prefix="$1"
+            output="$2"
+            manifest="{\"version\":\"${VERSION}\",\"assets\":{"
+            first=true
+            for file in artifacts/${prefix}-*/${prefix}-*; do
+              name="$(basename "$file")"
+              rid="${name#${prefix}-}"
+              sha="$(sha256sum "$file" | cut -d' ' -f1)"
+              url="https://github.com/${REPO}/releases/download/${TAG}/${name}"
+              if [ "$first" = true ]; then first=false; else manifest="${manifest},"; fi
+              manifest="${manifest}\"${rid}\":{\"url\":\"${url}\",\"sha256\":\"${sha}\"}"
+            done
+            manifest="${manifest}}}"
+            echo "$manifest" | python3 -m json.tool > "artifacts/${output}"
+            echo "Generated ${output}:"
+            cat "artifacts/${output}"
+          }
+
+          generate_manifest "unity-cli" "unity-cli-manifest.json"
+          generate_manifest "csharp-lsp" "csharp-lsp-manifest.json"
+
+      - name: Stage release assets and SHA256SUMS
+        run: |
+          mkdir -p release-assets
+          for file in artifacts/unity-cli-*/unity-cli-* artifacts/csharp-lsp-*/csharp-lsp-*; do
+            cp "$file" release-assets/
+          done
+          # winget portable installers need an .exe URL; same bytes as unity-cli-win-x64.
+          cp release-assets/unity-cli-win-x64 release-assets/unity-cli-win-x64.exe
+          cp artifacts/unity-cli-manifest.json artifacts/csharp-lsp-manifest.json release-assets/
+          (cd release-assets && sha256sum -- * > SHA256SUMS)
+          cat release-assets/SHA256SUMS
+          for required in unity-cli-osx-arm64 unity-cli-osx-x64 unity-cli-linux-x64 unity-cli-linux-arm64 unity-cli-win-x64 unity-cli-win-x64.exe; do
+            grep -q "  ${required}\$" release-assets/SHA256SUMS || { echo "missing ${required} in SHA256SUMS" >&2; exit 1; }
+          done
+
+      - name: Write release notes
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          REPO: ${{ github.repository }}
+        run: |
+          PREVIOUS="$(git describe --tags --abbrev=0 --match 'v[0-9]*' "${GITHUB_SHA}" 2>/dev/null || true)"
+          {
+            echo "Release candidate for ${VERSION}, built from \`develop\` at ${GITHUB_SHA}."
+            echo
+            echo "The binaries report version ${VERSION}. This prerelease is not published to crates.io, Homebrew, or winget, and installers and self-update keep using the latest stable release."
+            if [ -n "$PREVIOUS" ]; then
+              echo
+              echo "Changes since ${PREVIOUS}: https://github.com/${REPO}/compare/${PREVIOUS}...${TAG}"
+            fi
+          } > rc-notes.md
+          cat rc-notes.md
+
+      - name: Create and push tag
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          if git ls-remote --exit-code --tags origin "refs/tags/${TAG}" >/dev/null; then
+            echo "Tag ${TAG} already exists on origin; refusing to reuse it." >&2
+            exit 1
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "${TAG}" -m "${TAG}" "${GITHUB_SHA}"
+          git push origin "${TAG}"
+
+      - name: Publish GitHub prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          gh release create "${TAG}" release-assets/* \
+            --repo "${GITHUB_REPOSITORY}" \
+            --verify-tag \
+            --prerelease \
+            --latest=false \
+            --title "${TAG}" \
+            --notes-file rc-notes.md

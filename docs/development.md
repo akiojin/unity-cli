@@ -334,6 +334,17 @@ scripts/e2e-reference-resolution.sh --port 6400 --project-root UnityCliBridge
 # restart recovery, and headless launch (isolated project copy on macOS)
 python3 scripts/e2e-player-build.py --launch --editmode
 
+# Runtime bridge only in Development Builds (#581): builds release / dev / no-define
+# Players per Editor and backend (Mono, IL2CPP), scans the shipped files and the
+# IL2CPP C++ for bridge and stamp markers, and with --run starts each Player.
+python3 scripts/e2e-runtime-strip.py --editor "<Hub Editor dir>" --work <scratch dir>   --run --cli target/release/unity-cli
+
+# CLI settings kept in EditorPrefs (auto-update on/off): a real Editor stores the
+# value, a real unity-cli reads it with and without the Editor running, the env
+# override wins, and the update check is really skipped. Restores the original value.
+python3 scripts/e2e-cli-settings.py --unity "<Unity executable>" --project <project> \
+  --cli target/debug/unity-cli --out <scratch dir>
+
 # unityd reconnect after Editor restart (#384; defaults: 6000.3.25f1, port 6471, 5 cycles)
 # Kill -> restart on the same port -> ping -> reads -> create_gameobject; the mutating
 # call must succeed first time and create exactly one GameObject.
