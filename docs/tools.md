@@ -376,6 +376,20 @@ mark (present or absent) and, when the file uses a single newline convention
 `create_csharp_file` and `create_class` are UTF-8 without a BOM and keep the
 newlines of the given text.
 
+Every C# write tool returns `changedSymbols`, a list of slash-separated name
+paths in the form `get_symbols` reports (`ResultText/SoloBest`). The
+symbol-scoped tools (`rename_symbol`, `replace_symbol_body`,
+`insert_before_symbol`, `insert_after_symbol`, `remove_symbol`) report the
+symbol they targeted; `rename_symbol` reports the new name. The whole-file
+tools (`write_csharp_file`, `create_csharp_file`, `apply_csharp_edits`) compare
+the declarations of each file before and after, in previews (`apply: false`) as
+well, and report the symbols that were added, removed, or changed. A rename
+done through a whole-file write appears as the new name path and the old one. A
+type is listed only when its own declaration changed (modifiers, base list,
+attributes), not when one of its members did. Whitespace-only and comment-only
+rewrites change `changedFiles` but leave `changedSymbols` empty. Overloads
+share one name path.
+
 `hot_reload` changes the body of existing methods while Play Mode keeps running
 (scene, objects and field values are preserved; the `.cs` file on disk is not
 modified). Prerequisites: the optional FastScriptReload 1.8.0 package installed

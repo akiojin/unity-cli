@@ -384,12 +384,14 @@ public sealed class LspEditService
             {
                 return EditResult(false, false, diagnostics: diagnostics, reason: "no_change");
             }
+            var changedSymbols = LspSymbolDiff.ChangedSymbols(original, updated);
             if (!apply)
             {
                 return EditResult(
                     true,
                     false,
                     changedFiles: new[] { NormalizeRelative(relative) },
+                    changedSymbols: changedSymbols,
                     diagnostics: diagnostics,
                     diffPreview: BuildDiffPreviewEntries(new[] { (relative, original, updated) }),
                     reason: "preview_only");
@@ -400,6 +402,7 @@ public sealed class LspEditService
                 true,
                 true,
                 changedFiles: new[] { NormalizeRelative(relative) },
+                changedSymbols: changedSymbols,
                 diagnostics: diagnostics);
         }
         finally
@@ -425,12 +428,14 @@ public sealed class LspEditService
         {
             return EditResult(false, false, diagnostics: diagnostics, reason: "no_change");
         }
+        var changedSymbols = LspSymbolDiff.ChangedSymbols(original, normalizedText);
         if (!apply)
         {
             return EditResult(
                     true,
                     false,
                     changedFiles: new[] { NormalizeRelative(relative) },
+                    changedSymbols: changedSymbols,
                     diagnostics: diagnostics,
                     diffPreview: BuildDiffPreviewEntries(new[] { (relative, original, normalizedText) }),
                     reason: "preview_only");
@@ -442,6 +447,7 @@ public sealed class LspEditService
             true,
             true,
             changedFiles: new[] { NormalizeRelative(relative) },
+            changedSymbols: changedSymbols,
             diagnostics: diagnostics);
     }
 
@@ -495,6 +501,9 @@ public sealed class LspEditService
             originals[path],
             desired[path]
         )));
+        var changedSymbols = changed
+            .SelectMany(path => LspSymbolDiff.ChangedSymbols(originals[path], desired[path]))
+            .ToArray();
 
         if (!apply)
         {
@@ -502,6 +511,7 @@ public sealed class LspEditService
                 true,
                 false,
                 changedFiles: changedFiles,
+                changedSymbols: changedSymbols,
                 diagnostics: diagnostics,
                 diffPreview: diffPreview,
                 reason: "preview_only");
@@ -524,7 +534,7 @@ public sealed class LspEditService
             foreach (var entry in locks) entry.Dispose();
         }
 
-        return EditResult(true, true, changedFiles: changedFiles, diagnostics: diagnostics);
+        return EditResult(true, true, changedFiles: changedFiles, changedSymbols: changedSymbols, diagnostics: diagnostics);
     }
 
     public async Task<object> ReplaceSymbolBodyAsync(string relative, string namePath, string bodyText, bool apply)
