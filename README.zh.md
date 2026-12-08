@@ -164,6 +164,8 @@ export PATH="$HOME/.local/bin:$PATH"
 
 要关闭自动更新，请在 Unity Editor 的 Project Settings > Unity CLI Bridge 中取消勾选 **Auto-update unity-cli**。该设置保存在 EditorPrefs（键 `UnityCli.Cli.AutoUpdate`）中，因此对本机的所有项目生效，且不会通过版本管理共享。设置 `UNITY_CLI_NO_AUTO_UPDATE=1` 时，无论该设置如何都会关闭自动更新。`unity-cli cli doctor` 的 `autoUpdate` 会显示实际生效的值及其来源。
 
+更新检查失败时（例如未认证的 GitHub API 每小时 60 次请求的限额已用完），CLI 会在 stderr 输出警告，并在约 10 分钟后重试。设置 `GITHUB_TOKEN` 或 `GH_TOKEN` 可对请求进行认证。无法检查最新版本时，`unity-cli cli doctor` 和 `unity-cli lsp doctor` 返回 `updateAvailable: null`，原因写在 `latestError` 中。
+
 #### 包管理器
 
 ```bash

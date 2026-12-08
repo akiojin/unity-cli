@@ -176,6 +176,8 @@ export PATH="$HOME/.local/bin:$PATH"
 
 Per disattivare l'aggiornamento automatico, deselezionare **Auto-update unity-cli** nel Unity Editor, in Project Settings > Unity CLI Bridge. L'impostazione viene salvata in EditorPrefs (chiave `UnityCli.Cli.AutoUpdate`), quindi vale per tutti i progetti su questo computer e non viene condivisa tramite il controllo di versione. `UNITY_CLI_NO_AUTO_UPDATE=1` disattiva l'aggiornamento automatico a prescindere da questa impostazione. `unity-cli cli doctor` mostra il valore effettivo e la sua origine (`autoUpdate`).
 
+Se un controllo degli aggiornamenti non riesce (ad esempio quando il limite di 60 richieste all'ora dell'API GitHub non autenticata e' esaurito), la CLI stampa un avviso su stderr e riprova circa 10 minuti dopo. Impostare `GITHUB_TOKEN` o `GH_TOKEN` per autenticare la richiesta. Quando non e' stato possibile controllare l'ultima release, `unity-cli cli doctor` e `unity-cli lsp doctor` restituiscono `updateAvailable: null` con il motivo in `latestError`.
+
 #### Gestori di pacchetti
 
 ```bash
