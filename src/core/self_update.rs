@@ -10,6 +10,11 @@ use crate::core::managed_binaries::{
 };
 
 const THROTTLE_SECS: u64 = 4 * 60 * 60; // 4 hours
+/// How long a failed check waits before the next attempt. Short enough that an
+/// exhausted GitHub rate limit (reset hourly) is retried soon after it clears,
+/// long enough that a busy session neither repeats the request nor the warning
+/// on every invocation.
+const FAILURE_RETRY_SECS: u64 = 10 * 60;
 
 /// Spawn a background thread that checks for updates and installs the latest
 /// binary if a newer version is available.  Returns `None` when the check is
@@ -21,7 +26,7 @@ pub fn maybe_self_update() -> Option<JoinHandle<()>> {
     }
 
     let marker = last_check_path().ok()?;
-    if is_recent(&marker) {
+    if is_throttled(&marker) {
         tracing::debug!("self-update skipped: last check within throttle window");
         return None;
     }
@@ -32,10 +37,33 @@ pub fn maybe_self_update() -> Option<JoinHandle<()>> {
         return None;
     }
 
-    Some(thread::spawn(move || match run_update(&marker) {
-        Ok(()) => tracing::debug!("self-update check completed"),
-        Err(e) => tracing::debug!("self-update failed: {e:#}"),
+    Some(thread::spawn(move || {
+        if let Some(warning) = record_outcome(&marker, &run_update()) {
+            eprintln!("{warning}");
+        }
     }))
+}
+
+/// Record the result of an update check. Only a successful check starts the
+/// regular throttle window; a failure is retried after `FAILURE_RETRY_SECS`
+/// and returns the warning to show the user.
+fn record_outcome(marker: &Path, result: &anyhow::Result<()>) -> Option<String> {
+    let failure_marker = failure_marker_path(marker);
+    match result {
+        Ok(()) => {
+            touch(marker);
+            let _ = fs::remove_file(failure_marker);
+            tracing::debug!("self-update check completed");
+            None
+        }
+        Err(error) => {
+            touch(&failure_marker);
+            Some(format!(
+                "warning: unity-cli update check failed: {error:#}. The next check runs in about {} minutes; `unity-cli cli doctor` shows the current state.",
+                FAILURE_RETRY_SECS / 60
+            ))
+        }
+    }
 }
 
 /// Print a one-time warning if `~/.cargo/bin/unity-cli` exists, which could
@@ -61,12 +89,20 @@ fn last_check_path() -> anyhow::Result<PathBuf> {
     Ok(install_dir_for(ManagedBinary::UnityCli)?.join("LAST_UPDATE_CHECK"))
 }
 
-fn is_recent(path: &Path) -> bool {
+fn failure_marker_path(marker: &Path) -> PathBuf {
+    marker.with_file_name("LAST_UPDATE_CHECK_FAILED")
+}
+
+fn is_throttled(marker: &Path) -> bool {
+    is_recent(marker, THROTTLE_SECS) || is_recent(&failure_marker_path(marker), FAILURE_RETRY_SECS)
+}
+
+fn is_recent(path: &Path, window_secs: u64) -> bool {
     fs::metadata(path)
         .and_then(|m| m.modified())
         .ok()
         .and_then(|t| SystemTime::now().duration_since(t).ok())
-        .is_some_and(|age| age < Duration::from_secs(THROTTLE_SECS))
+        .is_some_and(|age| age < Duration::from_secs(window_secs))
 }
 
 fn touch(path: &Path) {
@@ -76,13 +112,8 @@ fn touch(path: &Path) {
     let _ = fs::write(path, b"");
 }
 
-fn run_update(marker: &Path) -> anyhow::Result<()> {
-    let latest = fetch_latest_release(ManagedBinary::UnityCli);
-
-    // Always touch the marker, even on failure, to prevent hammering the API.
-    touch(marker);
-
-    let latest = latest?;
+fn run_update() -> anyhow::Result<()> {
+    let latest = fetch_latest_release(ManagedBinary::UnityCli)?;
     let local = read_local_version_for(ManagedBinary::UnityCli);
     if local.as_deref() == Some(latest.version.as_str()) {
         tracing::debug!(
@@ -180,7 +211,7 @@ mod tests {
     #[test]
     fn is_recent_returns_false_for_missing_path() {
         let tmp = tempfile::TempDir::new().unwrap();
-        assert!(!is_recent(&tmp.path().join("nonexistent")));
+        assert!(!is_recent(&tmp.path().join("nonexistent"), THROTTLE_SECS));
     }
 
     #[test]
@@ -188,7 +219,47 @@ mod tests {
         let tmp = tempfile::TempDir::new().unwrap();
         let path = tmp.path().join("recent");
         touch(&path);
-        assert!(is_recent(&path));
+        assert!(is_recent(&path, THROTTLE_SECS));
+    }
+
+    fn age_file(path: &Path, secs: u64) {
+        let modified = SystemTime::now() - Duration::from_secs(secs);
+        fs::File::options()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_modified(modified)
+            .unwrap();
+    }
+
+    #[test]
+    fn failed_check_warns_and_does_not_start_the_regular_throttle() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let marker = tmp.path().join("LAST_UPDATE_CHECK");
+        let result = Err(anyhow::anyhow!("HTTP 403 for https://api.github.com/x"));
+
+        let warning = record_outcome(&marker, &result).expect("a failure must be reported");
+        assert!(warning.starts_with("warning: unity-cli update check failed"));
+        assert!(warning.contains("HTTP 403"), "{warning}");
+        assert!(!marker.exists(), "a failed check must not touch the marker");
+
+        // Only the short retry window applies, not the 4 hour one.
+        assert!(is_throttled(&marker));
+        age_file(&failure_marker_path(&marker), FAILURE_RETRY_SECS + 1);
+        assert!(!is_throttled(&marker));
+    }
+
+    #[test]
+    fn successful_check_touches_marker_and_clears_failure() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let marker = tmp.path().join("LAST_UPDATE_CHECK");
+        record_outcome(&marker, &Err(anyhow::anyhow!("offline")));
+        assert!(failure_marker_path(&marker).exists());
+
+        assert!(record_outcome(&marker, &Ok(())).is_none());
+        assert!(marker.exists());
+        assert!(!failure_marker_path(&marker).exists());
+        assert!(is_throttled(&marker));
     }
 
     #[test]

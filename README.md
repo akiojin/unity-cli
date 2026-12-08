@@ -186,6 +186,8 @@ export PATH="$HOME/.local/bin:$PATH"
 
 To disable auto-update, turn off **Auto-update unity-cli** in the Unity Editor under Project Settings > Unity CLI Bridge. The setting is stored in EditorPrefs (key `UnityCli.Cli.AutoUpdate`), so it applies to every project on this computer and is not shared through version control. `UNITY_CLI_NO_AUTO_UPDATE=1` disables auto-update regardless of that setting. `unity-cli cli doctor` shows the effective value and where it comes from (`autoUpdate`).
 
+If an update check fails (for example when the unauthenticated GitHub API limit of 60 requests per hour is used up), the CLI prints a warning to stderr and tries again about 10 minutes later. Set `GITHUB_TOKEN` or `GH_TOKEN` to authenticate the request. When the latest release could not be checked, `unity-cli cli doctor` and `unity-cli lsp doctor` report `updateAvailable: null` with the reason in `latestError`.
+
 The Apple silicon CLI requires macOS 13.4 or newer, matching its bundled ONNX
 Runtime. The Intel CLI targets macOS 10.13; reference embeddings also require a
 compatible ONNX Runtime installation. To build from source on Apple silicon,
