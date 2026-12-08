@@ -1,3 +1,21 @@
+## [0.21.1] - 2026-12-08
+
+### 🐛 Bug Fixes
+
+- *(input)* A key pressed with `input_keyboard` and still held when Play Mode
+  ended is now released. It used to be reported as held at the start of the
+  next Play Mode session, and pressing it again had no effect. Holds started
+  with `holdSeconds` that have not run out are dropped at the same time, so
+  they no longer release a key or button in the next session
+  ([#596](https://github.com/akiojin/unity-cli/issues/596),
+  [#598](https://github.com/akiojin/unity-cli/pull/598)).
+
+### 📚 Documentation
+
+- *(development)* The local E2E guide says that input simulation needs the
+  player loop to run (Run In Background, or a focused Editor)
+  ([#598](https://github.com/akiojin/unity-cli/pull/598)).
+
 ## [0.21.0] - 2026-12-08
 
 ### Features
