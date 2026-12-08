@@ -93,7 +93,7 @@ fn append_managed_status(payload: &mut Value) {
         );
         map.insert(
             "updateAvailable".to_string(),
-            Value::Bool(cli_status.update_available),
+            cli_status.update_available_json(),
         );
         map.insert("cli".to_string(), cli_status.to_json());
     }

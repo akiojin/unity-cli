@@ -171,6 +171,8 @@ export PATH="$HOME/.local/bin:$PATH"
 
 自動更新を止めるには、Unity Editor の Project Settings > Unity CLI Bridge で **Auto-update unity-cli** をオフにしてください。この設定は EditorPrefs（キー `UnityCli.Cli.AutoUpdate`）に保存されるため、このマシンのすべてのプロジェクトに適用され、バージョン管理では共有されません。`UNITY_CLI_NO_AUTO_UPDATE=1` を設定すると、この設定に関係なく自動更新が無効になります。実際に有効な値とその出どころは `unity-cli cli doctor` の `autoUpdate` で確認できます。
 
+更新チェックに失敗した場合（未認証の GitHub API 上限である 1 時間 60 リクエストを使い切った場合など）、CLI は stderr に警告を出し、約 10 分後に再試行します。`GITHUB_TOKEN` または `GH_TOKEN` を設定すると、リクエストが認証されます。最新リリースを確認できなかったとき、`unity-cli cli doctor` と `unity-cli lsp doctor` は `updateAvailable: null` を返し、理由を `latestError` に入れます。
+
 Apple silicon 向け CLI は、同梱する ONNX Runtime に合わせて macOS 13.4 以降を
 必要とします。Intel 向け CLI のビルド対象は macOS 10.13 以降です。reference 埋め込みには
 対応する ONNX Runtime の導入も必要です。Apple silicon でソースからビルドする場合は
