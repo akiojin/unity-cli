@@ -107,7 +107,10 @@ Unity en la misma version que el CLI y conectalo al Unity Editor.
 6. Desde la raiz del proyecto de Unity, ejecuta: unity-cli --output json setup --launch-editor
    Si el JSON tiene ok: false, sigue editor.hint (la primera importacion puede tardar
    varios minutos; vuelve a ejecutar setup para seguir esperando).
-7. Comprueba la version del bridge con: unity-cli --output json bridge status
+7. Instala el LSP de C#, que las herramientas de edicion de C# necesitan: unity-cli lsp install
+   Luego ejecuta: unity-cli lsp doctor
+   Confirma que binaryExists es true.
+8. Comprueba la version del bridge con: unity-cli --output json bridge status
    - Si source es registry y versionCheck.status (aqui o en el informe de setup) es mismatch:
      dime que esto cambia la linea com.akiojin.unity-cli-bridge de Packages/manifest.json a la
      version del CLI y espera mi confirmacion. Luego ejecuta unity-cli bridge upgrade y deja
@@ -115,9 +118,9 @@ Unity en la misma version que el CLI y conectalo al Unity Editor.
    - Si source es custom o embedded (URL de Git, ruta local o una copia en Packages/), o
      versionCheck.status es unknown: no lo reescribas. En su lugar, informame del source y
      de ambas versiones.
-8. Verifica la conexion con: unity-cli system ping
+9. Verifica la conexion con: unity-cli system ping
    Confirma que versionCheck.status es match (el CLI y el bridge usan la misma version).
-9. Si algun paso falla, ejecuta: unity-cli doctor --output json
+10. Si algun paso falla, ejecuta: unity-cli doctor --output json
    Informa el codigo diagnosis y sigue su indicacion antes de reintentar.
 ```
 
@@ -158,9 +161,11 @@ Ambos instaladores descargan el binario de la release en la estructura administr
 de instalar; si la suma de comprobacion no coincide, la instalacion se cancela y el binario
 existente no se toca. `install.sh` crea un symlink en `~/.local/bin/unity-cli`;
 `install.ps1` agrega el directorio administrado al `PATH` del usuario. Defina
-`UNITY_CLI_VERSION=v0.21.1` para fijar una release. Tras la instalacion inicial, el CLI
+`UNITY_CLI_VERSION=v0.22.0` para fijar una release. Tras la instalacion inicial, el CLI
 busca actualizaciones automaticamente en segundo plano, y cada actualizacion se verifica
 con las mismas sumas de comprobacion.
+
+Los instaladores solo instalan el CLI. Las herramientas de edicion de C# necesitan ademas el LSP de C#; instalelo con `unity-cli lsp install`, como se describe mas abajo en "Configuracion del proyecto".
 
 Si `~/.local/bin` no esta en su PATH, agregue lo siguiente a su perfil de shell
 (por ejemplo `~/.zshrc` o `~/.bashrc`):
@@ -170,6 +175,8 @@ export PATH="$HOME/.local/bin:$PATH"
 ```
 
 Para desactivar la actualizacion automatica, desmarque **Auto-update unity-cli** en el Unity Editor, en Project Settings > Unity CLI Bridge. El ajuste se guarda en EditorPrefs (clave `UnityCli.Cli.AutoUpdate`), por lo que se aplica a todos los proyectos de este equipo y no se comparte por control de versiones. `UNITY_CLI_NO_AUTO_UPDATE=1` desactiva la actualizacion automatica sea cual sea ese ajuste. `unity-cli cli doctor` muestra el valor efectivo y su origen (`autoUpdate`).
+
+Si una comprobacion de actualizacion falla (por ejemplo, cuando se agota el limite de 60 solicitudes por hora de la API de GitHub sin autenticar), la CLI muestra una advertencia en stderr y lo intenta de nuevo unos 10 minutos despues. Defina `GITHUB_TOKEN` o `GH_TOKEN` para autenticar la solicitud. Cuando no se pudo comprobar la ultima version, `unity-cli cli doctor` y `unity-cli lsp doctor` devuelven `updateAvailable: null` con el motivo en `latestError`.
 
 #### Gestores de paquetes
 
@@ -233,6 +240,35 @@ openupm add com.akiojin.unity-cli-bridge
 ```text
 https://github.com/akiojin/unity-cli.git?path=UnityCliBridge/Packages/unity-cli-bridge
 ```
+
+Las herramientas de edicion de C# (`write_csharp_file`, `create_csharp_file`, `apply_csharp_edits`, `rename_symbol`, `replace_symbol_body`, `insert_before_symbol`, `insert_after_symbol`, `remove_symbol`) necesitan el LSP de C#, que se instala por separado. Sea cual sea la forma en que instalo el CLI, instale el LSP una vez por equipo y confirme que `lsp doctor` devuelve `binaryExists: true`:
+
+```bash
+unity-cli lsp install
+unity-cli lsp doctor
+```
+
+#### Versiones candidatas (RC)
+
+Cada push a `develop` publica una prerelease `vX.Y.Z-rc.N` en [GitHub Releases](https://github.com/akiojin/unity-cli/releases). Para probar una, instale esa etiqueta:
+
+```bash
+# macOS / Linux
+curl -fsSL https://raw.githubusercontent.com/akiojin/unity-cli/main/scripts/install.sh | UNITY_CLI_VERSION=vX.Y.Z-rc.N sh
+```
+
+```powershell
+# Windows (PowerShell)
+$env:UNITY_CLI_VERSION = 'vX.Y.Z-rc.N'; irm https://raw.githubusercontent.com/akiojin/unity-cli/main/scripts/install.ps1 | iex
+```
+
+Un CLI candidato informa `X.Y.Z-rc.N` como version y no se actualiza solo. OpenUPM solo contiene versiones estables, por lo que `setup` y `bridge upgrade` declaran el bridge mediante la Git URL en la etiqueta del propio CLI en lugar del pin de OpenUPM (Unity necesita Git instalado):
+
+```text
+https://github.com/akiojin/unity-cli.git?path=UnityCliBridge/Packages/unity-cli-bridge#vX.Y.Z-rc.N
+```
+
+`bridge status` lo informa como `source: git`. El paquete del bridge en esa etiqueta tiene la misma version `X.Y.Z-rc.N`, por lo que `versionCheck` sigue exigiendo una coincidencia exacta. Para volver a la version estable, ejecute el instalador sin `UNITY_CLI_VERSION` y despues `unity-cli bridge upgrade`, que vuelve a fijar la version de OpenUPM.
 
 #### Comprobacion de conexion
 

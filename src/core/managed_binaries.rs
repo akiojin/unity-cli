@@ -131,8 +131,18 @@ impl ManagedBinaryStatus {
             "localVersion": self.local_version,
             "latest": latest,
             "latestError": self.latest_error,
-            "updateAvailable": self.update_available
+            "updateAvailable": self.update_available_json()
         })
+    }
+
+    /// `updateAvailable` as reported to callers: `null` when the release lookup
+    /// failed, so "could not check" is not mistaken for "up to date".
+    pub fn update_available_json(&self) -> Value {
+        if self.latest_error.is_some() {
+            Value::Null
+        } else {
+            Value::Bool(self.update_available)
+        }
     }
 }
 
@@ -440,6 +450,13 @@ pub(crate) fn auto_update_disabled() -> bool {
     !auto_update_setting().enabled
 }
 
+/// A release candidate is installed on purpose and pairs with the bridge at
+/// its own tag, so auto-update must not replace it with the latest stable
+/// release. `unity-cli cli install` still does, on request.
+pub(crate) fn is_pinned_build(version: &str) -> bool {
+    crate::core::bridge::is_prerelease(version)
+}
+
 fn ensure_latest_for(
     managed_binary: ManagedBinary,
     force_download: bool,
@@ -463,7 +480,7 @@ fn ensure_latest_for(
         && !force_download
         && status.binary_exists
         && managed_binary == ManagedBinary::UnityCli
-        && auto_update_disabled()
+        && (auto_update_disabled() || is_pinned_build(crate::core::bridge::cli_version()))
     {
         return Ok(status);
     }
@@ -724,16 +741,30 @@ fn get_response(url: &str) -> Result<http::Response<Body>> {
     let mut last_error = None;
 
     for attempt in 1..=HTTP_MAX_ATTEMPTS {
-        let mut request = client.get(url).header("User-Agent", USER_AGENT_VALUE);
+        // Error statuses are handled here rather than by ureq, so the
+        // rate-limit headers of a 403/429 are still readable.
+        let mut request = client
+            .get(url)
+            .config()
+            .http_status_as_error(false)
+            .build()
+            .header("User-Agent", USER_AGENT_VALUE);
         if let Some(token) = token.as_deref() {
             request = request.header("Authorization", format!("Bearer {token}"));
         }
 
         match request.call() {
-            Ok(response) => return Ok(response),
-            Err(ureq::Error::StatusCode(code)) => {
-                let error = anyhow!("HTTP {code} for {url}");
-                if attempt < HTTP_MAX_ATTEMPTS && is_retryable_status(code) {
+            Ok(response) if response.status().as_u16() < 400 => return Ok(response),
+            Ok(response) => {
+                let code = response.status().as_u16();
+                let rate_limited = is_rate_limited(code, response.headers());
+                let error = if rate_limited {
+                    rate_limit_error(code, url, response.headers(), token.is_some())
+                } else {
+                    anyhow!("HTTP {code} for {url}")
+                };
+                // An exhausted quota does not recover within the retry delays.
+                if attempt < HTTP_MAX_ATTEMPTS && !rate_limited && is_retryable_status(code) {
                     last_error = Some(error);
                     sleep_before_retry(attempt);
                     continue;
@@ -753,6 +784,43 @@ fn get_response(url: &str) -> Result<http::Response<Body>> {
     }
 
     Err(last_error.unwrap_or_else(|| anyhow!("Failed to request {url}: unknown error")))
+}
+
+/// GitHub answers an exhausted API quota with 403 (or 429) and
+/// `x-ratelimit-remaining: 0`.
+fn is_rate_limited(status: u16, headers: &http::HeaderMap) -> bool {
+    (status == 403 || status == 429)
+        && headers
+            .get("x-ratelimit-remaining")
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|value| value.trim() == "0")
+}
+
+fn rate_limit_error(
+    status: u16,
+    url: &str,
+    headers: &http::HeaderMap,
+    authenticated: bool,
+) -> anyhow::Error {
+    let reset = headers
+        .get("x-ratelimit-reset")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.trim().parse::<u64>().ok())
+        .and_then(|reset| {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .ok()?
+                .as_secs();
+            Some(reset.saturating_sub(now).div_ceil(60))
+        })
+        .map(|minutes| format!(", resets in about {minutes} min"))
+        .unwrap_or_default();
+    let hint = if authenticated {
+        "retry after the limit resets"
+    } else {
+        "set GITHUB_TOKEN or GH_TOKEN to authenticate the request, or retry after the limit resets"
+    };
+    anyhow!("HTTP {status} for {url}: GitHub API rate limit exceeded{reset}; {hint}")
 }
 
 fn is_retryable_status(status: u16) -> bool {
@@ -1377,6 +1445,55 @@ mod tests {
         let request = captured_request.lock().expect("request lock");
         let request_lower = request.to_lowercase();
         assert!(request_lower.contains(&format!("authorization: bearer {token}")));
+    }
+
+    #[test]
+    fn get_response_explains_exhausted_rate_limit_without_retrying() {
+        let _guard = env_lock().lock().unwrap_or_else(|p| p.into_inner());
+        let _no_token = EnvVarGuard::unset("GITHUB_TOKEN");
+        let _no_gh_token = EnvVarGuard::unset("GH_TOKEN");
+        // A single-response server: a retry would fail to connect and change the error.
+        let (url, handle) = run_http_server_once(
+            "403 Forbidden
+x-ratelimit-remaining: 0
+x-ratelimit-reset: 0",
+            "{\"message\":\"API rate limit exceeded\"}",
+        );
+        let error = get_response(&url).expect_err("rate-limited request should fail");
+        handle.join().expect("server thread should complete");
+        let message = error.to_string();
+        assert!(message.contains("HTTP 403"), "{message}");
+        assert!(message.contains("rate limit exceeded"), "{message}");
+        assert!(message.contains("GITHUB_TOKEN"), "{message}");
+    }
+
+    #[test]
+    fn plain_forbidden_is_not_reported_as_rate_limit() {
+        let (url, handle) = run_http_server_once("403 Forbidden", "{\"message\":\"forbidden\"}");
+        let error = get_response(&url).expect_err("HTTP 403 should fail");
+        handle.join().expect("server thread should complete");
+        assert_eq!(error.to_string(), format!("HTTP 403 for {url}"));
+    }
+
+    #[test]
+    fn only_release_candidates_are_pinned_against_auto_update() {
+        assert!(is_pinned_build("0.21.1-rc.5"));
+        assert!(!is_pinned_build("0.21.1"));
+        assert!(!is_pinned_build(crate::core::bridge::cli_version()));
+    }
+
+    #[test]
+    fn update_available_is_null_when_latest_lookup_failed() {
+        let _guard = env_lock().lock().unwrap_or_else(|p| p.into_inner());
+        let dir = tempdir().expect("tempdir should succeed");
+        let _tools = EnvVarGuard::set("UNITY_CLI_TOOLS_ROOT", dir.path().to_str().unwrap());
+        let mut status = lsp_status().expect("lsp status should succeed");
+        assert_eq!(status.to_json()["updateAvailable"], json!(false));
+
+        status.latest_error = Some("HTTP 403".to_string());
+        let value = status.to_json();
+        assert!(value["updateAvailable"].is_null(), "{value}");
+        assert_eq!(value["latestError"], json!("HTTP 403"));
     }
 
     #[test]

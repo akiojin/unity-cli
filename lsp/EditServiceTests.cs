@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
@@ -190,6 +191,119 @@ public sealed class EditServiceTests
             using var response = JsonDocument.Parse(JsonSerializer.Serialize(result));
             Assert.True(response.RootElement.GetProperty("applied").GetBoolean());
             Assert.Equal(Encoding.UTF8.GetBytes(expected), await File.ReadAllBytesAsync(scriptPath));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    private const string ResultTextSource =
+        "public static class ResultText\n{\n    public static string SoloBest() => \"solo\";\n    public static string VersusStats() { return \"versus\"; }\n}\n";
+
+    private static string[] ChangedSymbolsOf(object result)
+    {
+        using var response = JsonDocument.Parse(JsonSerializer.Serialize(result));
+        Assert.True(response.RootElement.GetProperty("success").GetBoolean());
+        return response.RootElement.GetProperty("changedSymbols").EnumerateArray().Select(item => item.GetString()!).ToArray();
+    }
+
+    // #601: whole-file writes used to answer `changedSymbols: []` whatever the rewrite did.
+    [Theory]
+    [InlineData("write", false)]
+    [InlineData("write", true)]
+    [InlineData("apply", false)]
+    [InlineData("apply", true)]
+    public async Task WholeFileWrites_ReportChangedSymbols(string operation, bool apply)
+    {
+        var root = Path.Combine(Path.GetTempPath(), "unity-cli-changed-symbols-" + Path.GetRandomFileName());
+        Directory.CreateDirectory(Path.Combine(root, "Assets"));
+        const string relative = "Assets/ResultText.cs";
+        var updated = ResultTextSource
+            .Replace("SoloBest", "SoloBestRenamed")
+            .Replace("return \"versus\";", "return \"vs\";")
+            .Replace("\n}\n", "\n    public static string Added() => \"new\";\n}\n");
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(root, relative), ResultTextSource);
+            var service = new LspEditService(root, new LspFileLockProvider());
+            using var files = JsonDocument.Parse(JsonSerializer.Serialize(new[] { new { relative, newText = updated } }));
+            var result = operation == "write"
+                ? await service.WriteCSharpFileAsync(relative, updated, true, apply, false)
+                : await service.ApplyCSharpEditsAsync(files.RootElement, true, apply, false);
+
+            Assert.Equal(
+                new[] { "ResultText/SoloBestRenamed", "ResultText/VersusStats", "ResultText/Added", "ResultText/SoloBest" },
+                ChangedSymbolsOf(result));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CreateCSharpFileAsync_ReportsEverySymbolOfTheNewFile(bool apply)
+    {
+        var root = Path.Combine(Path.GetTempPath(), "unity-cli-changed-symbols-" + Path.GetRandomFileName());
+        Directory.CreateDirectory(root);
+        try
+        {
+            var service = new LspEditService(root, new LspFileLockProvider());
+            var result = await service.CreateCSharpFileAsync(
+                "Assets/Fresh.cs", "public class Fresh { public void Run() { } }", false, true, apply, false);
+
+            Assert.Equal(new[] { "Fresh", "Fresh/Run" }, ChangedSymbolsOf(result));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task ApplyCSharpEditsAsync_ReportsChangedSymbolsOfEveryChangedFile()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "unity-cli-changed-symbols-" + Path.GetRandomFileName());
+        Directory.CreateDirectory(Path.Combine(root, "Assets"));
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(root, "Assets/A.cs"), "public class A { }");
+            await File.WriteAllTextAsync(Path.Combine(root, "Assets/B.cs"), "public class B { public int Kept; }");
+            await File.WriteAllTextAsync(Path.Combine(root, "Assets/C.cs"), "public class C { }");
+            var service = new LspEditService(root, new LspFileLockProvider());
+            using var files = JsonDocument.Parse(JsonSerializer.Serialize(new[]
+            {
+                new { relative = "Assets/A.cs", newText = "public class A { public void Run() { } }" },
+                new { relative = "Assets/B.cs", newText = "public class B { public int Kept; public int Extra; }" },
+                new { relative = "Assets/C.cs", newText = "public class C { }" }
+            }));
+
+            var result = await service.ApplyCSharpEditsAsync(files.RootElement, true, false, false);
+
+            Assert.Equal(new[] { "A/Run", "B/Extra" }, ChangedSymbolsOf(result));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task WriteCSharpFileAsync_CommentOnlyRewriteChangesNoSymbol()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "unity-cli-changed-symbols-" + Path.GetRandomFileName());
+        Directory.CreateDirectory(Path.Combine(root, "Assets"));
+        const string relative = "Assets/ResultText.cs";
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(root, relative), ResultTextSource);
+            var service = new LspEditService(root, new LspFileLockProvider());
+            var result = await service.WriteCSharpFileAsync(relative, "// header\n" + ResultTextSource, true, false, false);
+
+            Assert.Empty(ChangedSymbolsOf(result));
         }
         finally
         {

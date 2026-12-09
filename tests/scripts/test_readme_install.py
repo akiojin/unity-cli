@@ -72,6 +72,11 @@ MANUAL_CONTENT = [
     'unity-cli cli doctor',
     'unity-cli cli install',
     'UNITY_CLI_TOOLS_ROOT',
+    # Release candidates: install the tag; the bridge comes from the same tag.
+    'UNITY_CLI_VERSION=vX.Y.Z-rc.N sh',
+    "$env:UNITY_CLI_VERSION = 'vX.Y.Z-rc.N'",
+    '?path=UnityCliBridge/Packages/unity-cli-bridge#vX.Y.Z-rc.N',
+    'source: git',
 ]
 
 

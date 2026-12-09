@@ -100,7 +100,7 @@ pub enum OutputFormat {
 #[derive(Debug, Parser)]
 #[command(
     name = "unity-cli",
-    version,
+    version = crate::core::bridge::cli_version(),
     about = "Rust CLI for Unity Editor automation over Unity TCP protocol",
     arg_required_else_help = true
 )]

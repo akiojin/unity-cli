@@ -130,7 +130,7 @@ impl Session {
                 json!({
                     "protocolVersion":version,
                     "capabilities":{"tools":{"listChanged":true}},
-                    "serverInfo":{"name":"unity-cli","version":env!("CARGO_PKG_VERSION")}
+                    "serverInfo":{"name":"unity-cli","version":crate::core::bridge::cli_version()}
                 })
             }
             "ping" => json!({}),

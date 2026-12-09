@@ -108,7 +108,9 @@ CLI と同じバージョンに揃えて、Unity Editor と接続してくださ
 6. Unity プロジェクトのルートで次を実行してください: unity-cli --output json setup --launch-editor
    JSON が ok: false の場合は editor.hint に従ってください（初回インポートは数分かかる
    ことがあります。待ち続けるには setup を再実行します）。
-7. 次のコマンドで bridge のバージョンを確認してください: unity-cli --output json bridge status
+7. C# 編集ツールに必要な C# LSP をインストールしてください: unity-cli lsp install
+   続けて次を実行し、binaryExists が true であることを確認してください: unity-cli lsp doctor
+8. 次のコマンドで bridge のバージョンを確認してください: unity-cli --output json bridge status
    - source が registry で、versionCheck.status（この結果または setup の結果）が mismatch の場合:
      Packages/manifest.json の com.akiojin.unity-cli-bridge の行を CLI のバージョンに変更することを
      私に伝え、確認を待ってください。その後 unity-cli bridge upgrade を実行し、
@@ -116,9 +118,9 @@ CLI と同じバージョンに揃えて、Unity Editor と接続してくださ
    - source が custom または embedded（Git URL、ローカルパス、Packages/ 配下のコピー）の場合や、
      versionCheck.status が unknown の場合: 書き換えないでください。代わりに source と
      両方のバージョンを私に報告してください。
-8. 次のコマンドで接続を確認してください: unity-cli system ping
+9. 次のコマンドで接続を確認してください: unity-cli system ping
    versionCheck.status が match（CLI と bridge が同じバージョン）であることを確認してください。
-9. いずれかの手順が失敗した場合は、次を実行してください: unity-cli doctor --output json
+10. いずれかの手順が失敗した場合は、次を実行してください: unity-cli doctor --output json
    diagnosis コードを報告し、そのヒントに従ってから再試行してください。
 ```
 
@@ -158,9 +160,11 @@ irm https://raw.githubusercontent.com/akiojin/unity-cli/main/scripts/install.ps1
 `~/.unity/tools/unity-cli/{rid}/` に取得し、導入前にリリースの `SHA256SUMS` で検証します。
 ハッシュが一致しない場合は導入を中止し、既存のバイナリには触れません。
 `install.sh` は `~/.local/bin/unity-cli` にシンボリックリンクを作り、`install.ps1` は
-managed ディレクトリをユーザーの `PATH` に追加します。`UNITY_CLI_VERSION=v0.21.1` で
+managed ディレクトリをユーザーの `PATH` に追加します。`UNITY_CLI_VERSION=v0.22.0` で
 リリースを固定できます。導入後は CLI がバックグラウンドで自動更新を確認し、
 更新も同じチェックサムで検証されます。
+
+インストーラが導入するのは CLI だけです。C# 編集ツールには C# LSP も必要なので、下の「プロジェクトのセットアップ」のとおり `unity-cli lsp install` で導入してください。
 
 `~/.local/bin` が PATH に含まれていない場合は、シェルプロファイル
 （例: `~/.zshrc` や `~/.bashrc`）に次を追加してください:
@@ -170,6 +174,8 @@ export PATH="$HOME/.local/bin:$PATH"
 ```
 
 自動更新を止めるには、Unity Editor の Project Settings > Unity CLI Bridge で **Auto-update unity-cli** をオフにしてください。この設定は EditorPrefs（キー `UnityCli.Cli.AutoUpdate`）に保存されるため、このマシンのすべてのプロジェクトに適用され、バージョン管理では共有されません。`UNITY_CLI_NO_AUTO_UPDATE=1` を設定すると、この設定に関係なく自動更新が無効になります。実際に有効な値とその出どころは `unity-cli cli doctor` の `autoUpdate` で確認できます。
+
+更新チェックに失敗した場合（未認証の GitHub API 上限である 1 時間 60 リクエストを使い切った場合など）、CLI は stderr に警告を出し、約 10 分後に再試行します。`GITHUB_TOKEN` または `GH_TOKEN` を設定すると、リクエストが認証されます。最新リリースを確認できなかったとき、`unity-cli cli doctor` と `unity-cli lsp doctor` は `updateAvailable: null` を返し、理由を `latestError` に入れます。
 
 Apple silicon 向け CLI は、同梱する ONNX Runtime に合わせて macOS 13.4 以降を
 必要とします。Intel 向け CLI のビルド対象は macOS 10.13 以降です。reference 埋め込みには
@@ -240,6 +246,35 @@ openupm add com.akiojin.unity-cli-bridge
 ```text
 https://github.com/akiojin/unity-cli.git?path=UnityCliBridge/Packages/unity-cli-bridge
 ```
+
+C# 編集ツール（`write_csharp_file`, `create_csharp_file`, `apply_csharp_edits`, `rename_symbol`, `replace_symbol_body`, `insert_before_symbol`, `insert_after_symbol`, `remove_symbol`）には C# LSP が必要で、これは別途インストールします。CLI の導入方法にかかわらず、マシンごとに一度 LSP をインストールし、`lsp doctor` が `binaryExists: true` を返すことを確認してください:
+
+```bash
+unity-cli lsp install
+unity-cli lsp doctor
+```
+
+#### リリース候補（RC）
+
+`develop` への push ごとに、プレリリース `vX.Y.Z-rc.N` が [GitHub Releases](https://github.com/akiojin/unity-cli/releases) に公開されます。試すときは、そのタグを指定してインストールします:
+
+```bash
+# macOS / Linux
+curl -fsSL https://raw.githubusercontent.com/akiojin/unity-cli/main/scripts/install.sh | UNITY_CLI_VERSION=vX.Y.Z-rc.N sh
+```
+
+```powershell
+# Windows (PowerShell)
+$env:UNITY_CLI_VERSION = 'vX.Y.Z-rc.N'; irm https://raw.githubusercontent.com/akiojin/unity-cli/main/scripts/install.ps1 | iex
+```
+
+RC 版の CLI は自身のバージョンを `X.Y.Z-rc.N` と報告し、自動更新を行いません。OpenUPM には正式版しかないため、`setup` と `bridge upgrade` は OpenUPM の版指定ではなく、CLI 自身のタグを指す Git URL でブリッジを宣言します（Unity 側に Git が必要です）:
+
+```text
+https://github.com/akiojin/unity-cli.git?path=UnityCliBridge/Packages/unity-cli-bridge#vX.Y.Z-rc.N
+```
+
+`bridge status` はこれを `source: git` と報告します。このタグのブリッジパッケージも同じ `X.Y.Z-rc.N` なので、`versionCheck` は従来どおり完全一致を要求します。正式版へ戻すときは、`UNITY_CLI_VERSION` を指定せずにインストーラを実行し、続けて `unity-cli bridge upgrade` を実行すると OpenUPM の版指定に戻ります。
 
 #### 接続確認
 

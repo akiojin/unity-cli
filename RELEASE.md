@@ -96,7 +96,12 @@ before the stable release.
   more than the highest existing `vX.Y.Z-rc.*` tag
   (`scripts/release/next-rc-tag.sh`), starting at 1.
 - Assets: the same binaries, managed-binary manifests and `SHA256SUMS` as a
-  stable release. The binaries still report `X.Y.Z`.
+  stable release. The CLI binaries report `X.Y.Z-rc.N`: the build job sets
+  `UNITY_CLI_BUILD_VERSION`, which `src/core/bridge.rs` compiles in.
+- The tag points at a commit made only for the tag
+  (`scripts/release/create-rc-tag.sh`): the built `develop` commit plus the
+  bridge `package.json` version set to `X.Y.Z-rc.N`. The version files on
+  `develop` are not changed, and the tag commit is not on `develop`.
 - The tag and the prerelease are created at the end, after every build
   succeeded, so a failed run leaves nothing behind and does not use up a number.
 - Not published to crates.io, Homebrew or winget. A prerelease is never
@@ -105,6 +110,31 @@ before the stable release.
 - `Cargo.toml` on `develop` keeps the last released version until the next
   bump, so candidates built after `vX.Y.Z` shipped are still named
   `vX.Y.Z-rc.N`.
+
+#### Installing a release candidate
+
+OpenUPM carries stable bridge versions only, and the CLI requires the bridge to
+have exactly its own version. A release-candidate CLI therefore installs the
+bridge from its own tag:
+
+1. Install the CLI from the prerelease:
+   `curl -fsSL https://raw.githubusercontent.com/akiojin/unity-cli/main/scripts/install.sh | UNITY_CLI_VERSION=vX.Y.Z-rc.N sh`
+   (PowerShell: set `$env:UNITY_CLI_VERSION = 'vX.Y.Z-rc.N'` before
+   `install.ps1`). `unity-cli --version` prints `X.Y.Z-rc.N`.
+2. Run `unity-cli --output json setup --launch-editor` in the Unity project, or
+   `unity-cli bridge upgrade` when the bridge is already declared. Both write
+   `https://github.com/akiojin/unity-cli.git?path=UnityCliBridge/Packages/unity-cli-bridge#vX.Y.Z-rc.N`
+   to `Packages/manifest.json` instead of the OpenUPM pin; `bridge status`
+   reports `source: git`.
+3. `unity-cli system ping` reports `versionCheck.status: match`, because the
+   bridge package in the tag is `X.Y.Z-rc.N` as well.
+
+A release-candidate CLI does not auto-update (self-update and daemon startup
+keep it). To return to the stable release, run the installer without
+`UNITY_CLI_VERSION` (or `unity-cli cli install`), then
+`unity-cli bridge upgrade`, which pins the OpenUPM version again. Candidates
+published before this flow existed (up to `v0.21.1-rc.5`) report the stable
+version and have the stable bridge version in their tag.
 
 ## Step-by-Step Release Checklist
 
