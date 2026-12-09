@@ -15,16 +15,16 @@
     "test": "npm run test:rust && npm run test:lsp"
   },
   "devDependencies": {
-    "@commitlint/cli": "^21.2.4",
-    "@commitlint/config-conventional": "^21.2.4",
+    "@commitlint/cli": "^21.3.0",
+    "@commitlint/config-conventional": "^21.3.0",
     "@eslint/js": "^10.0.1",
-    "@google/gemini-cli": "^0.71.1",
-    "@openai/codex": "^0.172.0",
-    "eslint": "^10.15.0",
-    "globals": "^17.14.0",
+    "@google/gemini-cli": "^0.72.0",
+    "@openai/codex": "^0.174.0",
+    "eslint": "^10.16.0",
+    "globals": "^17.15.0",
     "husky": "^9.1.7",
     "markdownlint-cli": "^0.50.1",
-    "prettier": "^3.10.1"
+    "prettier": "^3.10.2"
   },
   "overrides": {
     "markdownlint-cli": {
