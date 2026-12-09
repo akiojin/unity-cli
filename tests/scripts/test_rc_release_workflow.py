@@ -20,6 +20,9 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / '.github/workflows'
 NEXT_RC_TAG = ROOT / 'scripts/release/next-rc-tag.sh'
+CREATE_RC_TAG = ROOT / 'scripts/release/create-rc-tag.sh'
+BRIDGE_PACKAGE = 'UnityCliBridge/Packages/unity-cli-bridge/package.json'
+BUILD_VERSION_ENV = 'UNITY_CLI_BUILD_VERSION'
 
 
 def load(name):
@@ -152,6 +155,31 @@ class RcWorkflowPublishTest(unittest.TestCase):
         self.assertIn("grep '^version' Cargo.toml", runs)
         self.assertIn('scripts/release/next-rc-tag.sh', runs)
 
+    def test_binaries_are_built_with_the_rc_version(self):
+        # The CLI decides between the OpenUPM pin and the Git URL at its own
+        # tag from the version compiled into it.
+        self.assertEqual(self.rc['build']['env'],
+                         {BUILD_VERSION_ENV: '${{ needs.prepare.outputs.rc_version }}'})
+        bridge = (ROOT / 'src/core/bridge.rs').read_text(encoding='utf-8')
+        self.assertIn(f'option_env!("{BUILD_VERSION_ENV}")', bridge)
+        # A stable release always reports the Cargo.toml version.
+        self.assertNotIn(BUILD_VERSION_ENV,
+                         (WORKFLOWS / 'release.yml').read_text(encoding='utf-8'))
+
+    def test_tag_is_created_by_the_bridge_version_sync_script(self):
+        tag = step(self.rc['publish'], 'Create and push tag')['run']
+        self.assertIn('scripts/release/create-rc-tag.sh "${TAG}" "${GITHUB_SHA}"', tag)
+        self.assertNotIn('git tag ', tag)
+        self.assertIn('git push origin "${TAG}"', tag)
+
+    def test_never_changes_develop_or_its_version_files(self):
+        for name, job in self.rc.items():
+            runs = '\n'.join(s.get('run', '') for s in job['steps'])
+            pushes = re.findall(r'git push[^\n]*', runs)
+            self.assertLessEqual(set(pushes), {'git push origin "${TAG}"'}, name)
+            for forbidden in ('git commit', 'update-versions', 'cargo set-version'):
+                self.assertNotIn(forbidden, runs, name)
+
     def test_never_touches_stable_distribution_channels(self):
         for forbidden in ('cargo publish', 'CARGO_REGISTRY_TOKEN', 'HOMEBREW_TAP_TOKEN',
                           'WINGET_TOKEN', 'winget-releaser', 'homebrew-tap',
@@ -222,6 +250,75 @@ class NextRcTagTest(unittest.TestCase):
                 run = self.next_tag(version)
                 self.assertNotEqual(run.returncode, 0)
                 self.assertEqual(run.stdout, '')
+
+
+class CreateRcTagTest(unittest.TestCase):
+    """The RC tag tree carries the bridge at the RC version; nothing else moves."""
+
+    PACKAGE = ('{\n  "name": "com.akiojin.unity-cli-bridge",\n  "version": "0.20.0",\n'
+               '  "dependencies": {\n    "com.unity.ugui": "1.0.0"\n  }\n}\n')
+
+    def setUp(self):
+        self.bash = find_bash()
+        self.assertIsNotNone(self.bash, 'bash is required')
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.repo = Path(self.tmp.name)
+        self.env = {**os.environ,
+                    'GIT_AUTHOR_NAME': 't', 'GIT_AUTHOR_EMAIL': 't@example.invalid',
+                    'GIT_COMMITTER_NAME': 't', 'GIT_COMMITTER_EMAIL': 't@example.invalid'}
+        self.git('init', '-q', '-b', 'develop')
+        self.git('config', 'core.autocrlf', 'false')
+        package = self.repo / BRIDGE_PACKAGE
+        package.parent.mkdir(parents=True)
+        package.write_bytes(self.PACKAGE.encode())
+        (self.repo / 'Cargo.toml').write_bytes(b'[package]\nversion = "0.20.0"\n')
+        self.git('add', '.')
+        self.git('commit', '-q', '-m', 'init')
+        self.head = self.git('rev-parse', 'HEAD')
+
+    def git(self, *args):
+        return subprocess.run(['git', *args], cwd=self.repo, check=True, capture_output=True,
+                              text=True, env=self.env).stdout.strip()
+
+    def create(self, *args):
+        return subprocess.run([self.bash, CREATE_RC_TAG.as_posix(), *args], cwd=self.repo,
+                              capture_output=True, text=True, env=self.env)
+
+    def test_tag_tree_has_the_bridge_at_the_rc_version(self):
+        run = self.create('v0.20.0-rc.3', self.head)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        tagged = self.git('rev-parse', 'v0.20.0-rc.3^{commit}')
+        self.assertEqual(run.stdout.strip(), tagged)
+        self.assertEqual(self.git('cat-file', '-t', 'v0.20.0-rc.3'), 'tag')
+        self.assertEqual(self.git('show', f'v0.20.0-rc.3:{BRIDGE_PACKAGE}') + '\n',
+                         self.PACKAGE.replace('"0.20.0",', '"0.20.0-rc.3",'))
+        # One commit on top of the built commit, changing only the bridge version.
+        self.assertEqual(self.git('rev-parse', f'{tagged}^'), self.head)
+        self.assertEqual(self.git('diff', '--name-only', self.head, tagged), BRIDGE_PACKAGE)
+
+    def test_develop_and_the_working_tree_are_left_alone(self):
+        run = self.create('v0.20.0-rc.1', self.head)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(self.git('rev-parse', 'develop'), self.head)
+        self.assertEqual(self.git('rev-parse', 'HEAD'), self.head)
+        self.assertEqual(self.git('status', '--porcelain'), '')
+        self.assertEqual((self.repo / BRIDGE_PACKAGE).read_bytes(), self.PACKAGE.encode())
+
+    def test_refuses_an_existing_tag_and_bad_arguments(self):
+        self.assertEqual(self.create('v0.20.0-rc.1', self.head).returncode, 0)
+        again = self.create('v0.20.0-rc.1', self.head)
+        self.assertNotEqual(again.returncode, 0)
+        self.assertIn('already exists', again.stderr)
+        for args in ((), ('v0.20.0', self.head), ('0.20.0-rc.1', self.head),
+                     ('v0.20.0-rc.2',), ('v0.20.0-rc.2', 'no-such-commit')):
+            with self.subTest(args=args):
+                self.assertNotEqual(self.create(*args).returncode, 0)
+        self.assertEqual(self.git('tag', '--list'), 'v0.20.0-rc.1')
+
+    def test_real_bridge_package_has_a_single_version_key(self):
+        text = (ROOT / BRIDGE_PACKAGE).read_text(encoding='utf-8')
+        self.assertEqual(len(re.findall(r'"version"\s*:', text)), 1)
 
 
 if __name__ == '__main__':

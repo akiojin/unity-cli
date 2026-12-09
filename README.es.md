@@ -248,6 +248,28 @@ unity-cli lsp install
 unity-cli lsp doctor
 ```
 
+#### Versiones candidatas (RC)
+
+Cada push a `develop` publica una prerelease `vX.Y.Z-rc.N` en [GitHub Releases](https://github.com/akiojin/unity-cli/releases). Para probar una, instale esa etiqueta:
+
+```bash
+# macOS / Linux
+curl -fsSL https://raw.githubusercontent.com/akiojin/unity-cli/main/scripts/install.sh | UNITY_CLI_VERSION=vX.Y.Z-rc.N sh
+```
+
+```powershell
+# Windows (PowerShell)
+$env:UNITY_CLI_VERSION = 'vX.Y.Z-rc.N'; irm https://raw.githubusercontent.com/akiojin/unity-cli/main/scripts/install.ps1 | iex
+```
+
+Un CLI candidato informa `X.Y.Z-rc.N` como version y no se actualiza solo. OpenUPM solo contiene versiones estables, por lo que `setup` y `bridge upgrade` declaran el bridge mediante la Git URL en la etiqueta del propio CLI en lugar del pin de OpenUPM (Unity necesita Git instalado):
+
+```text
+https://github.com/akiojin/unity-cli.git?path=UnityCliBridge/Packages/unity-cli-bridge#vX.Y.Z-rc.N
+```
+
+`bridge status` lo informa como `source: git`. El paquete del bridge en esa etiqueta tiene la misma version `X.Y.Z-rc.N`, por lo que `versionCheck` sigue exigiendo una coincidencia exacta. Para volver a la version estable, ejecute el instalador sin `UNITY_CLI_VERSION` y despues `unity-cli bridge upgrade`, que vuelve a fijar la version de OpenUPM.
+
 #### Comprobacion de conexion
 
 ```bash

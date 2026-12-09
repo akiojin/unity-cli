@@ -240,7 +240,7 @@ fn plan(
     let ledger = serde_json::to_vec_pretty(&Ledger {
         schema_version: 1,
         client,
-        version: env!("CARGO_PKG_VERSION").to_owned(),
+        version: crate::core::bridge::cli_version().to_owned(),
         files,
     })?;
     let ledger_changed = match fs::read(root.join(LEDGER)) {

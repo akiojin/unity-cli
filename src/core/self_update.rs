@@ -5,8 +5,8 @@ use std::time::{Duration, SystemTime};
 
 use crate::core::managed_binaries::{
     auto_update_disabled, auto_update_disabled_by_env, binary_path_for, detect_rid,
-    download_latest_binary, fetch_latest_release, install_dir_for, read_local_version_for,
-    ManagedBinary,
+    download_latest_binary, fetch_latest_release, install_dir_for, is_pinned_build,
+    read_local_version_for, ManagedBinary,
 };
 
 const THROTTLE_SECS: u64 = 4 * 60 * 60; // 4 hours
@@ -22,6 +22,11 @@ const FAILURE_RETRY_SECS: u64 = 10 * 60;
 pub fn maybe_self_update() -> Option<JoinHandle<()>> {
     if auto_update_disabled_by_env() {
         tracing::debug!("self-update skipped: UNITY_CLI_NO_AUTO_UPDATE=1");
+        return None;
+    }
+
+    if is_pinned_build(crate::core::bridge::cli_version()) {
+        tracing::debug!("self-update skipped: release-candidate build");
         return None;
     }
 

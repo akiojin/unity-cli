@@ -234,6 +234,28 @@ unity-cli lsp install
 unity-cli lsp doctor
 ```
 
+#### 候选版本（RC）
+
+每次推送到 `develop` 都会在 [GitHub Releases](https://github.com/akiojin/unity-cli/releases) 发布预发布版本 `vX.Y.Z-rc.N`。要试用时，请指定该标签进行安装:
+
+```bash
+# macOS / Linux
+curl -fsSL https://raw.githubusercontent.com/akiojin/unity-cli/main/scripts/install.sh | UNITY_CLI_VERSION=vX.Y.Z-rc.N sh
+```
+
+```powershell
+# Windows (PowerShell)
+$env:UNITY_CLI_VERSION = 'vX.Y.Z-rc.N'; irm https://raw.githubusercontent.com/akiojin/unity-cli/main/scripts/install.ps1 | iex
+```
+
+RC 版 CLI 报告的版本为 `X.Y.Z-rc.N`，并且不会自动更新。OpenUPM 只提供正式版本，因此 `setup` 和 `bridge upgrade` 不使用 OpenUPM 版本固定，而是通过指向 CLI 自身标签的 Git URL 声明 bridge（Unity 需要安装 Git）:
+
+```text
+https://github.com/akiojin/unity-cli.git?path=UnityCliBridge/Packages/unity-cli-bridge#vX.Y.Z-rc.N
+```
+
+`bridge status` 会将其报告为 `source: git`。该标签中的 bridge 包版本同样是 `X.Y.Z-rc.N`，因此 `versionCheck` 仍然要求完全一致。要回到正式版本，请在不设置 `UNITY_CLI_VERSION` 的情况下运行安装脚本，然后运行 `unity-cli bridge upgrade`，它会重新固定为 OpenUPM 版本。
+
 #### 连接检查
 
 ```bash
