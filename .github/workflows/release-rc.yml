@@ -5,6 +5,11 @@ name: Release Candidate
 # test_rc_release_workflow.py keeps the two in step. Nothing here touches
 # crates.io, Homebrew, winget, or the stable release flow, and a prerelease is
 # never `releases/latest`, so installers and self-update do not pick it up.
+#
+# A candidate CLI reports v<version>-rc.<n> (UNITY_CLI_BUILD_VERSION) and
+# installs the Unity bridge from its own tag, so the tagged tree carries the
+# bridge package.json at that version (scripts/release/create-rc-tag.sh). The
+# version files on develop are not changed.
 on:
   push:
     branches: [develop]
@@ -59,6 +64,9 @@ jobs:
     name: Build (${{ matrix.target }})
     needs: prepare
     runs-on: ${{ matrix.os }}
+    # Compiled into the binary as its version (src/core/bridge.rs).
+    env:
+      UNITY_CLI_BUILD_VERSION: ${{ needs.prepare.outputs.rc_version }}
     strategy:
       fail-fast: false
       matrix:
@@ -247,13 +255,16 @@ jobs:
         env:
           TAG: ${{ needs.prepare.outputs.tag }}
           VERSION: ${{ needs.prepare.outputs.version }}
+          RC_VERSION: ${{ needs.prepare.outputs.rc_version }}
           REPO: ${{ github.repository }}
         run: |
-          PREVIOUS="$(git describe --tags --abbrev=0 --match 'v[0-9]*' "${GITHUB_SHA}" 2>/dev/null || true)"
+          # RC tags are not ancestors of develop (each is its own commit), so
+          # take the most recently created tag instead of `git describe`.
+          PREVIOUS="$(git for-each-ref --count=1 --sort=-creatordate --format='%(refname:short)' 'refs/tags/v[0-9]*')"
           {
             echo "Release candidate for ${VERSION}, built from \`develop\` at ${GITHUB_SHA}."
             echo
-            echo "The binaries report version ${VERSION}. This prerelease is not published to crates.io, Homebrew, or winget, and installers and self-update keep using the latest stable release."
+            echo "The binaries report version ${RC_VERSION}, and \`unity-cli setup\` installs the Unity bridge from this tag (Git URL), where the bridge package is ${RC_VERSION} as well. This prerelease is not published to crates.io, Homebrew, or winget, and installers and self-update keep using the latest stable release."
             if [ -n "$PREVIOUS" ]; then
               echo
               echo "Changes since ${PREVIOUS}: https://github.com/${REPO}/compare/${PREVIOUS}...${TAG}"
@@ -271,7 +282,9 @@ jobs:
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git tag -a "${TAG}" -m "${TAG}" "${GITHUB_SHA}"
+          # The tag is a commit on top of the pushed one that only sets the
+          # bridge package version to the RC version; develop is not touched.
+          bash scripts/release/create-rc-tag.sh "${TAG}" "${GITHUB_SHA}"
           git push origin "${TAG}"
 
       - name: Publish GitHub prerelease

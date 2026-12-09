@@ -254,6 +254,28 @@ unity-cli lsp install
 unity-cli lsp doctor
 ```
 
+#### リリース候補（RC）
+
+`develop` への push ごとに、プレリリース `vX.Y.Z-rc.N` が [GitHub Releases](https://github.com/akiojin/unity-cli/releases) に公開されます。試すときは、そのタグを指定してインストールします:
+
+```bash
+# macOS / Linux
+curl -fsSL https://raw.githubusercontent.com/akiojin/unity-cli/main/scripts/install.sh | UNITY_CLI_VERSION=vX.Y.Z-rc.N sh
+```
+
+```powershell
+# Windows (PowerShell)
+$env:UNITY_CLI_VERSION = 'vX.Y.Z-rc.N'; irm https://raw.githubusercontent.com/akiojin/unity-cli/main/scripts/install.ps1 | iex
+```
+
+RC 版の CLI は自身のバージョンを `X.Y.Z-rc.N` と報告し、自動更新を行いません。OpenUPM には正式版しかないため、`setup` と `bridge upgrade` は OpenUPM の版指定ではなく、CLI 自身のタグを指す Git URL でブリッジを宣言します（Unity 側に Git が必要です）:
+
+```text
+https://github.com/akiojin/unity-cli.git?path=UnityCliBridge/Packages/unity-cli-bridge#vX.Y.Z-rc.N
+```
+
+`bridge status` はこれを `source: git` と報告します。このタグのブリッジパッケージも同じ `X.Y.Z-rc.N` なので、`versionCheck` は従来どおり完全一致を要求します。正式版へ戻すときは、`UNITY_CLI_VERSION` を指定せずにインストーラを実行し、続けて `unity-cli bridge upgrade` を実行すると OpenUPM の版指定に戻ります。
+
 #### 接続確認
 
 ```bash

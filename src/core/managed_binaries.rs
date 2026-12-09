@@ -450,6 +450,13 @@ pub(crate) fn auto_update_disabled() -> bool {
     !auto_update_setting().enabled
 }
 
+/// A release candidate is installed on purpose and pairs with the bridge at
+/// its own tag, so auto-update must not replace it with the latest stable
+/// release. `unity-cli cli install` still does, on request.
+pub(crate) fn is_pinned_build(version: &str) -> bool {
+    crate::core::bridge::is_prerelease(version)
+}
+
 fn ensure_latest_for(
     managed_binary: ManagedBinary,
     force_download: bool,
@@ -473,7 +480,7 @@ fn ensure_latest_for(
         && !force_download
         && status.binary_exists
         && managed_binary == ManagedBinary::UnityCli
-        && auto_update_disabled()
+        && (auto_update_disabled() || is_pinned_build(crate::core::bridge::cli_version()))
     {
         return Ok(status);
     }
@@ -1466,6 +1473,13 @@ x-ratelimit-reset: 0",
         let error = get_response(&url).expect_err("HTTP 403 should fail");
         handle.join().expect("server thread should complete");
         assert_eq!(error.to_string(), format!("HTTP 403 for {url}"));
+    }
+
+    #[test]
+    fn only_release_candidates_are_pinned_against_auto_update() {
+        assert!(is_pinned_build("0.21.1-rc.5"));
+        assert!(!is_pinned_build("0.21.1"));
+        assert!(!is_pinned_build(crate::core::bridge::cli_version()));
     }
 
     #[test]
