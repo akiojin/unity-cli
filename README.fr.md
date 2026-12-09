@@ -162,7 +162,7 @@ Les deux installeurs telechargent le binaire de la release dans l'arborescence g
 l'installation; en cas de somme de controle differente, l'installation est annulee et le
 binaire existant reste intact. `install.sh` cree un lien symbolique `~/.local/bin/unity-cli`;
 `install.ps1` ajoute le repertoire gere au `PATH` utilisateur. Definissez
-`UNITY_CLI_VERSION=v0.21.1` pour fixer une release. Apres l'installation initiale, le CLI
+`UNITY_CLI_VERSION=v0.22.0` pour fixer une release. Apres l'installation initiale, le CLI
 verifie automatiquement les mises a jour en arriere-plan, et chaque mise a jour est
 verifiee avec les memes sommes de controle.
 

@@ -1,3 +1,55 @@
+## [0.22.0] - 2026-12-09
+
+### Features
+
+- *(lsp)* `write_csharp_file`, `create_csharp_file` and `apply_csharp_edits`
+  now fill `changedSymbols`. The field was always `[]`, so a caller that
+  trusted it concluded that no symbol had changed. It lists the name paths
+  that were added, removed or changed, in the form `get_symbols` uses,
+  previews included. A rewrite that changes only whitespace or comments
+  reports no symbol, and a type is listed only when its own declaration
+  changed ([#601](https://github.com/akiojin/unity-cli/issues/601),
+  [#604](https://github.com/akiojin/unity-cli/pull/604)).
+- *(release)* A release-candidate CLI can install its matching bridge. The
+  CLI needs a bridge with exactly its own version, and OpenUPM carries only
+  stable versions. A release candidate now reports its own version
+  (`X.Y.Z-rc.N`), and `setup`, `bridge install` and `bridge upgrade` declare
+  the bridge by Git URL at the tag of that release candidate. A stable CLI
+  keeps the OpenUPM version, and `bridge upgrade` moves a release-candidate
+  Git URL back to it. A release-candidate CLI is not replaced by auto-update
+  ([#608](https://github.com/akiojin/unity-cli/issues/608),
+  [#609](https://github.com/akiojin/unity-cli/pull/609)).
+
+### 🐛 Bug Fixes
+
+- *(lsp)* `waitForCompile` no longer fails with `compile_wait_failed`
+  (`UNAUTHORIZED`) when the write causes a Domain Reload. The Bridge creates
+  a new token for every Editor domain, and the read of the compilation state
+  could be rejected although the write and the compilation had succeeded.
+  That read is now retried within the existing 60 s limit; the write is not
+  repeated. A structured error from Unity is also reported with its code and
+  message instead of `UNKNOWN_ERROR`
+  ([#600](https://github.com/akiojin/unity-cli/issues/600),
+  [#607](https://github.com/akiojin/unity-cli/pull/607)).
+- *(update)* A failed update check is no longer silent. `unity-cli` prints a
+  warning to stderr and tries again after 10 minutes instead of 4 hours. A
+  rate-limited GitHub API response says so, with the reset time and the
+  `GITHUB_TOKEN` / `GH_TOKEN` hint. `cli doctor` and `daemon status` report
+  `updateAvailable: null` when the latest release could not be checked
+  ([#603](https://github.com/akiojin/unity-cli/issues/603),
+  [#606](https://github.com/akiojin/unity-cli/pull/606)).
+
+### 📚 Documentation
+
+- *(install)* The manual install path and the copy-paste agent prompt now
+  include the C# LSP step (`unity-cli lsp install`, `unity-cli lsp doctor`)
+  and list the tools that need the LSP, in all seven READMEs
+  ([#602](https://github.com/akiojin/unity-cli/issues/602),
+  [#605](https://github.com/akiojin/unity-cli/pull/605)).
+- *(release)* The READMEs and `RELEASE.md` describe how to install a release
+  candidate together with its bridge
+  ([#609](https://github.com/akiojin/unity-cli/pull/609)).
+
 ## [0.21.1] - 2026-12-08
 
 ### 🐛 Bug Fixes

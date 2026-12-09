@@ -163,7 +163,7 @@ Beide Installer laden das Release Binary in das verwaltete Layout
 Release `SHA256SUMS`; bei abweichender Prufsumme wird die Installation abgebrochen und
 das vorhandene Binary bleibt unverandert. `install.sh` legt einen Symlink unter
 `~/.local/bin/unity-cli` an; `install.ps1` fugt das verwaltete Verzeichnis zum Benutzer
-`PATH` hinzu. Mit `UNITY_CLI_VERSION=v0.21.1` fixieren Sie ein Release. Nach der
+`PATH` hinzu. Mit `UNITY_CLI_VERSION=v0.22.0` fixieren Sie ein Release. Nach der
 Erstinstallation pruft die CLI im Hintergrund automatisch auf Updates, und jedes Update
 wird gegen dieselben Prufsummen verifiziert.
 

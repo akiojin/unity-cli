@@ -150,7 +150,7 @@ irm https://raw.githubusercontent.com/akiojin/unity-cli/main/scripts/install.ps1
 `~/.unity/tools/unity-cli/{rid}/`，并在安装前使用发布版的 `SHA256SUMS` 校验；
 校验不一致时会中止安装，且不会改动已有的二进制文件。`install.sh` 会创建
 `~/.local/bin/unity-cli` 符号链接；`install.ps1` 会把 managed 目录加入用户 `PATH`。
-设置 `UNITY_CLI_VERSION=v0.21.1` 可固定发布版本。首次安装后，CLI 会在后台自动检查更新，
+设置 `UNITY_CLI_VERSION=v0.22.0` 可固定发布版本。首次安装后，CLI 会在后台自动检查更新，
 每次更新都使用相同的校验和进行验证。
 
 安装脚本只安装 CLI。C# 编辑工具还需要 C# LSP，请按下文“项目设置”中的说明使用 `unity-cli lsp install` 安装。
