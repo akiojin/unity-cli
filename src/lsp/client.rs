@@ -737,6 +737,12 @@ fn handle_build_index(
         response["indexPath"] = Value::String(index_path);
     }
 
+    if success {
+        let mut cache = crate::local_tools::build_search_cache(project_root.to_owned(), params)?;
+        cache["backend"] = json!("lsp");
+        cache["outputPath"] = response["indexPath"].take();
+        response = cache;
+    }
     response["raw"] = result;
     Ok(response)
 }
@@ -2280,7 +2286,25 @@ while True:
         let index = execute_direct("build_index", &json!({}), project_dir.path())
             .expect("build_index should succeed");
         assert_eq!(index["success"], true);
-        assert_eq!(index["indexedFiles"], 3);
+        let _root = EnvVarGuard::set("UNITY_PROJECT_ROOT", project_dir.path().to_str().unwrap());
+        let _off = EnvVarGuard::set("UNITY_CLI_LSP_MODE", "off");
+        let offline = |name, args| {
+            crate::local_tools::maybe_execute_local_tool(name, &args)
+                .unwrap()
+                .unwrap()
+        };
+        let status = offline("get_index_status", json!({}));
+        assert_eq!(status["ready"], true);
+        assert_eq!(status["indexPath"], index["indexPath"]);
+        assert_eq!(index["outputPath"], "Library/cache/index.json");
+        assert_eq!(offline("find_symbol", json!({"name":"Player"}))["total"], 1);
+        assert_eq!(
+            offline(
+                "update_index",
+                json!({"paths":["Assets/Scripts/Player.cs"]})
+            )["success"],
+            true
+        );
         assert_eq!(index["backend"], "lsp");
         reset_cached_session();
     }
