@@ -198,20 +198,16 @@ namespace UnityCliBridge.Handlers
                     logTypes = new List<string> { "Log", "Warning", "Error", "Assert", "Exception" };
                 }
 
-                // Parse timestamps
-                DateTime? sinceTime = null;
-                DateTime? untilTime = null;
-                if (!string.IsNullOrEmpty(sinceTimestamp))
+                // Unity's reflected LogEntry provides no reliable occurrence time.
+                if (!string.IsNullOrEmpty(sinceTimestamp) || !string.IsNullOrEmpty(untilTimestamp) || groupBy == "time")
                 {
-                    sinceTime = DateTime.Parse(sinceTimestamp);
-                }
-                if (!string.IsNullOrEmpty(untilTimestamp))
-                {
-                    untilTime = DateTime.Parse(untilTimestamp);
+                    return new { success = false, error = "timestamp_filter_unsupported",
+                        message = "Unity console entries do not expose occurrence timestamps." };
                 }
 
-                // Collect logs
-                var logs = new List<object>();
+                var logs = new List<(string message, string stack, string type, string file, int line)>();
+                object Format((string message, string stack, string type, string file, int line) log)
+                    => CreateLogEntry(log.message, log.stack, log.type, log.file, log.line, format);
                 var statistics = new Dictionary<string, int>
                 {
                     { "errors", 0 },
@@ -277,9 +273,7 @@ namespace UnityCliBridge.Handlers
                             }
                         }
 
-                        // Create log entry based on format
-                        object logEntry = CreateLogEntry(message, stackTrace, logTypeString, file, line, format);
-                        logs.Add(logEntry);
+                        logs.Add((message, stackTrace, logTypeString, file, line));
                     }
 
                     // Reverse if oldest first
@@ -297,7 +291,8 @@ namespace UnityCliBridge.Handlers
                 object result;
                 if (groupBy != "none")
                 {
-                    var groupedLogs = GroupLogs(logs, groupBy);
+                    var groupedLogs = logs.GroupBy(log => groupBy == "type" ? log.type : log.file ?? "unknown")
+                        .ToDictionary(group => group.Key, group => group.Select(Format).ToList());
                     result = new
                     {
                         success = true,
@@ -313,7 +308,7 @@ namespace UnityCliBridge.Handlers
                     result = new
                     {
                         success = true,
-                        logs = logs,
+                        logs = logs.Select(Format).ToList(),
                         count = logs.Count,
                         totalCaptured = (int)_getCountMethod.Invoke(null, null),
                         statistics = statistics
@@ -359,8 +354,7 @@ namespace UnityCliBridge.Handlers
                         { "message", message },
                         { "logType", logType },
                         { "file", file },
-                        { "line", line },
-                        { "timestamp", DateTime.UtcNow.ToString("o") }
+                        { "line", line }
                     };
                     if (!string.IsNullOrEmpty(stackTrace))
                     {
@@ -368,47 +362,6 @@ namespace UnityCliBridge.Handlers
                     }
                     return entry;
             }
-        }
-
-        /// <summary>
-        /// Groups logs by specified criteria
-        /// </summary>
-        private static Dictionary<string, List<object>> GroupLogs(List<object> logs, string groupBy)
-        {
-            var grouped = new Dictionary<string, List<object>>();
-
-            foreach (var log in logs)
-            {
-                string key = "unknown";
-                
-                if (log is Dictionary<string, object> dict)
-                {
-                    switch (groupBy)
-                    {
-                        case "type":
-                            key = dict.ContainsKey("logType") ? dict["logType"].ToString() : "unknown";
-                            break;
-                        case "file":
-                            key = dict.ContainsKey("file") ? dict["file"].ToString() : "unknown";
-                            break;
-                        case "time":
-                            // Group by hour for simplicity
-                            if (dict.ContainsKey("timestamp") && DateTime.TryParse(dict["timestamp"].ToString(), out DateTime time))
-                            {
-                                key = time.ToString("yyyy-MM-dd HH:00");
-                            }
-                            break;
-                    }
-                }
-
-                if (!grouped.ContainsKey(key))
-                {
-                    grouped[key] = new List<object>();
-                }
-                grouped[key].Add(log);
-            }
-
-            return grouped;
         }
 
         /// <summary>
