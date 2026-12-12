@@ -44,6 +44,8 @@ struct IndexedFile {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct SymbolIndex {
+    #[serde(default)]
+    partial: bool,
     version: u32,
     generated_at_epoch_ms: u64,
     files: BTreeMap<String, IndexedFile>,
@@ -52,6 +54,7 @@ struct SymbolIndex {
 impl Default for SymbolIndex {
     fn default() -> Self {
         Self {
+            partial: false,
             version: INDEX_VERSION,
             generated_at_epoch_ms: 0,
             files: BTreeMap::new(),
@@ -259,6 +262,23 @@ fn local_symbol_search(tool_name: &str, params: &Value) -> Result<Value> {
         crate::lsp::SearchRoute::Index(fallback) => fallback,
     };
     let mut value = index_search(params)?;
+    if tool_name == "build_index" {
+        if let Some(output) = params
+            .get("outputPath")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+        {
+            let target = root.join(output);
+            if let Some(parent) = target.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            let source = index_file_path(&root);
+            if !target.exists() || target.canonicalize()? != source.canonicalize()? {
+                fs::copy(source, &target)?;
+            }
+            value["outputPath"] = json!(to_rel_project_path(&root, &target));
+        }
+    }
     fallback.annotate(&mut value);
     Ok(value)
 }
@@ -287,7 +307,11 @@ fn local_get_symbols(params: &Value) -> Result<Value> {
 }
 
 fn local_build_index(params: &Value) -> Result<Value> {
-    let root = project_root()?;
+    build_search_cache(project_root()?, params)
+}
+
+// The v1 files map remains authoritative. Legacy Roslyn entries are export-only.
+pub(crate) fn build_search_cache(root: PathBuf, params: &Value) -> Result<Value> {
     let exclude_package_cache = params
         .get("excludePackageCache")
         .and_then(Value::as_bool)
@@ -302,7 +326,7 @@ fn local_build_index(params: &Value) -> Result<Value> {
         "assets" => vec![root.join("Assets")],
         "packages" => vec![root.join("Packages")],
         "embedded" => vec![root.join("Packages")],
-        "library" => vec![root.join("Library/PackageCache")],
+        "library" => Vec::new(),
         _ => vec![root.join("Assets"), root.join("Packages")],
     };
     if !exclude_package_cache && scope != "assets" && scope != "embedded" {
@@ -336,6 +360,7 @@ fn local_build_index(params: &Value) -> Result<Value> {
     }
 
     index.generated_at_epoch_ms = now_epoch_ms();
+    index.partial = !skipped.is_empty();
     let index_path = save_index(&root, &index)?;
 
     Ok(json!({
@@ -391,8 +416,16 @@ fn local_update_index(params: &Value) -> Result<Value> {
     let root = project_root()?;
     let mut index = match load_index_if_exists(&root) {
         Ok(Some(index)) => index,
-        Ok(None) => SymbolIndex::default(),
-        Err(_) => SymbolIndex::default(),
+        Ok(None) => SymbolIndex {
+            partial: true,
+            ..Default::default()
+        },
+        Err(error) => {
+            return Ok(json!({
+                "success": false, "error": "index_corrupted",
+                "message": format!("Rebuild with build_index before updating: {error}")
+            }))
+        }
     };
 
     let mut dedup = BTreeSet::new();
@@ -425,7 +458,11 @@ fn local_update_index(params: &Value) -> Result<Value> {
         let rel = rel_path.expect("relative path should exist");
         let abs = resolve_candidate_project_path(&root, &rel)?;
 
-        if !abs.exists() {
+        if !abs.try_exists()? {
+            if index.files.remove(&rel).is_some() {
+                updated += 1;
+                continue;
+            }
             skipped.push(json!({ "path": requested_path, "reason": "missing" }));
             failures.push(json!({ "path": requested_path, "reason": "missing" }));
             continue;
@@ -1425,10 +1462,11 @@ fn save_index(root: &Path, index: &SymbolIndex) -> Result<PathBuf> {
 }
 
 fn index_is_ready(index: &SymbolIndex) -> bool {
-    index
-        .files
-        .values()
-        .any(|file| !file.symbols.is_empty() || !file.signature.is_empty())
+    !index.partial
+        && index
+            .files
+            .values()
+            .any(|file| !file.symbols.is_empty() || !file.signature.is_empty())
 }
 
 fn index_not_ready_response() -> Value {
@@ -1866,6 +1904,29 @@ mod tests {
     }
 
     #[test]
+    fn build_index_exports_scoped_files() {
+        let _guard = env_lock().lock().unwrap_or_else(|p| p.into_inner());
+        let _off = ScopedEnv::set("UNITY_CLI_LSP_MODE", "off");
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let _root = ScopedEnv::set("UNITY_PROJECT_ROOT", root.to_str().unwrap());
+        let call = |name, args| maybe_execute_local_tool(name, &args).unwrap().unwrap();
+
+        write_file(
+            &root.join("Assets/A.cs"),
+            "public class A {}\npublic class B {}",
+        );
+        write_file(&root.join("Library/PackageCache/P.cs"), "class P {}");
+        let result = call(
+            "build_index",
+            json!({"scope":"assets","excludePackageCache":true,"outputPath":"Library/wanted.json"}),
+        );
+        assert_eq!(result["indexedFiles"], 1);
+        assert_eq!(result["indexedSymbols"], 2);
+        assert!(root.join("Library/wanted.json").is_file());
+    }
+
+    #[test]
     fn build_index_and_find_symbol_roundtrip() {
         let _guard = env_lock().lock().expect("lock should succeed");
         let _lsp_off = ScopedEnv::set("UNITY_CLI_LSP_MODE", "off");
@@ -1913,6 +1974,37 @@ mod tests {
             .any(|result| result["path"].as_str().unwrap_or("").starts_with("Assets/")));
 
         std::env::remove_var("UNITY_PROJECT_ROOT");
+    }
+
+    #[test]
+    fn incremental_index_preserves_corruption_and_removes_moved_symbols() {
+        let _guard = env_lock().lock().unwrap_or_else(|p| p.into_inner());
+        let _off = ScopedEnv::set("UNITY_CLI_LSP_MODE", "off");
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let _root = ScopedEnv::set("UNITY_PROJECT_ROOT", root.to_str().unwrap());
+        let call = |name, args| maybe_execute_local_tool(name, &args).unwrap().unwrap();
+
+        write_file(&root.join("Assets/A.cs"), "public class A {}");
+        write_file(&root.join("Assets/B.cs"), "public class B {}");
+        let update = || call("update_index", json!({"paths":["Assets/A.cs"]}));
+        update();
+        assert_eq!(call("get_index_status", json!({}))["ready"], false);
+        let cache = super::index_file_path(root);
+        write_file(&cache, "broken");
+        assert_eq!(update()["error"], "index_corrupted");
+        assert_eq!(std::fs::read_to_string(cache).unwrap(), "broken");
+        call("build_index", json!({}));
+        std::fs::rename(root.join("Assets/A.cs"), root.join("Assets/C.cs")).unwrap();
+        let moved = call(
+            "update_index",
+            json!({"paths":["Assets/A.cs","Assets/C.cs"]}),
+        );
+        assert_eq!(moved["success"], true);
+        assert_eq!(call("get_index_status", json!({}))["indexedFiles"], 2);
+        let hits = call("find_symbol", json!({"name":"A","exact":true}));
+        assert_eq!(hits["total"], 1);
+        assert!(hits.to_string().contains("Assets/C.cs"));
     }
 
     #[test]
