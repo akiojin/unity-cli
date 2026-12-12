@@ -1096,7 +1096,9 @@ async fn call_remote_tool_with_timing(
                 }),
             ));
         }
-        Err(error) if error.is_transport() => {
+        Err(error)
+            if error.can_fallback(get_tool_spec(tool_name).is_some_and(|spec| !spec.mutating)) =>
+        {
             tracing::warn!(
                 error = %format!("{error:#}"),
                 host = %config.host,
@@ -1222,9 +1224,12 @@ async fn execute_batch(cli: &Cli, json_str: Option<&str>, use_stdin: bool) -> Re
         })
     {
         let config = RuntimeConfig::from_overrides(&runtime_overrides_from_cli(cli))?;
+        let read_only = commands
+            .iter()
+            .all(|item| get_tool_spec(&item.tool).is_some_and(|spec| !spec.mutating));
         match unityd::try_batch(commands, &config).await {
             Ok(value) => return Ok(value),
-            Err(error) if error.is_transport() => {
+            Err(error) if error.can_fallback(read_only) => {
                 tracing::warn!(
                     error = %format!("{error:#}"),
                     host = %config.host,
@@ -1812,6 +1817,70 @@ mod tests {
         .unwrap();
         assert_eq!(value["fallback"], "os");
         server.abort();
+    }
+
+    #[test]
+    fn lost_unityd_responses_never_replay_mutations() {
+        use std::io::{BufRead, Write};
+        let guard = crate::test_env::env_lock()
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        let _environment = crate::test_env::TestEnvironment::new(&guard);
+        let temp = tempfile::tempdir().unwrap();
+        let _tools = EnvVarGuard::set("UNITY_CLI_TOOLS_ROOT", temp.path().to_str().unwrap());
+        #[cfg(unix)]
+        let listener = std::os::unix::net::UnixListener::bind(
+            crate::daemon::runtime::DaemonRuntimePaths::new("unityd")
+                .unwrap()
+                .socket_file()
+                .unwrap(),
+        )
+        .unwrap();
+        #[cfg(not(unix))]
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        #[cfg(not(unix))]
+        let _port = EnvVarGuard::set(
+            "UNITY_CLI_UNITYD_PORT",
+            &listener.local_addr().unwrap().port().to_string(),
+        );
+
+        let daemon = std::thread::spawn(move || {
+            let mut creates = 0;
+            for reply in ["", "invalid\n"] {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut line = String::new();
+                std::io::BufReader::new(&stream)
+                    .read_line(&mut line)
+                    .unwrap();
+                creates += line.matches("create_gameobject").count();
+                stream.write_all(reply.as_bytes()).unwrap();
+            }
+            creates
+        });
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let (single, batch, direct_calls) = runtime.block_on(async {
+            let (port, server) = spawn_mock_bridge(1).await;
+            let mut cli = cli_for(Command::System {
+                command: SystemCommand::Ping { message: None },
+            });
+            cli.host = Some("127.0.0.1".into());
+            cli.port = Some(port);
+            let single = execute_tool(&cli, "create_gameobject", json!({"name":"Once"})).await;
+            let batch = super::execute_batch(&cli,
+                Some(r#"[{"tool":"ping","params":{}},{"tool":"create_gameobject","params":{"name":"Once"}}]"#),
+                false).await;
+            let direct_calls = server.is_finished();
+            server.abort();
+            (single, batch, direct_calls)
+        });
+        assert!(!direct_calls, "a request was replayed via direct TCP");
+        for result in [single, batch] {
+            assert!(result.unwrap_err().to_string().contains("outcome unknown"));
+        }
+        assert_eq!(daemon.join().unwrap(), 2);
     }
 
     #[cfg(unix)]
