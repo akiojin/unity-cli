@@ -19,6 +19,11 @@ namespace UnityCliBridge.Core
         private static DateTime lastEditorStateQueryTime = DateTime.MinValue;
         private static object lastEditorStateData = null;
 
+        static BridgeCommandRouter()
+        {
+            PlayModeHandler.StateChanged += () => lastEditorStateData = null;
+        }
+
         private delegate Task<string> CommandHandler(Command command);
 
         private static readonly IReadOnlyDictionary<string, CommandHandler> Handlers =
