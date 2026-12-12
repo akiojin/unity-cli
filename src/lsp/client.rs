@@ -679,8 +679,10 @@ fn handle_build_index(
     params: &Value,
 ) -> Result<Value> {
     let mut request_params = serde_json::Map::new();
-    if let Some(output_path) = params.get("outputPath") {
-        request_params.insert("outputPath".to_string(), output_path.clone());
+    for key in ["outputPath", "scope", "excludePackageCache"] {
+        if let Some(value) = params.get(key) {
+            request_params.insert(key.to_string(), value.clone());
+        }
     }
 
     let result = session.request("unitycli/buildCodeIndex", Value::Object(request_params))?;
@@ -696,8 +698,9 @@ fn handle_build_index(
 
     let mut response = json!({
         "success": success,
-        "indexedFiles": count,
-        "indexedSymbols": count,
+        "indexedFiles": result.get("indexedFiles"),
+        "indexedSymbols": result["indexedSymbols"].as_u64().unwrap_or(count),
+        "skipped": result.get("skipped").cloned().unwrap_or(json!([])),
         "generatedAtEpochMs": now_epoch_ms(),
         "backend": "lsp"
     });
@@ -1795,7 +1798,7 @@ while True:
             {"path":"Assets/Scripts/UserB.cs","line":7,"column":2,"snippet":"Player p;"}
         ]})
     elif method == "unitycli/buildCodeIndex":
-        send_message({"jsonrpc":"2.0","id":message_id,"result":{"success":True,"count":3,"outputPath":OUTPUT_PATH}})
+        send_message({"jsonrpc":"2.0","id":message_id,"result":{"success":True,"count":4,"indexedFiles":3,"indexedSymbols":4,"outputPath":OUTPUT_PATH}})
     elif method == "unitycli/validateTextEdits":
         send_message({"jsonrpc":"2.0","id":message_id,"result":{"diagnostics":[{"severity":"warning","message":"sample"}]}})
     elif method in ("unitycli/renameByNamePath","unitycli/replaceSymbolBody","unitycli/insertBeforeSymbol","unitycli/insertAfterSymbol","unitycli/removeSymbol","unitycli/writeCSharpFile","unitycli/createCSharpFile","unitycli/applyCSharpEdits"):
