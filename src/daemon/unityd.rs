@@ -65,6 +65,8 @@ pub struct DaemonToolCall {
 pub enum DaemonCallError {
     #[error(transparent)]
     Transport(#[from] anyhow::Error),
+    #[error("unityd request outcome unknown: {0:#}. Check Unity state before retrying")]
+    OutcomeUnknown(#[source] anyhow::Error),
     #[error("unityd request failed: {0}")]
     RequestFailed(String),
     #[error(transparent)]
@@ -74,6 +76,10 @@ pub enum DaemonCallError {
 impl DaemonCallError {
     pub fn is_transport(&self) -> bool {
         matches!(self, Self::Transport(_))
+    }
+
+    pub fn can_fallback(&self, read_only: bool) -> bool {
+        self.is_transport() || (read_only && matches!(self, Self::OutcomeUnknown(_)))
     }
 }
 
@@ -438,7 +444,8 @@ pub async fn try_call_tool_with_timing(
             port: config.port,
             timeout_ms: config.timeout.as_millis() as u64,
         },
-    )?;
+    )
+    .map_err(DaemonCallError::OutcomeUnknown)?;
 
     if response.ok {
         return Ok(DaemonToolCall {
@@ -475,7 +482,8 @@ pub async fn try_batch(
             port: config.port,
             timeout_ms: config.timeout.as_millis() as u64,
         },
-    )?;
+    )
+    .map_err(DaemonCallError::OutcomeUnknown)?;
 
     tracing::debug!(
         route = "daemon",
@@ -1245,6 +1253,10 @@ mod tests {
     fn daemon_call_error_classification() {
         let transport = DaemonCallError::Transport(anyhow!("socket closed"));
         assert!(transport.is_transport());
+        assert!(transport.can_fallback(false));
+        let unknown = DaemonCallError::OutcomeUnknown(anyhow!("empty reply"));
+        assert!(unknown.can_fallback(true));
+        assert!(!unknown.can_fallback(false));
 
         let request_failed = DaemonCallError::RequestFailed("tool failed".to_string());
         assert!(!request_failed.is_transport());

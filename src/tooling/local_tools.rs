@@ -304,7 +304,11 @@ fn local_get_symbols(params: &Value) -> Result<Value> {
 }
 
 fn local_build_index(params: &Value) -> Result<Value> {
-    let root = project_root()?;
+    build_search_cache(project_root()?, params)
+}
+
+// The v1 files map remains authoritative. Legacy Roslyn entries are export-only.
+pub(crate) fn build_search_cache(root: PathBuf, params: &Value) -> Result<Value> {
     let exclude_package_cache = params
         .get("excludePackageCache")
         .and_then(Value::as_bool)
