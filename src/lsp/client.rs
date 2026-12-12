@@ -80,6 +80,11 @@ pub fn maybe_execute(
     match (mode, result) {
         (_, Ok(value)) => Some(Ok(value)),
         (LspMode::Required, Err(error)) => Some(Err(error)),
+        (LspMode::Auto, Err(error))
+            if applies_edit(tool_name, params) && !error.is::<lspd::NotSent>() =>
+        {
+            Some(Err(error))
+        }
         (LspMode::Auto, Err(_)) => None,
         (LspMode::Off, _) => None,
     }
@@ -267,12 +272,30 @@ fn spawn_background_install() -> Result<()> {
     Ok(())
 }
 
+fn applies_edit(tool_name: &str, params: &Value) -> bool {
+    match tool_name {
+        "write_csharp_file" | "create_csharp_file" | "apply_csharp_edits" => {
+            params.get("apply").and_then(Value::as_bool).unwrap_or(true)
+        }
+        "rename_symbol"
+        | "replace_symbol_body"
+        | "insert_before_symbol"
+        | "insert_after_symbol"
+        | "remove_symbol" => get_apply(params),
+        _ => false,
+    }
+}
+
 fn execute_via_daemon(tool_name: &str, params: &Value, project_root: &Path) -> Result<Value> {
     let _ = lsp_manager::ensure_local(false)?;
 
     match lspd::call_tool(tool_name, params, project_root) {
         Ok(value) => Ok(value),
-        Err(first_error) if is_daemon_transport_error(&first_error) => {
+        Err(first_error)
+            if first_error.is::<lspd::NotSent>()
+                || (!applies_edit(tool_name, params)
+                    && is_daemon_transport_error(&first_error)) =>
+        {
             let _ = lspd::start_background()?;
             lspd::call_tool(tool_name, params, project_root)
         }
@@ -281,7 +304,7 @@ fn execute_via_daemon(tool_name: &str, params: &Value, project_root: &Path) -> R
 }
 
 fn is_daemon_transport_error(error: &anyhow::Error) -> bool {
-    let text = error.to_string().to_ascii_lowercase();
+    let text = format!("{error:#}").to_ascii_lowercase();
     [
         "failed to connect",
         "connection refused",
@@ -300,6 +323,11 @@ pub fn execute_direct(tool_name: &str, params: &Value, project_root: &Path) -> R
         Ok(value) => Ok(value),
         Err(error) if is_retryable_session_error(&error) => {
             reset_cached_session();
+            if applies_edit(tool_name, params) {
+                return Err(
+                    error.context("LSP edit outcome unknown. Check the file before retrying")
+                );
+            }
             execute_once(tool_name, params, project_root)
         }
         Err(error) => Err(error),
@@ -377,6 +405,9 @@ fn is_retryable_session_error(error: &anyhow::Error) -> bool {
         "lsp process ended before response",
         "lsp request timed out",
         "failed to write lsp",
+        "failed to flush lsp",
+        "lsp response missing",
+        "lsp response contained null",
         "failed to read lsp",
         "broken pipe",
         "connection reset",
@@ -568,7 +599,8 @@ fn handle_find_refs(
 
     let response = session.request(
         "unitycli/referencesByName",
-        json!({ "name": name, "scope": scope }),
+        json!({ "name": name, "scope": scope,
+            "snippetContext": params["snippetContext"].as_u64().unwrap_or(1).min(20) }),
     )?;
     let mut refs = response.as_array().cloned().unwrap_or_default();
 
@@ -591,16 +623,15 @@ fn handle_find_refs(
     let mut truncated = false;
     let mut last_path: Option<String> = None;
 
+    let mut seen = BTreeMap::<String, usize>::new();
     for item in refs {
         let Some(path) = ref_path(project_root, &item, session.file_uri_encoding) else {
             continue;
         };
 
-        if let Some(cursor) = start_after {
-            if path.as_str() <= cursor {
-                continue;
-            }
-        }
+        let Some(offset) = crate::local_tools::reference_offset(start_after, &path) else {
+            continue;
+        };
 
         if !path_matches_scope(&path, &scope) {
             continue;
@@ -612,15 +643,17 @@ fn handle_find_refs(
             }
         }
 
+        let ordinal = seen.entry(path.clone()).or_default();
+        *ordinal += 1;
+        if *ordinal <= offset || *ordinal > max_matches_per_file {
+            continue;
+        }
         if total >= page_size {
             truncated = true;
             break;
         }
 
         let refs_for_file = grouped.entry(path.clone()).or_default();
-        if refs_for_file.len() >= max_matches_per_file {
-            continue;
-        }
 
         let line = item.get("line").and_then(Value::as_u64).unwrap_or(1) as usize;
         let column = item.get("column").and_then(Value::as_u64).unwrap_or(1) as usize;
@@ -630,23 +663,26 @@ fn handle_find_refs(
             .unwrap_or("")
             .to_string();
 
-        let entry = json!({
+        let mut entry = json!({
             "line": line,
             "column": column,
             "snippet": snippet
         });
 
+        if item["snippetTruncated"] == true {
+            entry["snippetTruncated"] = json!(true);
+        }
         let entry_bytes = serde_json::to_vec(&entry)
             .context("Failed to serialize LSP reference entry")?
             .len();
-        if bytes + entry_bytes > max_bytes {
+        if total > 0 && bytes + entry_bytes > max_bytes {
             truncated = true;
             break;
         }
 
         bytes += entry_bytes;
         total += 1;
-        last_path = Some(path);
+        last_path = Some(format!("{path}#{ordinal}"));
         refs_for_file.push(entry);
     }
 
@@ -679,8 +715,10 @@ fn handle_build_index(
     params: &Value,
 ) -> Result<Value> {
     let mut request_params = serde_json::Map::new();
-    if let Some(output_path) = params.get("outputPath") {
-        request_params.insert("outputPath".to_string(), output_path.clone());
+    for key in ["outputPath", "scope", "excludePackageCache"] {
+        if let Some(value) = params.get(key) {
+            request_params.insert(key.to_string(), value.clone());
+        }
     }
 
     let result = session.request("unitycli/buildCodeIndex", Value::Object(request_params))?;
@@ -696,8 +734,9 @@ fn handle_build_index(
 
     let mut response = json!({
         "success": success,
-        "indexedFiles": count,
-        "indexedSymbols": count,
+        "indexedFiles": result.get("indexedFiles"),
+        "indexedSymbols": result["indexedSymbols"].as_u64().unwrap_or(count),
+        "skipped": result.get("skipped").cloned().unwrap_or(json!([])),
         "generatedAtEpochMs": now_epoch_ms(),
         "backend": "lsp"
     });
@@ -706,6 +745,12 @@ fn handle_build_index(
         response["indexPath"] = Value::String(index_path);
     }
 
+    if success {
+        let mut cache = crate::local_tools::build_search_cache(project_root.to_owned(), params)?;
+        cache["backend"] = json!("lsp");
+        cache["outputPath"] = response["indexPath"].take();
+        response = cache;
+    }
     response["raw"] = result;
     Ok(response)
 }
@@ -1791,11 +1836,16 @@ while True:
     elif method == "unitycli/referencesByName":
         assert "scope" in message["params"], "reference query must forward its scope"
         send_message({"jsonrpc":"2.0","id":message_id,"result":[
+            {"path":PLAYER_URI,"line":3,"column":2,"snippet":"Player p;"},
             {"path":PLAYER_URI,"line":4,"column":8,"snippet":"var a = new Player();"},
             {"path":"Assets/Scripts/UserB.cs","line":7,"column":2,"snippet":"Player p;"}
         ]})
     elif method == "unitycli/buildCodeIndex":
-        send_message({"jsonrpc":"2.0","id":message_id,"result":{"success":True,"count":3,"outputPath":OUTPUT_PATH}})
+        send_message({"jsonrpc":"2.0","id":message_id,"result":{"success":True,"count":4,"indexedFiles":3,"indexedSymbols":4,"outputPath":OUTPUT_PATH}})
+    elif method == "unitycli/insertAfterSymbol" and os.getenv("FAKE_LSP_DROP_AFTER_SAVE"):
+        with open(os.environ["FAKE_LSP_DROP_AFTER_SAVE"], "a") as output:
+            output.write(message["params"]["text"])
+        sys.exit(0)
     elif method == "unitycli/validateTextEdits":
         send_message({"jsonrpc":"2.0","id":message_id,"result":{"diagnostics":[{"severity":"warning","message":"sample"}]}})
     elif method in ("unitycli/renameByNamePath","unitycli/replaceSymbolBody","unitycli/insertBeforeSymbol","unitycli/insertAfterSymbol","unitycli/removeSymbol","unitycli/writeCSharpFile","unitycli/createCSharpFile","unitycli/applyCSharpEdits"):
@@ -2240,14 +2290,118 @@ while True:
         .expect("find_refs should succeed");
         assert_eq!(refs["success"], true);
         assert_eq!(refs["truncated"], true);
+        for (size, bytes) in [(1, 65536), (50, 128)] {
+            let args = json!({"name":"Player","pageSize":size,"maxBytes":bytes,"startAfter":refs["cursor"]});
+            let next = execute_direct("find_refs", &args, project_dir.path()).unwrap();
+            assert_eq!(next["results"][0]["references"][0]["line"], 4);
+        }
         assert!(refs.get("cursor").is_some());
 
         let index = execute_direct("build_index", &json!({}), project_dir.path())
             .expect("build_index should succeed");
         assert_eq!(index["success"], true);
-        assert_eq!(index["indexedFiles"], 3);
+        let _root = EnvVarGuard::set("UNITY_PROJECT_ROOT", project_dir.path().to_str().unwrap());
+        let _off = EnvVarGuard::set("UNITY_CLI_LSP_MODE", "off");
+        let offline = |name, args| {
+            crate::local_tools::maybe_execute_local_tool(name, &args)
+                .unwrap()
+                .unwrap()
+        };
+        let status = offline("get_index_status", json!({}));
+        assert_eq!(status["ready"], true);
+        assert_eq!(status["indexPath"], index["indexPath"]);
+        assert_eq!(index["outputPath"], "Library/cache/index.json");
+        assert_eq!(offline("find_symbol", json!({"name":"Player"}))["total"], 1);
+        assert_eq!(
+            offline(
+                "update_index",
+                json!({"paths":["Assets/Scripts/Player.cs"]})
+            )["success"],
+            true
+        );
         assert_eq!(index["backend"], "lsp");
         reset_cached_session();
+    }
+
+    #[test]
+    fn retry_policy_respects_edit_defaults_and_previews() {
+        for tool in [
+            "write_csharp_file",
+            "create_csharp_file",
+            "apply_csharp_edits",
+        ] {
+            assert!(super::applies_edit(tool, &json!({})));
+            assert!(!super::applies_edit(tool, &json!({"apply":false})));
+        }
+        for tool in [
+            "insert_after_symbol",
+            "insert_before_symbol",
+            "replace_symbol_body",
+            "rename_symbol",
+            "remove_symbol",
+        ] {
+            assert!(!super::applies_edit(tool, &json!({})));
+            assert!(super::applies_edit(tool, &json!({"apply":true})));
+        }
+        assert!(!super::applies_edit("get_symbols", &json!({"apply":true})));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn lost_daemon_write_response_cannot_fall_back_to_direct() {
+        use std::io::BufRead;
+        let _guard = env_lock().lock().unwrap_or_else(|p| p.into_inner());
+        let tools = tempdir().unwrap();
+        setup_fake_lsp_server(tools.path());
+        let _tools = EnvVarGuard::set("UNITY_CLI_TOOLS_ROOT", tools.path().to_str().unwrap());
+        let _mode = EnvVarGuard::set("UNITY_CLI_LSP_MODE", "auto");
+        let socket = crate::daemon::runtime::DaemonRuntimePaths::new("lspd")
+            .unwrap()
+            .socket_file()
+            .unwrap();
+        fs::create_dir_all(socket.parent().unwrap()).unwrap();
+        let listener = std::os::unix::net::UnixListener::bind(socket).unwrap();
+        let server = std::thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let mut line = String::new();
+            BufReader::new(stream).read_line(&mut line).unwrap();
+            assert!(line.contains("write_csharp_file"));
+        });
+        let params = json!({"relative":"Assets/Player.cs","newText":"class Player {}"});
+        let error = maybe_execute("write_csharp_file", &params, tools.path())
+            .expect("must not fall back to direct execution")
+            .unwrap_err();
+        assert!(error.to_string().contains("outcome unknown"));
+        server.join().unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn lost_insert_response_does_not_repeat_save() {
+        let _guard = env_lock().lock().unwrap_or_else(|p| p.into_inner());
+        reset_cached_session();
+        let tools = tempdir().unwrap();
+        let project = tempdir().unwrap();
+        let file = project.path().join("Assets/Player.cs");
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(&file, "class Player { void Move() {} }").unwrap();
+        setup_fake_lsp_server(tools.path());
+        let _tools = EnvVarGuard::set("UNITY_CLI_TOOLS_ROOT", tools.path().to_str().unwrap());
+        let _uri = EnvVarGuard::set("FAKE_LSP_PLAYER_URI", &file_uri(&file, true).unwrap());
+        let _output = EnvVarGuard::set("FAKE_LSP_OUTPUT_PATH", "");
+        let _drop = EnvVarGuard::set("FAKE_LSP_DROP_AFTER_SAVE", file.to_str().unwrap());
+        let error = execute_direct("insert_after_symbol", &json!({
+            "relative":"Assets/Player.cs", "namePath":"Player/Move", "text":"int audit;", "apply":true
+        }), project.path()).unwrap_err();
+        reset_cached_session();
+        assert_eq!(
+            fs::read_to_string(file)
+                .unwrap()
+                .matches("int audit;")
+                .count(),
+            1
+        );
+        assert!(error.to_string().contains("outcome unknown"));
     }
 
     #[cfg(unix)]
