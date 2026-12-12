@@ -5,6 +5,40 @@ using Xunit;
 
 public sealed class RequestRouterTests
 {
+    [Fact]
+    public async Task StdioRepliesOnceToBadRequestsAndContinues()
+    {
+        var start = new System.Diagnostics.ProcessStartInfo("dotnet")
+        {
+            RedirectStandardInput = true, RedirectStandardOutput = true,
+            UseShellExecute = false, CreateNoWindow = true
+        };
+        start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "Server.dll"));
+        using var server = System.Diagnostics.Process.Start(start)!;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var read = server.StandardOutput.ReadToEndAsync(timeout.Token);
+        foreach (var body in new[]
+        {
+            """{"id":1,"method":"initialize","params":{}}""",
+            """{"id":2,"method":"unitycli/referencesByName","params":{"name":"x"}}""",
+            """{"id":"bad","method":"unitycli/renameByNamePath","params":{}}""",
+            """{"method":"unitycli/renameByNamePath","params":{}}""",
+            """{"id":4,"method":"shutdown"}""",
+            """{"method":"exit"}"""
+        })
+        {
+            await server.StandardInput.WriteAsync($"Content-Length: {body.Length}\r\n\r\n{body}");
+        }
+        server.StandardInput.Close();
+        await server.WaitForExitAsync(timeout.Token);
+        var messages = (await read).Split("Content-Length:", StringSplitOptions.RemoveEmptyEntries)
+            .Select(frame => JsonSerializer.Deserialize<JsonElement>(frame.Split("\r\n\r\n")[1])).ToArray();
+        Assert.Equal(4, messages.Length);
+        var bad = Assert.Single(messages.Where(m => m.GetProperty("id").ToString() == "bad"));
+        Assert.Equal(-32602, bad.GetProperty("error").GetProperty("code").GetInt32());
+        Assert.Equal(4, messages.Last().GetProperty("id").GetInt32());
+    }
+
     [Theory]
     [InlineData("workspace/symbol", "query")]
     [InlineData("unitycli/referencesByName", "name")]
