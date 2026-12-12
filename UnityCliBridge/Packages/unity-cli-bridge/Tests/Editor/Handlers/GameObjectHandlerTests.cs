@@ -13,6 +13,20 @@ namespace UnityCliBridge.Tests
     {
         private GameObject _root;
 
+        [Test]
+        public void InactivePathRoundTripsThroughDetailsAndSelection()
+        {
+            var child = new GameObject("Child");
+            child.transform.SetParent(_root.transform);
+            child.SetActive(false);
+            var path = GameObjectHandler.GetGameObjectPath(child);
+            Assert.AreSame(child, GameObjectHandler.FindGameObjectByPath(path));
+            var details = ToJObject(SceneAnalysisHandler.GetGameObjectDetails(new JObject { ["path"] = path }));
+            Assert.AreEqual(path, (string)details["path"]);
+            SelectionHandler.HandleCommand("set", new JObject { ["objectPaths"] = new JArray(details["path"]) });
+            Assert.AreSame(child, Selection.activeGameObject);
+        }
+
         [SetUp]
         public void SetUp()
         {

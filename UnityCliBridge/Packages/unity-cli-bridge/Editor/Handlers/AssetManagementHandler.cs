@@ -260,7 +260,7 @@ namespace UnityCliBridge.Handlers
                 Undo.RegisterCreatedObjectUndo(instance, "Instantiate Prefab");
 
                 // Get the path to the created object
-                string gameObjectPath = GetGameObjectPath(instance);
+                string gameObjectPath = GameObjectHandler.GetGameObjectPath(instance);
 
                 return new
                 {
@@ -1759,20 +1759,6 @@ namespace UnityCliBridge.Handlers
             }
         }
 
-        private static string GetGameObjectPath(GameObject obj)
-        {
-            string path = "/" + obj.name;
-            Transform parent = obj.transform.parent;
-            
-            while (parent != null)
-            {
-                path = "/" + parent.name + path;
-                parent = parent.parent;
-            }
-            
-            return path;
-        }
-
         #endregion
 
         /// <summary>
@@ -1839,7 +1825,7 @@ namespace UnityCliBridge.Handlers
                     {
                         Selection.activeGameObject = focusTransform.gameObject;
                         EditorGUIUtility.PingObject(focusTransform.gameObject);
-                        focusedObjectPath = GetGameObjectPath(focusTransform.gameObject);
+                        focusedObjectPath = GameObjectHandler.GetGameObjectPath(focusTransform.gameObject);
 
                         if (isolateObject)
                         {
@@ -1854,7 +1840,7 @@ namespace UnityCliBridge.Handlers
                     success = true,
                     prefabPath = prefabPath,
                     isInPrefabMode = true,
-                    prefabContentsRoot = GetGameObjectPath(prefabRoot),
+                    prefabContentsRoot = GameObjectHandler.GetGameObjectPath(prefabRoot),
                     focusedObject = focusedObjectPath,
                     wasAlreadyOpen = wasAlreadyOpen,
                     message = wasAlreadyOpen ? "Already editing this prefab" : "Prefab opened in prefab mode"
