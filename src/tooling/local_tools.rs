@@ -12,6 +12,9 @@ use serde_json::{json, Value};
 use walkdir::{DirEntry, WalkDir};
 
 use crate::config::{RuntimeConfig, RuntimeOverrides};
+use crate::lsp::normalize_rel_or_abs_path;
+#[cfg(test)]
+use crate::lsp::normalize_rel_path;
 use crate::transport::UnityClient;
 
 const INDEX_REL_PATH: &str = ".unity/cache/unity-cli/symbol-index.json";
@@ -107,8 +110,7 @@ fn local_read(params: &Value) -> Result<Value> {
         .clamp(1, 1000);
 
     let root = project_root()?;
-    let rel = normalize_rel_path(path)
-        .ok_or_else(|| anyhow!("path must start with Assets/ or Packages/"))?;
+    let rel = normalize_rel_or_abs_path(&root, path)?;
     let abs = resolve_existing_project_path(&root, &rel)?;
     let content = fs::read_to_string(&abs)
         .with_context(|| format!("Failed to read file: {}", abs.display()))?;
@@ -146,8 +148,7 @@ fn local_search(params: &Value) -> Result<Value> {
     let search_root = params.get("path").and_then(Value::as_str);
 
     let roots = if let Some(raw_rel) = search_root {
-        let rel = normalize_rel_path(raw_rel)
-            .ok_or_else(|| anyhow!("path must start with Assets/ or Packages/"))?;
+        let rel = normalize_rel_or_abs_path(&root, raw_rel)?;
         vec![resolve_candidate_project_path(&root, &rel)?]
     } else {
         vec![root.join("Assets"), root.join("Packages")]
@@ -268,8 +269,7 @@ fn local_get_symbols(params: &Value) -> Result<Value> {
         .get("path")
         .and_then(Value::as_str)
         .ok_or_else(|| anyhow!("get_symbols requires `path`"))?;
-    let rel = normalize_rel_path(path)
-        .ok_or_else(|| anyhow!("path must start with Assets/ or Packages/"))?;
+    let rel = normalize_rel_or_abs_path(&root, path)?;
 
     if !rel.to_ascii_lowercase().ends_with(".cs") {
         return Err(anyhow!("Only .cs files are supported"));
@@ -961,12 +961,9 @@ fn local_create_class(params: &Value) -> Result<Value> {
     let root = project_root()?;
 
     let rel_path = if let Some(p) = path_override {
-        let normalized = normalize_rel_path(p)
-            .ok_or_else(|| anyhow!("path must start with Assets/ or Packages/"))?;
-        normalized
+        normalize_rel_or_abs_path(&root, p)?
     } else {
-        let normalized_folder = normalize_rel_path(folder)
-            .ok_or_else(|| anyhow!("folder must start with Assets/ or Packages/"))?;
+        let normalized_folder = normalize_rel_or_abs_path(&root, folder)?;
         format!("{normalized_folder}/{name}.cs")
     };
 
@@ -1069,59 +1066,6 @@ fn resolve_candidate_project_path(root: &Path, rel: &str) -> Result<PathBuf> {
         return Err(anyhow!("path must not include `..`"));
     }
     Ok(root.join(rel_path))
-}
-
-fn normalize_rel_or_abs_path(root: &Path, raw: &str) -> Result<String> {
-    let path = Path::new(raw);
-    if path.is_absolute() {
-        let root_canon = root
-            .canonicalize()
-            .with_context(|| format!("Failed to resolve project root: {}", root.display()))?;
-
-        let rel = if let Ok(canon_path) = path.canonicalize() {
-            canon_path.strip_prefix(&root_canon).ok().map(PathBuf::from)
-        } else {
-            path.strip_prefix(&root_canon).ok().map(PathBuf::from)
-        }
-        .ok_or_else(|| anyhow!("path must be under project root"))?;
-
-        let rel_text = rel.to_string_lossy().replace('\\', "/");
-        return normalize_rel_path(&rel_text)
-            .ok_or_else(|| anyhow!("path must start with Assets/ or Packages/"));
-    }
-
-    normalize_rel_path(raw).ok_or_else(|| anyhow!("path must start with Assets/ or Packages/"))
-}
-
-fn normalize_rel_path(raw: &str) -> Option<String> {
-    let mut normalized = raw.trim().replace('\\', "/");
-    while normalized.starts_with("./") {
-        normalized = normalized[2..].to_string();
-    }
-    normalized = normalized.trim_start_matches('/').to_string();
-
-    let prefixes = ["Assets/", "Packages/", "Library/PackageCache/"];
-    if let Some(start) = prefixes
-        .iter()
-        .filter_map(|prefix| normalized.find(prefix))
-        .min()
-    {
-        normalized = normalized[start..].to_string();
-    }
-
-    if !prefixes.iter().any(|prefix| normalized.starts_with(prefix)) {
-        return None;
-    }
-
-    let parts = normalized
-        .split('/')
-        .filter(|part| !part.is_empty())
-        .collect::<Vec<_>>();
-    if parts.contains(&"..") {
-        return None;
-    }
-
-    Some(parts.join("/"))
 }
 
 fn collect_cs_files(root: &Path, dirs: &[PathBuf]) -> Vec<(String, PathBuf)> {
@@ -2108,6 +2052,25 @@ mod tests {
             .contains("Invalid class name"));
 
         std::env::remove_var("UNITY_PROJECT_ROOT");
+    }
+
+    #[test]
+    fn rejects_misleading_file_paths() {
+        let project = tempfile::tempdir().unwrap();
+        let other = tempfile::tempdir().unwrap();
+        for root in [project.path(), other.path()] {
+            write_file(&root.join("Assets/First.cs"), "class First {}");
+        }
+        let resolve = |path: &std::path::Path| {
+            normalize_rel_or_abs_path(project.path(), path.to_str().unwrap())
+        };
+        assert!(resolve(&other.path().join("Assets/First.cs")).is_err());
+        assert_eq!(
+            resolve(&project.path().join("Assets/New.cs")).unwrap(),
+            "Assets/New.cs"
+        );
+        assert!(normalize_rel_path("OtherAssets/First.cs").is_none());
+        assert!(normalize_rel_path("Other/Library/PackageCache/X.cs").is_none());
     }
 
     #[test]
