@@ -648,7 +648,7 @@ fn local_find_refs(params: &Value) -> Result<Value> {
                     build_snippet(&lines, idx, snippet_context, MAX_SNIPPET_CHARS);
                 let mut item = json!({
                     "line": idx + 1,
-                    "column": found.start() + 1,
+                    "column": line[..found.start()].encode_utf16().count() + 1,
                     "snippet": snippet
                 });
                 if snippet_truncated {
@@ -2128,6 +2128,24 @@ mod tests {
             "packages"
         ));
         assert!(!path_matches_scope("Assets/Scripts/A.cs", "packages"));
+    }
+
+    #[test]
+    fn reference_utf16_context() {
+        let _guard = env_lock().lock().unwrap_or_else(|p| p.into_inner());
+        let _off = ScopedEnv::set("UNITY_CLI_LSP_MODE", "off");
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let _root = ScopedEnv::set("UNITY_PROJECT_ROOT", root.to_str().unwrap());
+        let call = |name, args| maybe_execute_local_tool(name, &args).unwrap().unwrap();
+
+        let source = "class A {\n int F() { /*例😀*/ return value; }\n}";
+        write_file(&root.join("Assets/A.cs"), source);
+        call("build_index", json!({}));
+        let page = call("find_refs", json!({"name":"value","snippetContext":1}));
+        let hit = &page["results"][0]["references"][0];
+        assert_eq!(hit["column"], 27);
+        assert_eq!(hit["snippet"], source);
     }
 
     #[test]

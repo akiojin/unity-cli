@@ -132,7 +132,9 @@ public sealed class LspRequestRouter
             var symName = root.GetProperty("params").GetProperty("name").GetString() ?? "";
             var scope = root.GetProperty("params").TryGetProperty("scope", out var scopeValue)
                 ? scopeValue.GetString() ?? "all" : "all";
-            var result = await WorkspaceSymbols.ReferencesByNameAsync(symName, scope);
+            int context = root.GetProperty("params").TryGetProperty("snippetContext", out var contextValue)
+                ? Math.Clamp(contextValue.GetInt32(), 0, 20) : 1;
+            var result = await WorkspaceSymbols.ReferencesByNameAsync(symName, scope, context);
             return Response(id, result);
         }
 
