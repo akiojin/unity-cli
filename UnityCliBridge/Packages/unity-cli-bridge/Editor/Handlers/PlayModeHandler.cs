@@ -13,6 +13,29 @@ namespace UnityCliBridge.Handlers
     {
         private static DateTime _lastPlayRequestTime = DateTime.MinValue;
         private static bool _playRequested;
+        private static double _scheduledTime;
+        internal static event Action StateChanged;
+
+        static PlayModeHandler()
+        {
+            EditorApplication.playModeStateChanged += _ => CancelPlayRequest();
+        }
+
+        private static void CancelPlayRequest()
+        {
+            EditorApplication.update -= DelayedEnter;
+            _playRequested = false;
+            _lastPlayRequestTime = DateTime.MinValue;
+            StateChanged?.Invoke();
+        }
+
+        private static void DelayedEnter()
+        {
+            if (!_playRequested || EditorApplication.timeSinceStartup < _scheduledTime) return;
+            CancelPlayRequest();
+            if (!EditorApplication.isPlaying) EditorApplication.isPlaying = true;
+        }
+
         public static JObject HandleCommand(string command, JObject parameters)
         {
             try
@@ -38,13 +61,18 @@ namespace UnityCliBridge.Handlers
             }
         }
 
+        private static JObject ReadCompilationState()
+        {
+            var options = new JObject { ["includeMessages"] = true, ["maxMessages"] = 100 };
+            return JObject.FromObject(CompilationHandler.GetCompilationState(options));
+        }
+
         private static JObject HandlePlay(JObject parameters)
         {
             try
             {
                 // Pre-check: if compiling or there are compile errors, return immediately with reason
-                var preCompParams = new JObject { ["includeMessages"] = true, ["maxMessages"] = 100 };
-                var preComp = CompilationHandler.GetCompilationState(preCompParams) as JObject;
+                var preComp = ReadCompilationState();
                 bool preCompiling = EditorApplication.isCompiling;
                 int preErrors = preComp?["errorCount"]?.ToObject<int?>() ?? 0;
                 if (preCompiling || preErrors > 0)
@@ -66,8 +94,7 @@ namespace UnityCliBridge.Handlers
                 string message;
                 if (!EditorApplication.isPlaying)
                 {
-                    _playRequested = true;
-                    _lastPlayRequestTime = DateTime.UtcNow;
+                    CancelPlayRequest();
                     int delayMs = parameters["delayMs"]?.ToObject<int?>() ?? 300;
                     if (delayMs <= 0)
                     {
@@ -76,17 +103,11 @@ namespace UnityCliBridge.Handlers
                     }
                     else
                     {
-                        double target = EditorApplication.timeSinceStartup + (delayMs / 1000.0);
+                        _playRequested = true;
+                        _lastPlayRequestTime = DateTime.UtcNow;
+                        _scheduledTime = EditorApplication.timeSinceStartup + delayMs / 1000.0;
                         EditorApplication.update += DelayedEnter;
                         message = $"Play mode scheduled in {delayMs}ms";
-                        void DelayedEnter()
-                        {
-                            if (EditorApplication.timeSinceStartup >= target)
-                            {
-                                EditorApplication.update -= DelayedEnter;
-                                if (!EditorApplication.isPlaying) EditorApplication.isPlaying = true;
-                            }
-                        }
                     }
                 }
                 else
@@ -125,6 +146,7 @@ namespace UnityCliBridge.Handlers
         {
             try
             {
+                CancelPlayRequest();
                 string message;
                 if (EditorApplication.isPlaying)
                 {
@@ -179,8 +201,7 @@ namespace UnityCliBridge.Handlers
                 var diag = new JObject();
                 bool isCompiling = EditorApplication.isCompiling;
                 bool isUpdating = EditorApplication.isUpdating;
-                var compParams = new JObject { ["includeMessages"] = true, ["maxMessages"] = 100 };
-                var compState = CompilationHandler.GetCompilationState(compParams) as JObject;
+                var compState = ReadCompilationState();
                 int errorCount = compState?["errorCount"]?.ToObject<int?>() ?? 0;
                 string reason = null;
                 if (isCompiling) reason = "compiling";
@@ -190,10 +211,7 @@ namespace UnityCliBridge.Handlers
                 {
                     var sinceMs = (DateTime.UtcNow - _lastPlayRequestTime).TotalMilliseconds;
                     diag["msSincePlayRequested"] = sinceMs;
-                    if (sinceMs > 1500 && errorCount > 0) reason = "compile_errors";
-                    else if (sinceMs > 1500 && isCompiling) reason = "compiling";
-                    else if (sinceMs > 1500 && isUpdating) reason = "updating";
-                    else if (sinceMs > 3000) reason = "unknown_or_blocked";
+                    reason = "scheduled";
                 }
                 diag["reason"] = reason ?? (EditorApplication.isPlaying ? "in_play_mode" : "ready");
                 diag["playRequested"] = _playRequested;

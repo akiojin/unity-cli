@@ -19,6 +19,11 @@ namespace UnityCliBridge.Core
         private static DateTime lastEditorStateQueryTime = DateTime.MinValue;
         private static object lastEditorStateData = null;
 
+        static BridgeCommandRouter()
+        {
+            PlayModeHandler.StateChanged += () => lastEditorStateData = null;
+        }
+
         private delegate Task<string> CommandHandler(Command command);
 
         private static readonly IReadOnlyDictionary<string, CommandHandler> Handlers =
@@ -283,7 +288,7 @@ namespace UnityCliBridge.Core
                 var assetsPath = Path.Combine(projectRoot, "Assets").Replace('\\', '/');
                 var packagesPath = Path.Combine(projectRoot, "Packages").Replace('\\', '/');
                 var workspaceRoot = ResolveWorkspaceRoot(projectRoot);
-                var codeIndexRoot = Path.Combine(workspaceRoot, ".unity", "cache", "code-index").Replace('\\', '/');
+                var codeIndexRoot = Path.Combine(workspaceRoot, ".unity", "cache", "unity-cli").Replace('\\', '/');
                 var info = new
                 {
                     projectRoot,

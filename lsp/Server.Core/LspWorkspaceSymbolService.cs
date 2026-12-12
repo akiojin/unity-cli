@@ -1,3 +1,4 @@
+using System.Text;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis;
 
@@ -82,7 +83,7 @@ public sealed class LspWorkspaceSymbolService
         return results;
     }
 
-    public async Task<object> ReferencesByNameAsync(string name, string scope = "all")
+    public async Task<object> ReferencesByNameAsync(string name, string scope = "all", int context = 1)
     {
         if (string.IsNullOrWhiteSpace(name))
         {
@@ -98,13 +99,20 @@ public sealed class LspWorkspaceSymbolService
                 var text = await File.ReadAllTextAsync(file);
                 var tree = CSharpSyntaxTree.ParseText(text);
                 var root = await tree.GetRootAsync();
+                var normalized = text.Replace("\r\n", "\n");
+                var lines = (normalized.EndsWith('\n') ? normalized[..^1] : normalized).Split('\n');
                 foreach (var id in root.DescendantTokens().Where(token => token.IsKind(SyntaxKind.IdentifierToken) && token.ValueText == name))
                 {
                     var span = id.GetLocation().GetLineSpan();
                     var lineIdx = span.StartLinePosition.Line;
                     var col = span.StartLinePosition.Character + 1;
-                    var snippet = GetLine(text, lineIdx).Trim();
-                    list.Add(new { path = LspPathUtilities.ToRel(file, _rootDir), line = lineIdx + 1, column = col, snippet });
+                    var start = Math.Max(0, lineIdx - context);
+                    var end = Math.Min(lines.Length, lineIdx + context + 1);
+                    var snippet = string.Join("\n", lines, start, end - start);
+                    var snippetTruncated = snippet.EnumerateRunes().Take(401).Count() > 400;
+                    if (snippetTruncated)
+                        snippet = string.Concat(snippet.EnumerateRunes().Take(400)) + "...";
+                    list.Add(new { path = LspPathUtilities.ToRel(file, _rootDir), line = lineIdx + 1, column = col, snippet, snippetTruncated });
                 }
             }
             catch
@@ -113,21 +121,5 @@ public sealed class LspWorkspaceSymbolService
         }
 
         return list;
-    }
-
-    private static string GetLine(string text, int zeroBasedLine)
-    {
-        var sr = new StringReader(text);
-        string? line;
-        var i = 0;
-        while ((line = sr.ReadLine()) != null)
-        {
-            if (i++ == zeroBasedLine)
-            {
-                return line;
-            }
-        }
-
-        return string.Empty;
     }
 }
