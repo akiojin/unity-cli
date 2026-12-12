@@ -32,7 +32,8 @@ public sealed class LspEditService
         if (!File.Exists(full)) return EditResult(false, false, reason: "file_not_found");
         try
         {
-            var handle = await AcquireFileLockAsync(full);
+            var files = EnumerateUnityCsFiles(_rootDir).ToArray();
+            var handle = await _fileLockProvider.AcquireManyAsync(files.Append(full));
             try
             {
             var (text, format) = await LspSourceFile.ReadAsync(full);
@@ -195,28 +196,15 @@ public sealed class LspEditService
             }
 
             TrackRenameChanges(full, text, await CSharpSyntaxTree.ParseText(rewrittenFullText).GetRootAsync());
-            foreach (var file in EnumerateUnityCsFiles(_rootDir))
+            foreach (var file in files)
             {
                 // Member rename is limited to the declaration file; type rename updates across workspace
                 if (isMemberDecl && !string.Equals(file, full, StringComparison.OrdinalIgnoreCase)) continue;
                 if (string.Equals(file, full, StringComparison.OrdinalIgnoreCase)) continue;
-                try
-                {
-                    var fileHandle = await AcquireFileLockAsync(file);
-                    try
-                    {
-                        var (src, fileFormat) = await LspSourceFile.ReadAsync(file);
-                        formatByFile[file] = fileFormat;
-                        var t = CSharpSyntaxTree.ParseText(src);
-                        var r = await t.GetRootAsync();
-                        TrackRenameChanges(file, src, r);
-                    }
-                    finally
-                    {
-                        fileHandle.Dispose();
-                    }
-                }
-                catch { }
+                var (src, fileFormat) = await LspSourceFile.ReadAsync(file);
+                formatByFile[file] = fileFormat;
+                originalByFile[file] = src;
+                TrackRenameChanges(file, src, await CSharpSyntaxTree.ParseText(src).GetRootAsync());
             }
             var changed = updatedFiles
                 .Where(kv => !string.Equals(originalByFile[kv.Key], kv.Value, StringComparison.Ordinal))
@@ -228,24 +216,10 @@ public sealed class LspEditService
             var changedFiles = changed.Select(kv => NormalizeRelative(ToRel(kv.Key, _rootDir))).ToArray();
             if (apply)
             {
-                var filesToLock = updatedFiles.Keys
-                    .Where(file => !string.Equals(file, full, StringComparison.OrdinalIgnoreCase))
-                    .OrderBy(k => k, StringComparer.OrdinalIgnoreCase)
-                    .ToArray();
-                var locks = new List<IDisposable>(filesToLock.Length);
-                try
-                {
-                    foreach (var file in filesToLock)
-                    {
-                        locks.Add(await AcquireFileLockAsync(file));
-                    }
-                    foreach (var kv in updatedFiles)
-                        await LspSourceFile.WriteAsync(kv.Key, kv.Value, formatByFile[kv.Key]);
-                }
-                finally
-                {
-                    foreach (var l in locks) l.Dispose();
-                }
+                if (!await UnchangedAsync(originalByFile))
+                    return EditResult(false, false, reason: "file_changed");
+                foreach (var kv in changed)
+                    await LspSourceFile.WriteAsync(kv.Key, kv.Value, formatByFile[kv.Key]);
                 return EditResult(
                     true,
                     true,
@@ -500,22 +474,11 @@ public sealed class LspEditService
                 reason: "preview_only");
         }
 
-        var locks = new List<IDisposable>(changed.Length);
-        try
-        {
-            foreach (var file in changed.OrderBy(path => path, StringComparer.OrdinalIgnoreCase))
-            {
-                locks.Add(await AcquireFileLockAsync(file));
-            }
-            foreach (var file in changed)
-            {
-                await LspSourceFile.WriteAsync(file, desired[file], formats[file]);
-            }
-        }
-        finally
-        {
-            foreach (var entry in locks) entry.Dispose();
-        }
+        using var locks = await _fileLockProvider.AcquireManyAsync(originals.Keys);
+        if (!await UnchangedAsync(originals))
+            return EditResult(false, false, reason: "file_changed");
+        foreach (var file in changed)
+            await LspSourceFile.WriteAsync(file, desired[file], formats[file]);
 
         return EditResult(true, true, changedFiles: changedFiles, changedSymbols: changedSymbols, diagnostics: diagnostics);
     }
@@ -824,7 +787,9 @@ public sealed class LspEditService
         if (!File.Exists(full)) return EditResult(false, false, reason: "file_not_found");
         try
         {
-            var handle = await AcquireFileLockAsync(full);
+            var files = failOnRefs ? EnumerateUnityCsFiles(_rootDir).ToArray() : Array.Empty<string>();
+            var handle = await _fileLockProvider.AcquireManyAsync(files.Append(full));
+            var snapshots = new Dictionary<string, string>();
             try
             {
             // Locate target declaration first
@@ -842,7 +807,7 @@ public sealed class LspEditService
 
             if (failOnRefs)
             {
-                var check = await CheckRemovalReferencesAsync(full, targetNode, lastSeg);
+                var check = await CheckRemovalReferencesAsync(full, targetNode, lastSeg, files, snapshots);
                 if (check != null) return check;
             }
 
@@ -856,6 +821,9 @@ public sealed class LspEditService
             }
             if (apply)
             {
+                snapshots[full] = original;
+                if (!await UnchangedAsync(snapshots))
+                    return EditResult(false, false, reason: "file_changed");
                 if (removeEmptyFile && string.IsNullOrWhiteSpace(newText))
                 {
                     File.Delete(full);
@@ -892,7 +860,18 @@ public sealed class LspEditService
     }
 
 
-    private async Task<object?> CheckRemovalReferencesAsync(string full, SyntaxNode target, string name)
+    private static async Task<bool> UnchangedAsync(IReadOnlyDictionary<string, string> snapshots)
+    {
+        foreach (var (file, original) in snapshots)
+        {
+            if (!File.Exists(file) || (await LspSourceFile.ReadAsync(file)).Text != original)
+                return false;
+        }
+        return true;
+    }
+
+    private async Task<object?> CheckRemovalReferencesAsync(string full, SyntaxNode target, string name,
+        IEnumerable<string> lockedFiles, IDictionary<string, string> snapshots)
     {
         if (target is FieldDeclarationSyntax field)
             target = field.Declaration.Variables.First(v => v.Identifier.ValueText == name);
@@ -901,12 +880,14 @@ public sealed class LspEditService
         var current = _rootDir;
         try
         {
-            foreach (var file in EnumerateUnityCsFiles(_rootDir))
+            foreach (var file in lockedFiles)
             {
                 if (string.Equals(Path.GetFullPath(file), Path.GetFullPath(full),
                     OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)) continue;
                 current = file;
-                trees.Add(CSharpSyntaxTree.ParseText(await File.ReadAllTextAsync(file), path: file));
+                var (source, _) = await LspSourceFile.ReadAsync(file);
+                snapshots[file] = source;
+                trees.Add(CSharpSyntaxTree.ParseText(source, path: file));
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
