@@ -262,6 +262,23 @@ fn local_symbol_search(tool_name: &str, params: &Value) -> Result<Value> {
         crate::lsp::SearchRoute::Index(fallback) => fallback,
     };
     let mut value = index_search(params)?;
+    if tool_name == "build_index" {
+        if let Some(output) = params
+            .get("outputPath")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+        {
+            let target = root.join(output);
+            if let Some(parent) = target.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            let source = index_file_path(&root);
+            if !target.exists() || target.canonicalize()? != source.canonicalize()? {
+                fs::copy(source, &target)?;
+            }
+            value["outputPath"] = json!(to_rel_project_path(&root, &target));
+        }
+    }
     fallback.annotate(&mut value);
     Ok(value)
 }
@@ -290,7 +307,11 @@ fn local_get_symbols(params: &Value) -> Result<Value> {
 }
 
 fn local_build_index(params: &Value) -> Result<Value> {
-    let root = project_root()?;
+    build_search_cache(project_root()?, params)
+}
+
+// The v1 files map remains authoritative. Legacy Roslyn entries are export-only.
+pub(crate) fn build_search_cache(root: PathBuf, params: &Value) -> Result<Value> {
     let exclude_package_cache = params
         .get("excludePackageCache")
         .and_then(Value::as_bool)
@@ -305,7 +326,7 @@ fn local_build_index(params: &Value) -> Result<Value> {
         "assets" => vec![root.join("Assets")],
         "packages" => vec![root.join("Packages")],
         "embedded" => vec![root.join("Packages")],
-        "library" => vec![root.join("Library/PackageCache")],
+        "library" => Vec::new(),
         _ => vec![root.join("Assets"), root.join("Packages")],
     };
     if !exclude_package_cache && scope != "assets" && scope != "embedded" {
@@ -1863,6 +1884,29 @@ mod tests {
         assert_eq!(value["error"], "index_not_ready");
 
         std::env::remove_var("UNITY_PROJECT_ROOT");
+    }
+
+    #[test]
+    fn build_index_exports_scoped_files() {
+        let _guard = env_lock().lock().unwrap_or_else(|p| p.into_inner());
+        let _off = ScopedEnv::set("UNITY_CLI_LSP_MODE", "off");
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let _root = ScopedEnv::set("UNITY_PROJECT_ROOT", root.to_str().unwrap());
+        let call = |name, args| maybe_execute_local_tool(name, &args).unwrap().unwrap();
+
+        write_file(
+            &root.join("Assets/A.cs"),
+            "public class A {}\npublic class B {}",
+        );
+        write_file(&root.join("Library/PackageCache/P.cs"), "class P {}");
+        let result = call(
+            "build_index",
+            json!({"scope":"assets","excludePackageCache":true,"outputPath":"Library/wanted.json"}),
+        );
+        assert_eq!(result["indexedFiles"], 1);
+        assert_eq!(result["indexedSymbols"], 2);
+        assert!(root.join("Library/wanted.json").is_file());
     }
 
     #[test]
