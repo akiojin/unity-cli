@@ -8,6 +8,13 @@ namespace UnityCliBridge.Tests
     public class PlayModeHandlerTests
     {
         [Test]
+        public void EditorStateExposesCompilationErrorCount()
+        {
+            var state = PlayModeHandler.HandleCommand("get_editor_state", new JObject());
+            Assert.IsNotNull(state.SelectToken("state.playability.compilation.errorCount"));
+        }
+
+        [Test]
         public void GetEditorState_ShouldReturnPlayModeDiagnostics()
         {
             var result = PlayModeHandler.HandleCommand("get_editor_state", new JObject());
