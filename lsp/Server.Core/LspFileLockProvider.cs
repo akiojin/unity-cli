@@ -14,6 +14,27 @@ public sealed class LspFileLockProvider
         return new Releaser(() => sem.Release());
     }
 
+    public async Task<IDisposable> AcquireManyAsync(IEnumerable<string> paths)
+    {
+        var held = new Stack<IDisposable>();
+        void Release()
+        {
+            while (held.TryPop(out var handle)) handle.Dispose();
+        }
+        try
+        {
+            foreach (var path in paths.Distinct(StringComparer.OrdinalIgnoreCase)
+                         .OrderBy(path => path, StringComparer.OrdinalIgnoreCase))
+                held.Push(await AcquireAsync(path));
+            return new Releaser(Release);
+        }
+        catch
+        {
+            Release();
+            throw;
+        }
+    }
+
     private sealed class Releaser : IDisposable
     {
         private readonly Action _release;
