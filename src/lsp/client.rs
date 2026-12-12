@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use anyhow::{anyhow, Context, Result};
 use serde_json::{json, Value};
 
+use super::{normalize_rel_or_abs_path, normalize_rel_path};
 use crate::lsp_manager;
 use crate::lspd;
 
@@ -79,6 +80,11 @@ pub fn maybe_execute(
     match (mode, result) {
         (_, Ok(value)) => Some(Ok(value)),
         (LspMode::Required, Err(error)) => Some(Err(error)),
+        (LspMode::Auto, Err(error))
+            if applies_edit(tool_name, params) && !error.is::<lspd::NotSent>() =>
+        {
+            Some(Err(error))
+        }
         (LspMode::Auto, Err(_)) => None,
         (LspMode::Off, _) => None,
     }
@@ -266,12 +272,30 @@ fn spawn_background_install() -> Result<()> {
     Ok(())
 }
 
+fn applies_edit(tool_name: &str, params: &Value) -> bool {
+    match tool_name {
+        "write_csharp_file" | "create_csharp_file" | "apply_csharp_edits" => {
+            params.get("apply").and_then(Value::as_bool).unwrap_or(true)
+        }
+        "rename_symbol"
+        | "replace_symbol_body"
+        | "insert_before_symbol"
+        | "insert_after_symbol"
+        | "remove_symbol" => get_apply(params),
+        _ => false,
+    }
+}
+
 fn execute_via_daemon(tool_name: &str, params: &Value, project_root: &Path) -> Result<Value> {
     let _ = lsp_manager::ensure_local(false)?;
 
     match lspd::call_tool(tool_name, params, project_root) {
         Ok(value) => Ok(value),
-        Err(first_error) if is_daemon_transport_error(&first_error) => {
+        Err(first_error)
+            if first_error.is::<lspd::NotSent>()
+                || (!applies_edit(tool_name, params)
+                    && is_daemon_transport_error(&first_error)) =>
+        {
             let _ = lspd::start_background()?;
             lspd::call_tool(tool_name, params, project_root)
         }
@@ -280,7 +304,7 @@ fn execute_via_daemon(tool_name: &str, params: &Value, project_root: &Path) -> R
 }
 
 fn is_daemon_transport_error(error: &anyhow::Error) -> bool {
-    let text = error.to_string().to_ascii_lowercase();
+    let text = format!("{error:#}").to_ascii_lowercase();
     [
         "failed to connect",
         "connection refused",
@@ -299,6 +323,11 @@ pub fn execute_direct(tool_name: &str, params: &Value, project_root: &Path) -> R
         Ok(value) => Ok(value),
         Err(error) if is_retryable_session_error(&error) => {
             reset_cached_session();
+            if applies_edit(tool_name, params) {
+                return Err(
+                    error.context("LSP edit outcome unknown. Check the file before retrying")
+                );
+            }
             execute_once(tool_name, params, project_root)
         }
         Err(error) => Err(error),
@@ -351,7 +380,9 @@ fn execute_once(tool_name: &str, params: &Value, project_root: &Path) -> Result<
         "create_csharp_file" => {
             handle_create_csharp_file(&mut cached.session, &canonical_root, params)
         }
-        "apply_csharp_edits" => handle_apply_csharp_edits(&mut cached.session, params),
+        "apply_csharp_edits" => {
+            handle_apply_csharp_edits(&mut cached.session, &canonical_root, params)
+        }
         _ => Err(anyhow!("Unsupported LSP tool: {tool_name}")),
     }
 }
@@ -374,6 +405,9 @@ fn is_retryable_session_error(error: &anyhow::Error) -> bool {
         "lsp process ended before response",
         "lsp request timed out",
         "failed to write lsp",
+        "failed to flush lsp",
+        "lsp response missing",
+        "lsp response contained null",
         "failed to read lsp",
         "broken pipe",
         "connection reset",
@@ -391,8 +425,7 @@ fn handle_get_symbols(
         .get("path")
         .and_then(Value::as_str)
         .ok_or_else(|| anyhow!("get_symbols requires `path`"))?;
-    let rel = normalize_rel_path(path)
-        .ok_or_else(|| anyhow!("path must start with Assets/ or Packages/"))?;
+    let rel = normalize_rel_or_abs_path(project_root, path)?;
 
     if !rel.to_ascii_lowercase().ends_with(".cs") {
         return Err(anyhow!("Only .cs files are supported"));
@@ -708,13 +741,13 @@ fn handle_build_index(
     Ok(response)
 }
 
-fn require_relative_path(params: &Value, tool_name: &str) -> Result<String> {
+fn require_relative_path(project_root: &Path, params: &Value, tool_name: &str) -> Result<String> {
     let path = params
         .get("relative")
         .or_else(|| params.get("path"))
         .and_then(Value::as_str)
         .ok_or_else(|| anyhow!("{tool_name} requires `relative`"))?;
-    normalize_rel_path(path).ok_or_else(|| anyhow!("path must start with Assets/ or Packages/"))
+    normalize_rel_or_abs_path(project_root, path)
 }
 
 fn require_name_path(params: &Value, tool_name: &str) -> Result<String> {
@@ -747,7 +780,7 @@ fn handle_rename_symbol(
     project_root: &Path,
     params: &Value,
 ) -> Result<Value> {
-    let rel = require_relative_path(params, "rename_symbol")?;
+    let rel = require_relative_path(project_root, params, "rename_symbol")?;
     let name_path = require_name_path(params, "rename_symbol")?;
     let new_name = params
         .get("newName")
@@ -778,7 +811,7 @@ fn handle_replace_symbol_body(
     project_root: &Path,
     params: &Value,
 ) -> Result<Value> {
-    let rel = require_relative_path(params, "replace_symbol_body")?;
+    let rel = require_relative_path(project_root, params, "replace_symbol_body")?;
     let name_path = require_name_path(params, "replace_symbol_body")?;
     let body = params
         .get("body")
@@ -815,7 +848,7 @@ fn handle_insert_symbol(
     } else {
         "insert_before_symbol"
     };
-    let rel = require_relative_path(params, tool_name)?;
+    let rel = require_relative_path(project_root, params, tool_name)?;
     let name_path = require_name_path(params, tool_name)?;
     let text = params
         .get("text")
@@ -852,7 +885,7 @@ fn handle_remove_symbol(
     project_root: &Path,
     params: &Value,
 ) -> Result<Value> {
-    let rel = require_relative_path(params, "remove_symbol")?;
+    let rel = require_relative_path(project_root, params, "remove_symbol")?;
     let name_path = require_name_path(params, "remove_symbol")?;
     let apply = get_apply(params);
     let fail_on_references = params.get("failOnReferences").and_then(Value::as_bool);
@@ -881,10 +914,10 @@ fn handle_remove_symbol(
 
 fn handle_write_csharp_file(
     session: &mut LspSession,
-    _project_root: &Path,
+    project_root: &Path,
     params: &Value,
 ) -> Result<Value> {
-    let rel = require_relative_path(params, "write_csharp_file")?;
+    let rel = require_relative_path(project_root, params, "write_csharp_file")?;
     let new_text = params
         .get("newText")
         .and_then(Value::as_str)
@@ -915,10 +948,10 @@ fn handle_write_csharp_file(
 
 fn handle_create_csharp_file(
     session: &mut LspSession,
-    _project_root: &Path,
+    project_root: &Path,
     params: &Value,
 ) -> Result<Value> {
-    let rel = require_relative_path(params, "create_csharp_file")?;
+    let rel = require_relative_path(project_root, params, "create_csharp_file")?;
     let text = params
         .get("text")
         .and_then(Value::as_str)
@@ -947,7 +980,11 @@ fn handle_create_csharp_file(
     normalize_lsp_write_result("create_csharp_file", params, result)
 }
 
-fn handle_apply_csharp_edits(session: &mut LspSession, params: &Value) -> Result<Value> {
+fn handle_apply_csharp_edits(
+    session: &mut LspSession,
+    project_root: &Path,
+    params: &Value,
+) -> Result<Value> {
     let files = params
         .get("files")
         .and_then(Value::as_array)
@@ -959,7 +996,7 @@ fn handle_apply_csharp_edits(session: &mut LspSession, params: &Value) -> Result
     let normalized_files = files
         .iter()
         .map(|file| {
-            let rel = require_relative_path(file, "apply_csharp_edits")?;
+            let rel = require_relative_path(project_root, file, "apply_csharp_edits")?;
             let new_text = file
                 .get("newText")
                 .and_then(Value::as_str)
@@ -1017,7 +1054,7 @@ fn handle_validate_text_edits(
     project_root: &Path,
     params: &Value,
 ) -> Result<Value> {
-    let rel = require_relative_path(params, "validate_text_edits")?;
+    let rel = require_relative_path(project_root, params, "validate_text_edits")?;
     let new_text = params
         .get("newText")
         .and_then(Value::as_str)
@@ -1229,7 +1266,8 @@ fn path_matches_scope(path: &str, scope: &str) -> bool {
     }
 }
 
-fn normalize_rel_path(raw: &str) -> Option<String> {
+// Only legacy server responses may contain an absolute path without a matching root.
+fn legacy_response_path(raw: &str) -> Option<String> {
     let mut normalized = raw.trim().replace('\\', "/");
     while normalized.starts_with("./") {
         normalized = normalized[2..].to_string();
@@ -1289,7 +1327,11 @@ fn uri_to_rel_path(project_root: &Path, uri: &str, encoded: bool) -> Option<Stri
         .map(|value| value.to_string_lossy().replace('\\', "/"))
         .unwrap_or_else(|| path.to_string_lossy().replace('\\', "/"));
 
-    normalize_rel_path(&rel)
+    if encoded {
+        normalize_rel_path(&rel)
+    } else {
+        legacy_response_path(&rel)
+    }
 }
 
 fn ref_path(project_root: &Path, item: &Value, encoded: bool) -> Option<String> {
@@ -1785,6 +1827,10 @@ while True:
         ]})
     elif method == "unitycli/buildCodeIndex":
         send_message({"jsonrpc":"2.0","id":message_id,"result":{"success":True,"count":3,"outputPath":OUTPUT_PATH}})
+    elif method == "unitycli/insertAfterSymbol" and os.getenv("FAKE_LSP_DROP_AFTER_SAVE"):
+        with open(os.environ["FAKE_LSP_DROP_AFTER_SAVE"], "a") as output:
+            output.write(message["params"]["text"])
+        sys.exit(0)
     elif method == "unitycli/validateTextEdits":
         send_message({"jsonrpc":"2.0","id":message_id,"result":{"diagnostics":[{"severity":"warning","message":"sample"}]}})
     elif method in ("unitycli/renameByNamePath","unitycli/replaceSymbolBody","unitycli/insertBeforeSymbol","unitycli/insertAfterSymbol","unitycli/removeSymbol","unitycli/writeCSharpFile","unitycli/createCSharpFile","unitycli/applyCSharpEdits"):
@@ -1821,6 +1867,26 @@ while True:
             normalize_rel_path("Library/PackageCache/com.demo/Bar.cs").as_deref(),
             Some("Library/PackageCache/com.demo/Bar.cs")
         );
+    }
+
+    #[test]
+    fn rejects_misleading_file_paths() {
+        for path in [
+            "OtherAssets/First.cs",
+            "Other/Packages/X.cs",
+            "/other/Assets/X.cs",
+            "C:/other/Assets/X.cs",
+        ] {
+            assert!(
+                require_relative_path(
+                    std::path::Path::new("."),
+                    &json!({"relative": path}),
+                    "write_csharp_file"
+                )
+                .is_err(),
+                "{path}"
+            );
+        }
     }
 
     #[test]
@@ -1869,9 +1935,9 @@ while True:
     }
 
     #[test]
-    fn normalize_rel_path_extracts_supported_prefix_from_absolute_like_input() {
+    fn legacy_response_path_extracts_supported_prefix_from_absolute_like_input() {
         assert_eq!(
-            normalize_rel_path("/tmp/workspace/Assets/Scripts/Test.cs").as_deref(),
+            super::legacy_response_path("/tmp/workspace/Assets/Scripts/Test.cs").as_deref(),
             Some("Assets/Scripts/Test.cs")
         );
     }
@@ -2006,7 +2072,8 @@ while True:
             "namePath": "Player/Move"
         });
         assert_eq!(
-            require_relative_path(&params, "rename_symbol").expect("relative path should parse"),
+            require_relative_path(std::path::Path::new("."), &params, "rename_symbol")
+                .expect("relative path should parse"),
             "Assets/Scripts/Player.cs"
         );
         assert_eq!(
@@ -2017,9 +2084,12 @@ while True:
         let missing_name = require_name_path(&json!({}), "rename_symbol")
             .expect_err("missing namePath should fail");
         assert!(missing_name.to_string().contains("namePath"));
-        assert!(
-            require_relative_path(&json!({"relative": "tmp/Player.cs"}), "rename_symbol").is_err()
-        );
+        assert!(require_relative_path(
+            std::path::Path::new("."),
+            &json!({"relative": "tmp/Player.cs"}),
+            "rename_symbol"
+        )
+        .is_err());
     }
 
     #[test]
@@ -2213,6 +2283,87 @@ while True:
         assert_eq!(index["indexedFiles"], 3);
         assert_eq!(index["backend"], "lsp");
         reset_cached_session();
+    }
+
+    #[test]
+    fn retry_policy_respects_edit_defaults_and_previews() {
+        for tool in [
+            "write_csharp_file",
+            "create_csharp_file",
+            "apply_csharp_edits",
+        ] {
+            assert!(super::applies_edit(tool, &json!({})));
+            assert!(!super::applies_edit(tool, &json!({"apply":false})));
+        }
+        for tool in [
+            "insert_after_symbol",
+            "insert_before_symbol",
+            "replace_symbol_body",
+            "rename_symbol",
+            "remove_symbol",
+        ] {
+            assert!(!super::applies_edit(tool, &json!({})));
+            assert!(super::applies_edit(tool, &json!({"apply":true})));
+        }
+        assert!(!super::applies_edit("get_symbols", &json!({"apply":true})));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn lost_daemon_write_response_cannot_fall_back_to_direct() {
+        use std::io::BufRead;
+        let _guard = env_lock().lock().unwrap_or_else(|p| p.into_inner());
+        let tools = tempdir().unwrap();
+        setup_fake_lsp_server(tools.path());
+        let _tools = EnvVarGuard::set("UNITY_CLI_TOOLS_ROOT", tools.path().to_str().unwrap());
+        let _mode = EnvVarGuard::set("UNITY_CLI_LSP_MODE", "auto");
+        let socket = crate::daemon::runtime::DaemonRuntimePaths::new("lspd")
+            .unwrap()
+            .socket_file()
+            .unwrap();
+        fs::create_dir_all(socket.parent().unwrap()).unwrap();
+        let listener = std::os::unix::net::UnixListener::bind(socket).unwrap();
+        let server = std::thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let mut line = String::new();
+            BufReader::new(stream).read_line(&mut line).unwrap();
+            assert!(line.contains("write_csharp_file"));
+        });
+        let params = json!({"relative":"Assets/Player.cs","newText":"class Player {}"});
+        let error = maybe_execute("write_csharp_file", &params, tools.path())
+            .expect("must not fall back to direct execution")
+            .unwrap_err();
+        assert!(error.to_string().contains("outcome unknown"));
+        server.join().unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn lost_insert_response_does_not_repeat_save() {
+        let _guard = env_lock().lock().unwrap_or_else(|p| p.into_inner());
+        reset_cached_session();
+        let tools = tempdir().unwrap();
+        let project = tempdir().unwrap();
+        let file = project.path().join("Assets/Player.cs");
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(&file, "class Player { void Move() {} }").unwrap();
+        setup_fake_lsp_server(tools.path());
+        let _tools = EnvVarGuard::set("UNITY_CLI_TOOLS_ROOT", tools.path().to_str().unwrap());
+        let _uri = EnvVarGuard::set("FAKE_LSP_PLAYER_URI", &file_uri(&file, true).unwrap());
+        let _output = EnvVarGuard::set("FAKE_LSP_OUTPUT_PATH", "");
+        let _drop = EnvVarGuard::set("FAKE_LSP_DROP_AFTER_SAVE", file.to_str().unwrap());
+        let error = execute_direct("insert_after_symbol", &json!({
+            "relative":"Assets/Player.cs", "namePath":"Player/Move", "text":"int audit;", "apply":true
+        }), project.path()).unwrap_err();
+        reset_cached_session();
+        assert_eq!(
+            fs::read_to_string(file)
+                .unwrap()
+                .matches("int audit;")
+                .count(),
+            1
+        );
+        assert!(error.to_string().contains("outcome unknown"));
     }
 
     #[cfg(unix)]
