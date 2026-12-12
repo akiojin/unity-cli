@@ -78,14 +78,14 @@ namespace UnityCliBridge.Handlers
                             // Create element info
                             var elementInfo = new
                             {
-                                path = GetGameObjectPath(component.gameObject),
+                                path = GameObjectHandler.GetGameObjectPath(component.gameObject),
                                 uiSystem = "ugui",
                                 elementType = component.GetType().Name,
                                 name = component.gameObject.name,
                                 isActive = component.gameObject.activeInHierarchy,
                                 isInteractable = isInteractable,
                                 tag = component.gameObject.tag,
-                                canvasPath = GetGameObjectPath(canvas.gameObject)
+                                canvasPath = GameObjectHandler.GetGameObjectPath(canvas.gameObject)
                             };
 
                             elements.Add(elementInfo);
@@ -542,20 +542,6 @@ namespace UnityCliBridge.Handlers
             return gameObject.activeInHierarchy;
         }
 
-        private static string GetGameObjectPath(GameObject obj)
-        {
-            string path = "/" + obj.name;
-            Transform parent = obj.transform.parent;
-            
-            while (parent != null)
-            {
-                path = "/" + parent.name + path;
-                parent = parent.parent;
-            }
-            
-            return path;
-        }
-
         private static async Task<bool> SimulateClickAsync(GameObject target, PointerEventData.InputButton button, int clickCount, int holdDurationMs, JObject position, List<string> warnings)
         {
             var eventSystem = EnsureEventSystem(warnings);
@@ -595,7 +581,7 @@ namespace UnityCliBridge.Handlers
         {
             var state = new Dictionary<string, object>
             {
-                ["path"] = GetGameObjectPath(target),
+                ["path"] = GameObjectHandler.GetGameObjectPath(target),
                 ["name"] = target.name,
                 ["isActive"] = target.activeInHierarchy,
                 ["tag"] = target.tag,
@@ -847,7 +833,7 @@ namespace UnityCliBridge.Handlers
                 var root = doc.rootVisualElement;
                 if (root == null) continue;
 
-                var docPath = GetGameObjectPath(doc.gameObject);
+                var docPath = GameObjectHandler.GetGameObjectPath(doc.gameObject);
                 List<UITK.VisualElement> all;
                 all = CollectUiToolkitElements(root);
 
@@ -1805,55 +1791,7 @@ namespace UnityCliBridge.Handlers
         }
 
         private static GameObject FindGameObjectByPath(string elementPath, bool includeInactive, List<string> warnings)
-        {
-            if (string.IsNullOrEmpty(elementPath)) return null;
-
-            // Fast path for active objects
-            var found = GameObject.Find(elementPath);
-            if (found != null) return found;
-            if (!includeInactive) return null;
-
-            string trimmed = elementPath.Trim('/');
-            if (string.IsNullOrEmpty(trimmed)) return null;
-
-            string[] parts = trimmed.Split(new[] { '/' }, StringSplitOptions.RemoveEmptyEntries);
-            if (parts.Length == 0) return null;
-
-            for (int sceneIndex = 0; sceneIndex < SceneManager.sceneCount; sceneIndex++)
-            {
-                var scene = SceneManager.GetSceneAt(sceneIndex);
-                if (!scene.IsValid() || !scene.isLoaded) continue;
-
-                var roots = scene.GetRootGameObjects();
-                var candidates = roots.Where(r => r != null && r.name == parts[0]).ToList();
-                if (candidates.Count > 1)
-                {
-                    warnings?.Add($"Multiple root GameObjects found with name '{parts[0]}'; using the first match");
-                }
-
-                foreach (var root in candidates)
-                {
-                    Transform current = root.transform;
-                    for (int i = 1; i < parts.Length; i++)
-                    {
-                        var child = current.Find(parts[i]);
-                        if (child == null)
-                        {
-                            current = null;
-                            break;
-                        }
-                        current = child;
-                    }
-
-                    if (current != null)
-                    {
-                        return current.gameObject;
-                    }
-                }
-            }
-
-            return null;
-        }
+            => GameObjectHandler.ResolvePath(elementPath, includeInactive, warnings: warnings);
 
         private static Task DelayMs(int milliseconds)
         {
