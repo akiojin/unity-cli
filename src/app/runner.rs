@@ -1217,7 +1217,9 @@ async fn execute_batch(cli: &Cli, json_str: Option<&str>, use_stdin: bool) -> Re
     if !cli.dry_run
         && !has_custom
         && !commands.iter().any(|item| {
-            item.tool == "eval_csharp"
+            !get_tool_spec(&item.tool)
+                .is_some_and(|spec| spec.executor == crate::tool_catalog::ToolExecutor::Remote)
+                || item.tool == "eval_csharp"
                 || (item.tool == "package_manager"
                     && (super::package::is_import(&item.params)
                         || super::package::is_download_flow(&item.params)))
@@ -3351,6 +3353,31 @@ mod tests {
     fn init_tracing_accepts_verbose_levels() {
         init_tracing(1).expect("debug tracing should initialize");
         init_tracing(2).expect("trace tracing should initialize");
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn batch_local_routing_preserves_order() {
+        let cli = cli_for(Command::Batch {
+            json: None,
+            stdin: false,
+        });
+        let local = r#"{"tool":"get_index_status","params":{}}"#;
+        let remote = r#"{"tool":"ping","params":{}}"#;
+        for input in [format!("[{local}]"), format!("[{local},{remote},{local}]")] {
+            let rows = super::execute_batch(&cli, Some(&input), false)
+                .await
+                .unwrap();
+            assert_eq!(rows[0]["ok"], true);
+            if input.contains("ping") {
+                assert_eq!(rows[1]["ok"], false);
+                assert_eq!(rows[2]["ok"], true);
+            }
+        }
+        assert!(
+            super::execute_batch(&cli, Some(&format!("[{remote}]")), false)
+                .await
+                .is_err()
+        );
     }
 
     #[tokio::test(flavor = "current_thread")]
