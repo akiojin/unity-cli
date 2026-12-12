@@ -622,16 +622,15 @@ fn handle_find_refs(
     let mut truncated = false;
     let mut last_path: Option<String> = None;
 
+    let mut seen = BTreeMap::<String, usize>::new();
     for item in refs {
         let Some(path) = ref_path(project_root, &item, session.file_uri_encoding) else {
             continue;
         };
 
-        if let Some(cursor) = start_after {
-            if path.as_str() <= cursor {
-                continue;
-            }
-        }
+        let Some(offset) = crate::local_tools::reference_offset(start_after, &path) else {
+            continue;
+        };
 
         if !path_matches_scope(&path, &scope) {
             continue;
@@ -643,15 +642,17 @@ fn handle_find_refs(
             }
         }
 
+        let ordinal = seen.entry(path.clone()).or_default();
+        *ordinal += 1;
+        if *ordinal <= offset || *ordinal > max_matches_per_file {
+            continue;
+        }
         if total >= page_size {
             truncated = true;
             break;
         }
 
         let refs_for_file = grouped.entry(path.clone()).or_default();
-        if refs_for_file.len() >= max_matches_per_file {
-            continue;
-        }
 
         let line = item.get("line").and_then(Value::as_u64).unwrap_or(1) as usize;
         let column = item.get("column").and_then(Value::as_u64).unwrap_or(1) as usize;
@@ -670,14 +671,14 @@ fn handle_find_refs(
         let entry_bytes = serde_json::to_vec(&entry)
             .context("Failed to serialize LSP reference entry")?
             .len();
-        if bytes + entry_bytes > max_bytes {
+        if total > 0 && bytes + entry_bytes > max_bytes {
             truncated = true;
             break;
         }
 
         bytes += entry_bytes;
         total += 1;
-        last_path = Some(path);
+        last_path = Some(format!("{path}#{ordinal}"));
         refs_for_file.push(entry);
     }
 
@@ -1831,6 +1832,7 @@ while True:
     elif method == "unitycli/referencesByName":
         assert "scope" in message["params"], "reference query must forward its scope"
         send_message({"jsonrpc":"2.0","id":message_id,"result":[
+            {"path":PLAYER_URI,"line":3,"column":2,"snippet":"Player p;"},
             {"path":PLAYER_URI,"line":4,"column":8,"snippet":"var a = new Player();"},
             {"path":"Assets/Scripts/UserB.cs","line":7,"column":2,"snippet":"Player p;"}
         ]})
@@ -2284,6 +2286,11 @@ while True:
         .expect("find_refs should succeed");
         assert_eq!(refs["success"], true);
         assert_eq!(refs["truncated"], true);
+        for (size, bytes) in [(1, 65536), (50, 128)] {
+            let args = json!({"name":"Player","pageSize":size,"maxBytes":bytes,"startAfter":refs["cursor"]});
+            let next = execute_direct("find_refs", &args, project_dir.path()).unwrap();
+            assert_eq!(next["results"][0]["references"][0]["line"], 4);
+        }
         assert!(refs.get("cursor").is_some());
 
         let index = execute_direct("build_index", &json!({}), project_dir.path())

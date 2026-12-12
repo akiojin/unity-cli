@@ -578,6 +578,20 @@ fn local_find_symbol(params: &Value) -> Result<Value> {
     }))
 }
 
+// A legacy bare path resumes after the entire file.
+pub(crate) fn reference_offset(cursor: Option<&str>, path: &str) -> Option<usize> {
+    let Some(cursor) = cursor else { return Some(0) };
+    let (file, offset) = cursor
+        .rsplit_once('#')
+        .and_then(|(file, n)| n.parse().ok().map(|offset| (file, offset)))
+        .unwrap_or((cursor, usize::MAX));
+    match path.cmp(file) {
+        std::cmp::Ordering::Less => None,
+        std::cmp::Ordering::Equal => Some(offset),
+        std::cmp::Ordering::Greater => Some(0),
+    }
+}
+
 fn local_find_refs(params: &Value) -> Result<Value> {
     let name = params
         .get("name")
@@ -650,11 +664,9 @@ fn local_find_refs(params: &Value) -> Result<Value> {
     let mut last_path: Option<String> = None;
 
     for (path, abs) in files {
-        if let Some(cursor) = start_after {
-            if path.as_str() <= cursor {
-                continue;
-            }
-        }
+        let Some(offset) = crate::local_tools::reference_offset(start_after, &path) else {
+            continue;
+        };
         if let Some(filter) = path_filter {
             if !path.contains(filter) {
                 continue;
@@ -667,14 +679,19 @@ fn local_find_refs(params: &Value) -> Result<Value> {
         };
         let lines = text.lines().collect::<Vec<_>>();
         let mut refs = Vec::new();
+        let mut seen = 0;
 
         for (idx, line) in lines.iter().enumerate() {
-            if refs.len() >= max_matches_per_file {
+            if seen >= max_matches_per_file {
                 break;
             }
             for found in name_regex.find_iter(line) {
-                if refs.len() >= max_matches_per_file {
+                if seen >= max_matches_per_file {
                     break;
+                }
+                seen += 1;
+                if seen <= offset {
+                    continue;
                 }
                 if total >= page_size {
                     truncated = true;
@@ -695,7 +712,7 @@ fn local_find_refs(params: &Value) -> Result<Value> {
                 let item_bytes = serde_json::to_vec(&item)
                     .context("Failed to encode find_refs result item")?
                     .len();
-                if bytes + item_bytes > max_bytes {
+                if total > 0 && bytes + item_bytes > max_bytes {
                     truncated = true;
                     break;
                 }
@@ -710,7 +727,7 @@ fn local_find_refs(params: &Value) -> Result<Value> {
         }
 
         if !refs.is_empty() {
-            last_path = Some(path.clone());
+            last_path = Some(format!("{path}#{}", offset + refs.len()));
             results.push(json!({ "path": path, "references": refs }));
         }
 
@@ -2026,6 +2043,39 @@ mod tests {
         assert!(after["total"].as_u64().expect("total should be number") >= 1);
 
         std::env::remove_var("UNITY_PROJECT_ROOT");
+    }
+
+    #[test]
+    fn refs_resume_within_file() {
+        let _guard = env_lock().lock().unwrap_or_else(|p| p.into_inner());
+        let _off = ScopedEnv::set("UNITY_CLI_LSP_MODE", "off");
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let _root = ScopedEnv::set("UNITY_PROJECT_ROOT", root.to_str().unwrap());
+        let call = |name, args| maybe_execute_local_tool(name, &args).unwrap().unwrap();
+
+        write_file(
+            &root.join("Assets/A.cs"),
+            "public class A { int value; int F() => value + value; }",
+        );
+        call("build_index", json!({}));
+        let all = call("find_refs", json!({"name":"value"}));
+        for (size, bytes) in [(1, 65536), (50, 128)] {
+            let mut rows = Vec::<Value>::new();
+            let mut args = json!({"name":"value","pageSize":size,"maxBytes":bytes});
+            for _ in 0..4 {
+                let page = call("find_refs", args.clone());
+                for group in page["results"].as_array().unwrap() {
+                    rows.extend(group["references"].as_array().unwrap().iter().cloned());
+                }
+                if page["truncated"] == false {
+                    break;
+                }
+                args["startAfter"] = page["cursor"].clone();
+            }
+            assert_eq!(rows.len(), 3);
+            assert_eq!(json!(rows), all["results"][0]["references"]);
+        }
     }
 
     #[test]
