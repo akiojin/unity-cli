@@ -153,6 +153,68 @@ public sealed class EditServiceTests
         }
     }
 
+    [Theory]
+    [InlineData("public int a, b;", "a", "public int b;")]
+    [InlineData("int a, /* keep */ b;", "a", "int /* keep */ b;")]
+    [InlineData("int a = 1, b = 2, /* keep */ c = 3;", "b", "int a = 1, /* keep */ c = 3;")]
+    [InlineData("int a, b, c;", "c", "int a, b;")]
+    [InlineData("int a;", "a", "")]
+    public async Task RemoveSymbolAsync_RemovesOnlyNamedField(string declaration, string name, string remaining)
+    {
+        var root = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(root, "Assets"));
+            const string relative = "Assets/Pair.cs";
+            var file = Path.Combine(root, relative);
+            var original = $"class Pair {{ {declaration} }}";
+            var expected = $"class Pair {{ {remaining} }}";
+            var symbol = $"Pair/{name}";
+            await File.WriteAllTextAsync(file, original);
+            var service = new LspEditService(root, new LspFileLockProvider());
+
+            foreach (var apply in new[] { false, true })
+            {
+                var result = JsonSerializer.SerializeToElement(await service.RemoveSymbolAsync(
+                    relative, symbol, apply, failOnRefs: true, removeEmptyFile: false));
+                Assert.True(result.GetProperty("success").GetBoolean());
+                Assert.Equal(apply, result.GetProperty("applied").GetBoolean());
+                Assert.Equal(symbol, Assert.Single(result.GetProperty("changedSymbols").EnumerateArray()).GetString());
+                Assert.Equal(apply ? expected : original, await File.ReadAllTextAsync(file));
+                if (!apply)
+                    Assert.Equal(expected, result.GetProperty("diffPreview")[0].GetProperty("preview").GetString());
+            }
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task RemoveSymbolAsync_ChecksReferencesInSiblingInitializers()
+    {
+        var root = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(root, "Assets"));
+            const string relative = "Assets/Pair.cs";
+            var file = Path.Combine(root, relative);
+            const string original = "class Pair { const int a = 1, b = a; }";
+            await File.WriteAllTextAsync(file, original);
+            var service = new LspEditService(root, new LspFileLockProvider());
+            var result = JsonSerializer.SerializeToElement(await service.RemoveSymbolAsync(
+                relative, "Pair/a", apply: true, failOnRefs: true, removeEmptyFile: false));
+
+            Assert.Equal("references_found", result.GetProperty("reason").GetString());
+            Assert.Equal(original, await File.ReadAllTextAsync(file));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
     [Fact]
     public async Task RemoveSymbolAsync_PreviewsWithReferenceCheckWithoutReenteringFileLock()
     {
