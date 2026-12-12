@@ -6,6 +6,20 @@ using Xunit;
 public sealed class EditResultFactoryTests
 {
     [Fact]
+    public void DiffPreviewIncludesDistantEditsAndTail()
+    {
+        var padding = "//" + new string('z', 1200) + "\n";
+        var original = padding + "class Large { int old;\n" + padding + "int last; }";
+        var tail = LspEditResultFactory.DiffPreview(original, original.Replace("last", "updated"));
+        Assert.Contains("int updated;", tail);
+        var both = LspEditResultFactory.DiffPreview(original, original.Replace("old", "first").Replace("last", "updated"));
+        Assert.Contains("int first;", both);
+        Assert.Contains("int updated;", both);
+        Assert.Contains("…", both);
+        Assert.True(both.Length <= 1001);
+    }
+
+    [Fact]
     public void DiffPreview_TruncatesLongText()
     {
         var preview = LspEditResultFactory.DiffPreview(string.Empty, new string('a', 1205));

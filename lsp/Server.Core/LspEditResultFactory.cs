@@ -10,12 +10,38 @@ public static class LspEditResultFactory
 {
     public static string DiffPreview(string oldText, string newText)
     {
-        if (newText.Length > 1000)
-        {
-            return newText[..1000] + "…";
-        }
+        const int limit = 1000;
+        if (newText.Length <= limit) return newText;
 
-        return newText;
+        var changes = CSharpSyntaxTree.ParseText(newText).GetChanges(CSharpSyntaxTree.ParseText(oldText));
+        if (changes.Count == 0 || oldText.Length == 0) return newText[..limit] + "…";
+
+        // Translate old spans into the updated text, reserving space for later edits.
+        var result = new System.Text.StringBuilder();
+        var offset = 0;
+        var end = 0;
+        var remaining = changes.Count;
+        foreach (var change in changes)
+        {
+            var start = change.Span.Start + offset;
+            var length = change.NewText?.Length ?? 0;
+            offset += length - change.Span.Length;
+            var budget = (limit - result.Length) / Math.Min(remaining--, 10);
+            if (start + length < end) continue;
+            if (budget < 4) break;
+            var left = Math.Max(end, start - Math.Min(100, Math.Max(0, (budget - length - 1) / 2)));
+            if (left > end)
+            {
+                result.Append('…');
+                budget--;
+            }
+            if (left > 0 && left < newText.Length && char.IsLowSurrogate(newText[left])) left--;
+            end = Math.Min(newText.Length, left + budget);
+            if (end < newText.Length && char.IsLowSurrogate(newText[end])) end--;
+            result.Append(newText, left, end - left);
+        }
+        if (end < newText.Length) result.Append('…');
+        return result.ToString();
     }
 
     public static string MaybeFormatText(string text, bool format)

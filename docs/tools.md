@@ -912,7 +912,7 @@ These runtime/code tools run locally via Rust and do not require a TCP connectio
 - `update_index` — Update code search index
 - `get_index_status` — Get code search index status
 - `find_symbol` — Find symbol definitions
-- `find_refs` — Find symbol references
+- `find_refs` — Find symbol references. Lines and UTF-16 code-unit columns start at 1. The snippet includes one surrounding line on each side by default (snippetContext 0–20).
 - `rename_symbol` — Rename a C# symbol
 - `replace_symbol_body` — Replace a C# symbol body
 - `insert_before_symbol` — Insert C# source before a symbol
