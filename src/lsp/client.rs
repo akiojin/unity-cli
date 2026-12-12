@@ -599,7 +599,8 @@ fn handle_find_refs(
 
     let response = session.request(
         "unitycli/referencesByName",
-        json!({ "name": name, "scope": scope }),
+        json!({ "name": name, "scope": scope,
+            "snippetContext": params["snippetContext"].as_u64().unwrap_or(1).min(20) }),
     )?;
     let mut refs = response.as_array().cloned().unwrap_or_default();
 
@@ -662,12 +663,15 @@ fn handle_find_refs(
             .unwrap_or("")
             .to_string();
 
-        let entry = json!({
+        let mut entry = json!({
             "line": line,
             "column": column,
             "snippet": snippet
         });
 
+        if item["snippetTruncated"] == true {
+            entry["snippetTruncated"] = json!(true);
+        }
         let entry_bytes = serde_json::to_vec(&entry)
             .context("Failed to serialize LSP reference entry")?
             .len();
