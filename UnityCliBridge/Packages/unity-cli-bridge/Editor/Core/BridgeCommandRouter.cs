@@ -288,7 +288,7 @@ namespace UnityCliBridge.Core
                 var assetsPath = Path.Combine(projectRoot, "Assets").Replace('\\', '/');
                 var packagesPath = Path.Combine(projectRoot, "Packages").Replace('\\', '/');
                 var workspaceRoot = ResolveWorkspaceRoot(projectRoot);
-                var codeIndexRoot = Path.Combine(workspaceRoot, ".unity", "cache", "code-index").Replace('\\', '/');
+                var codeIndexRoot = Path.Combine(workspaceRoot, ".unity", "cache", "unity-cli").Replace('\\', '/');
                 var info = new
                 {
                     projectRoot,

@@ -23,6 +23,34 @@ namespace UnityCliBridge.Tests
     {
         // ---- Contract tests (no VFX package required) ----------------------
 
+        private sealed class ReadOnlyConstant
+        {
+            public float value => 7f;
+        }
+
+        private sealed class IgnoredConstant
+        {
+            public float value { get => 0f; set { } }
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void ConversionRejectsUnwritableOrUnchangedValuesBeforeGraphMutation(bool readOnly)
+        {
+            var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static;
+            var replace = typeof(VfxGraphHandler).GetMethod("ReplaceConvertedNode", flags);
+            var fail = typeof(VfxGraphHandler).GetMethod("Fail", flags);
+            object destination = readOnly ? (object)new ReadOnlyConstant() : new IgnoredConstant();
+            // A graph API call would fail here. Value verification must precede graph mutation.
+            var exception = Assert.Throws<System.Reflection.TargetInvocationException>(() =>
+                replace.Invoke(null, new object[] {
+                    null, null, null, new ReadOnlyConstant(), destination
+                }));
+            var result = ToJObject(fail.Invoke(null, new object[] { "test", exception.InnerException }));
+            Assert.AreEqual("VFX_API_UNSUPPORTED", result.Value<string>("code"));
+            LogAssert.NoUnexpectedReceived();
+        }
+
         [Test]
         public void MissingReflectionMethod_ReturnsStableUnsupportedCode()
         {

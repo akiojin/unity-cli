@@ -61,13 +61,18 @@ namespace UnityCliBridge.Handlers
             }
         }
 
+        private static JObject ReadCompilationState()
+        {
+            var options = new JObject { ["includeMessages"] = true, ["maxMessages"] = 100 };
+            return JObject.FromObject(CompilationHandler.GetCompilationState(options));
+        }
+
         private static JObject HandlePlay(JObject parameters)
         {
             try
             {
                 // Pre-check: if compiling or there are compile errors, return immediately with reason
-                var preCompParams = new JObject { ["includeMessages"] = true, ["maxMessages"] = 100 };
-                var preComp = CompilationHandler.GetCompilationState(preCompParams) as JObject;
+                var preComp = ReadCompilationState();
                 bool preCompiling = EditorApplication.isCompiling;
                 int preErrors = preComp?["errorCount"]?.ToObject<int?>() ?? 0;
                 if (preCompiling || preErrors > 0)
@@ -196,8 +201,7 @@ namespace UnityCliBridge.Handlers
                 var diag = new JObject();
                 bool isCompiling = EditorApplication.isCompiling;
                 bool isUpdating = EditorApplication.isUpdating;
-                var compParams = new JObject { ["includeMessages"] = true, ["maxMessages"] = 100 };
-                var compState = CompilationHandler.GetCompilationState(compParams) as JObject;
+                var compState = ReadCompilationState();
                 int errorCount = compState?["errorCount"]?.ToObject<int?>() ?? 0;
                 string reason = null;
                 if (isCompiling) reason = "compiling";

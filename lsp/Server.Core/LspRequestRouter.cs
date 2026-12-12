@@ -132,7 +132,9 @@ public sealed class LspRequestRouter
             var symName = root.GetProperty("params").GetProperty("name").GetString() ?? "";
             var scope = root.GetProperty("params").TryGetProperty("scope", out var scopeValue)
                 ? scopeValue.GetString() ?? "all" : "all";
-            var result = await WorkspaceSymbols.ReferencesByNameAsync(symName, scope);
+            int context = root.GetProperty("params").TryGetProperty("snippetContext", out var contextValue)
+                ? Math.Clamp(contextValue.GetInt32(), 0, 20) : 1;
+            var result = await WorkspaceSymbols.ReferencesByNameAsync(symName, scope, context);
             return Response(id, result);
         }
 
@@ -233,15 +235,20 @@ public sealed class LspRequestRouter
         if (method == "unitycli/buildCodeIndex")
         {
             string? outputPath = null;
+            var scope = "all";
+            var excludeCache = false;
             if (root.TryGetProperty("params", out var param) && param.ValueKind == JsonValueKind.Object)
             {
+                if (param.TryGetProperty("scope", out var requestedScope))
+                    scope = requestedScope.GetString() ?? "all";
+                excludeCache = param.TryGetProperty("excludePackageCache", out var exclude) && exclude.GetBoolean();
                 if (param.TryGetProperty("outputPath", out var op) && op.ValueKind == JsonValueKind.String)
                 {
                     outputPath = op.GetString();
                 }
             }
 
-            var result = await CodeIndex.BuildAsync(outputPath);
+            var result = await CodeIndex.BuildAsync(outputPath, scope, excludeCache);
             return Response(id, result);
         }
 
