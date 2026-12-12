@@ -1096,7 +1096,9 @@ async fn call_remote_tool_with_timing(
                 }),
             ));
         }
-        Err(error) if error.is_transport() => {
+        Err(error)
+            if error.can_fallback(get_tool_spec(tool_name).is_some_and(|spec| !spec.mutating)) =>
+        {
             tracing::warn!(
                 error = %format!("{error:#}"),
                 host = %config.host,
@@ -1215,16 +1217,21 @@ async fn execute_batch(cli: &Cli, json_str: Option<&str>, use_stdin: bool) -> Re
     if !cli.dry_run
         && !has_custom
         && !commands.iter().any(|item| {
-            item.tool == "eval_csharp"
+            !get_tool_spec(&item.tool)
+                .is_some_and(|spec| spec.executor == crate::tool_catalog::ToolExecutor::Remote)
+                || item.tool == "eval_csharp"
                 || (item.tool == "package_manager"
                     && (super::package::is_import(&item.params)
                         || super::package::is_download_flow(&item.params)))
         })
     {
         let config = RuntimeConfig::from_overrides(&runtime_overrides_from_cli(cli))?;
+        let read_only = commands
+            .iter()
+            .all(|item| get_tool_spec(&item.tool).is_some_and(|spec| !spec.mutating));
         match unityd::try_batch(commands, &config).await {
             Ok(value) => return Ok(value),
-            Err(error) if error.is_transport() => {
+            Err(error) if error.can_fallback(read_only) => {
                 tracing::warn!(
                     error = %format!("{error:#}"),
                     host = %config.host,
@@ -1260,7 +1267,10 @@ async fn execute_batch(cli: &Cli, json_str: Option<&str>, use_stdin: bool) -> Re
             Ok(value) if value["dryRun"] == true && value["executed"] == false => {
                 results.push(json!({ "ok": true, "skipped": true, "result": value }));
             }
-            Ok(value) => results.push(json!({ "ok": true, "result": value })),
+            Ok(value) => match crate::core::failure::check_response(&value) {
+                Ok(()) => results.push(json!({ "ok": true, "result": value })),
+                Err(error) => results.push(crate::core::failure::batch_error(&error)),
+            },
             Err(error) => results.push(crate::core::failure::batch_error(&error)),
         }
     }
@@ -1809,6 +1819,70 @@ mod tests {
         .unwrap();
         assert_eq!(value["fallback"], "os");
         server.abort();
+    }
+
+    #[test]
+    fn lost_unityd_responses_never_replay_mutations() {
+        use std::io::{BufRead, Write};
+        let guard = crate::test_env::env_lock()
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        let _environment = crate::test_env::TestEnvironment::new(&guard);
+        let temp = tempfile::tempdir().unwrap();
+        let _tools = EnvVarGuard::set("UNITY_CLI_TOOLS_ROOT", temp.path().to_str().unwrap());
+        #[cfg(unix)]
+        let listener = std::os::unix::net::UnixListener::bind(
+            crate::daemon::runtime::DaemonRuntimePaths::new("unityd")
+                .unwrap()
+                .socket_file()
+                .unwrap(),
+        )
+        .unwrap();
+        #[cfg(not(unix))]
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        #[cfg(not(unix))]
+        let _port = EnvVarGuard::set(
+            "UNITY_CLI_UNITYD_PORT",
+            &listener.local_addr().unwrap().port().to_string(),
+        );
+
+        let daemon = std::thread::spawn(move || {
+            let mut creates = 0;
+            for reply in ["", "invalid\n"] {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut line = String::new();
+                std::io::BufReader::new(&stream)
+                    .read_line(&mut line)
+                    .unwrap();
+                creates += line.matches("create_gameobject").count();
+                stream.write_all(reply.as_bytes()).unwrap();
+            }
+            creates
+        });
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let (single, batch, direct_calls) = runtime.block_on(async {
+            let (port, server) = spawn_mock_bridge(1).await;
+            let mut cli = cli_for(Command::System {
+                command: SystemCommand::Ping { message: None },
+            });
+            cli.host = Some("127.0.0.1".into());
+            cli.port = Some(port);
+            let single = execute_tool(&cli, "create_gameobject", json!({"name":"Once"})).await;
+            let batch = super::execute_batch(&cli,
+                Some(r#"[{"tool":"ping","params":{}},{"tool":"create_gameobject","params":{"name":"Once"}}]"#),
+                false).await;
+            let direct_calls = server.is_finished();
+            server.abort();
+            (single, batch, direct_calls)
+        });
+        assert!(!direct_calls, "a request was replayed via direct TCP");
+        for result in [single, batch] {
+            assert!(result.unwrap_err().to_string().contains("outcome unknown"));
+        }
+        assert_eq!(daemon.join().unwrap(), 2);
     }
 
     #[cfg(unix)]
@@ -3282,6 +3356,31 @@ mod tests {
     }
 
     #[tokio::test(flavor = "current_thread")]
+    async fn batch_local_routing_preserves_order() {
+        let cli = cli_for(Command::Batch {
+            json: None,
+            stdin: false,
+        });
+        let local = r#"{"tool":"get_index_status","params":{}}"#;
+        let remote = r#"{"tool":"ping","params":{}}"#;
+        for input in [format!("[{local}]"), format!("[{local},{remote},{local}]")] {
+            let rows = super::execute_batch(&cli, Some(&input), false)
+                .await
+                .unwrap();
+            assert_eq!(rows[0]["ok"], true);
+            if input.contains("ping") {
+                assert_eq!(rows[1]["ok"], false);
+                assert_eq!(rows[2]["ok"], true);
+            }
+        }
+        assert!(
+            super::execute_batch(&cli, Some(&format!("[{remote}]")), false)
+                .await
+                .is_err()
+        );
+    }
+
+    #[tokio::test(flavor = "current_thread")]
     async fn run_with_cli_handles_local_tool_and_batch_paths() {
         run_with_cli(cli_for(Command::Tool {
             command: ToolCommand::List(Default::default()),
@@ -3357,6 +3456,33 @@ mod tests {
 
         assert_eq!(value["dryRun"], true);
         assert_eq!(value["executed"], false);
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    #[allow(clippy::await_holding_lock)]
+    async fn batch_reports_failed_search_and_keeps_dry_run_skip() {
+        let guard = crate::test_env::env_lock()
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        let _environment = crate::test_env::TestEnvironment::new(&guard);
+        let dir = tempfile::tempdir().unwrap();
+        std::env::set_var("UNITY_PROJECT_ROOT", dir.path());
+        let mode = std::env::var_os("UNITY_CLI_LSP_MODE");
+        std::env::set_var("UNITY_CLI_LSP_MODE", "off");
+        let cli = cli_for_dry_run(Command::Batch {
+            json: None,
+            stdin: false,
+        });
+        let result = super::execute_batch(&cli, Some(r#"[{"tool":"find_symbol","params":{"name":"X"}},{"tool":"create_scene","params":{"sceneName":"Main"}}]"#), false).await;
+        match mode {
+            Some(value) => std::env::set_var("UNITY_CLI_LSP_MODE", value),
+            None => std::env::remove_var("UNITY_CLI_LSP_MODE"),
+        }
+        let rows = result.unwrap();
+        assert_eq!(rows[0]["ok"], false);
+        assert!(rows[0].to_string().contains("index_not_ready"));
+        assert_eq!(rows[1]["skipped"], true);
+        assert!(crate::core::failure::check_response(&rows).is_err());
     }
 
     #[tokio::test(flavor = "current_thread")]
