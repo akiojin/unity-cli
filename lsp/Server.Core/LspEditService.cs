@@ -840,60 +840,10 @@ public sealed class LspEditService
                 targetNode = field.Declaration.Variables.First(variable => variable.Identifier.ValueText == lastSeg);
             }
 
-            // Optional preflight: detect references across workspace (naive but syntax-aware)
             if (failOnRefs)
             {
-                if (!string.IsNullOrEmpty(lastSeg))
-                {
-                    var declContainers = GetTypeContainerChain(targetNode);
-                    var refs = new List<object>();
-                    void CollectReferences(string file, SyntaxNode syntaxRoot)
-                    {
-                        foreach (var id in syntaxRoot.DescendantTokens().Where(tk => tk.IsKind(SyntaxKind.IdentifierToken) && tk.ValueText == lastSeg))
-                        {
-                            // ignore identifiers within the target span (same file only)
-                            if (string.Equals(file, full, StringComparison.OrdinalIgnoreCase))
-                            {
-                                var span = targetNode.FullSpan;
-                                var pos = id.SpanStart;
-                                if (pos >= span.Start && pos <= span.End) continue;
-                            }
-                            if (ContainerEndsWith(GetTypeContainerChain(id.Parent), declContainers))
-                            {
-                                var sp = id.GetLocation().GetLineSpan();
-                                refs.Add(new { path = ToRel(file, _rootDir), line = sp.StartLinePosition.Line + 1, column = sp.StartLinePosition.Character + 1 });
-                            }
-                        }
-                    }
-                    foreach (var file in EnumerateUnityCsFiles(_rootDir))
-                    {
-                        try
-                        {
-                            if (string.Equals(file, full, StringComparison.OrdinalIgnoreCase))
-                            {
-                                CollectReferences(file, root0);
-                                continue;
-                            }
-                            var fileHandle = await AcquireFileLockAsync(file);
-                            try
-                            {
-                                var src = await File.ReadAllTextAsync(file);
-                                var t = CSharpSyntaxTree.ParseText(src);
-                                var r = await t.GetRootAsync();
-                                CollectReferences(file, r);
-                            }
-                            finally
-                            {
-                                fileHandle.Dispose();
-                            }
-                        }
-                        catch { }
-                    }
-                    if (refs.Count > 0)
-                    {
-                        return EditResult(false, false, diagnostics: refs, reason: "references_found");
-                    }
-                }
+                var check = await CheckRemovalReferencesAsync(full, targetNode, lastSeg);
+                if (check != null) return check;
             }
 
             // Apply removal
@@ -941,6 +891,62 @@ public sealed class LspEditService
         }
     }
 
+
+    private async Task<object?> CheckRemovalReferencesAsync(string full, SyntaxNode target, string name)
+    {
+        if (target is FieldDeclarationSyntax field)
+            target = field.Declaration.Variables.First(v => v.Identifier.ValueText == name);
+
+        var trees = new List<SyntaxTree> { target.SyntaxTree };
+        var current = _rootDir;
+        try
+        {
+            foreach (var file in EnumerateUnityCsFiles(_rootDir))
+            {
+                if (string.Equals(Path.GetFullPath(file), Path.GetFullPath(full),
+                    OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)) continue;
+                current = file;
+                trees.Add(CSharpSyntaxTree.ParseText(await File.ReadAllTextAsync(file), path: file));
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return EditResult(false, false, reason: "reference_check_incomplete",
+                diagnostics: new[] { new { path = ToRel(current, _rootDir), message = ex.Message } });
+        }
+
+        var compilation = CSharpCompilation.Create("RemovalCheck", trees,
+            new[] { MetadataReference.CreateFromFile(typeof(object).Assembly.Location) });
+        var symbol = compilation.GetSemanticModel(target.SyntaxTree).GetDeclaredSymbol(target);
+        if (symbol == null) return EditResult(false, false, reason: "reference_check_incomplete");
+
+        var references = new List<object>();
+        var unresolved = new List<object>();
+        foreach (var tree in trees)
+        {
+            var model = compilation.GetSemanticModel(tree);
+            foreach (var node in (await tree.GetRootAsync()).DescendantNodes().OfType<SimpleNameSyntax>())
+            {
+                if (node.Identifier.ValueText != name ||
+                    (tree == target.SyntaxTree && target.Span.Contains(node.Span))) continue;
+                var resolved = model.GetSymbolInfo(node).Symbol;
+                if (resolved != null && !SymbolEqualityComparer.Default.Equals(
+                    (resolved is IMethodSymbol method ? method.ReducedFrom ?? method : resolved).OriginalDefinition,
+                    symbol.OriginalDefinition)) continue;
+
+                var position = node.GetLocation().GetLineSpan().StartLinePosition;
+                (resolved == null ? unresolved : references).Add(new
+                {
+                    path = ToRel(tree == target.SyntaxTree ? full : tree.FilePath, _rootDir),
+                    line = position.Line + 1, column = position.Character + 1
+                });
+            }
+        }
+        if (unresolved.Count > 0)
+            return EditResult(false, false, diagnostics: unresolved, reason: "reference_check_incomplete");
+        return references.Count == 0 ? null :
+            EditResult(false, false, diagnostics: references, reason: "references_found");
+    }
 
     private static IEnumerable<string> EnumerateUnityCsFiles(string rootDir)
         => LspWorkspaceUtilities.EnumerateUnityCsFiles(rootDir);

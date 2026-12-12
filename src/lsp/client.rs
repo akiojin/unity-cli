@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use anyhow::{anyhow, Context, Result};
 use serde_json::{json, Value};
 
+use super::{normalize_rel_or_abs_path, normalize_rel_path};
 use crate::lsp_manager;
 use crate::lspd;
 
@@ -351,7 +352,9 @@ fn execute_once(tool_name: &str, params: &Value, project_root: &Path) -> Result<
         "create_csharp_file" => {
             handle_create_csharp_file(&mut cached.session, &canonical_root, params)
         }
-        "apply_csharp_edits" => handle_apply_csharp_edits(&mut cached.session, params),
+        "apply_csharp_edits" => {
+            handle_apply_csharp_edits(&mut cached.session, &canonical_root, params)
+        }
         _ => Err(anyhow!("Unsupported LSP tool: {tool_name}")),
     }
 }
@@ -391,8 +394,7 @@ fn handle_get_symbols(
         .get("path")
         .and_then(Value::as_str)
         .ok_or_else(|| anyhow!("get_symbols requires `path`"))?;
-    let rel = normalize_rel_path(path)
-        .ok_or_else(|| anyhow!("path must start with Assets/ or Packages/"))?;
+    let rel = normalize_rel_or_abs_path(project_root, path)?;
 
     if !rel.to_ascii_lowercase().ends_with(".cs") {
         return Err(anyhow!("Only .cs files are supported"));
@@ -708,13 +710,13 @@ fn handle_build_index(
     Ok(response)
 }
 
-fn require_relative_path(params: &Value, tool_name: &str) -> Result<String> {
+fn require_relative_path(project_root: &Path, params: &Value, tool_name: &str) -> Result<String> {
     let path = params
         .get("relative")
         .or_else(|| params.get("path"))
         .and_then(Value::as_str)
         .ok_or_else(|| anyhow!("{tool_name} requires `relative`"))?;
-    normalize_rel_path(path).ok_or_else(|| anyhow!("path must start with Assets/ or Packages/"))
+    normalize_rel_or_abs_path(project_root, path)
 }
 
 fn require_name_path(params: &Value, tool_name: &str) -> Result<String> {
@@ -747,7 +749,7 @@ fn handle_rename_symbol(
     project_root: &Path,
     params: &Value,
 ) -> Result<Value> {
-    let rel = require_relative_path(params, "rename_symbol")?;
+    let rel = require_relative_path(project_root, params, "rename_symbol")?;
     let name_path = require_name_path(params, "rename_symbol")?;
     let new_name = params
         .get("newName")
@@ -778,7 +780,7 @@ fn handle_replace_symbol_body(
     project_root: &Path,
     params: &Value,
 ) -> Result<Value> {
-    let rel = require_relative_path(params, "replace_symbol_body")?;
+    let rel = require_relative_path(project_root, params, "replace_symbol_body")?;
     let name_path = require_name_path(params, "replace_symbol_body")?;
     let body = params
         .get("body")
@@ -815,7 +817,7 @@ fn handle_insert_symbol(
     } else {
         "insert_before_symbol"
     };
-    let rel = require_relative_path(params, tool_name)?;
+    let rel = require_relative_path(project_root, params, tool_name)?;
     let name_path = require_name_path(params, tool_name)?;
     let text = params
         .get("text")
@@ -852,7 +854,7 @@ fn handle_remove_symbol(
     project_root: &Path,
     params: &Value,
 ) -> Result<Value> {
-    let rel = require_relative_path(params, "remove_symbol")?;
+    let rel = require_relative_path(project_root, params, "remove_symbol")?;
     let name_path = require_name_path(params, "remove_symbol")?;
     let apply = get_apply(params);
     let fail_on_references = params.get("failOnReferences").and_then(Value::as_bool);
@@ -881,10 +883,10 @@ fn handle_remove_symbol(
 
 fn handle_write_csharp_file(
     session: &mut LspSession,
-    _project_root: &Path,
+    project_root: &Path,
     params: &Value,
 ) -> Result<Value> {
-    let rel = require_relative_path(params, "write_csharp_file")?;
+    let rel = require_relative_path(project_root, params, "write_csharp_file")?;
     let new_text = params
         .get("newText")
         .and_then(Value::as_str)
@@ -915,10 +917,10 @@ fn handle_write_csharp_file(
 
 fn handle_create_csharp_file(
     session: &mut LspSession,
-    _project_root: &Path,
+    project_root: &Path,
     params: &Value,
 ) -> Result<Value> {
-    let rel = require_relative_path(params, "create_csharp_file")?;
+    let rel = require_relative_path(project_root, params, "create_csharp_file")?;
     let text = params
         .get("text")
         .and_then(Value::as_str)
@@ -947,7 +949,11 @@ fn handle_create_csharp_file(
     normalize_lsp_write_result("create_csharp_file", params, result)
 }
 
-fn handle_apply_csharp_edits(session: &mut LspSession, params: &Value) -> Result<Value> {
+fn handle_apply_csharp_edits(
+    session: &mut LspSession,
+    project_root: &Path,
+    params: &Value,
+) -> Result<Value> {
     let files = params
         .get("files")
         .and_then(Value::as_array)
@@ -959,7 +965,7 @@ fn handle_apply_csharp_edits(session: &mut LspSession, params: &Value) -> Result
     let normalized_files = files
         .iter()
         .map(|file| {
-            let rel = require_relative_path(file, "apply_csharp_edits")?;
+            let rel = require_relative_path(project_root, file, "apply_csharp_edits")?;
             let new_text = file
                 .get("newText")
                 .and_then(Value::as_str)
@@ -1017,7 +1023,7 @@ fn handle_validate_text_edits(
     project_root: &Path,
     params: &Value,
 ) -> Result<Value> {
-    let rel = require_relative_path(params, "validate_text_edits")?;
+    let rel = require_relative_path(project_root, params, "validate_text_edits")?;
     let new_text = params
         .get("newText")
         .and_then(Value::as_str)
@@ -1229,7 +1235,8 @@ fn path_matches_scope(path: &str, scope: &str) -> bool {
     }
 }
 
-fn normalize_rel_path(raw: &str) -> Option<String> {
+// Only legacy server responses may contain an absolute path without a matching root.
+fn legacy_response_path(raw: &str) -> Option<String> {
     let mut normalized = raw.trim().replace('\\', "/");
     while normalized.starts_with("./") {
         normalized = normalized[2..].to_string();
@@ -1289,7 +1296,11 @@ fn uri_to_rel_path(project_root: &Path, uri: &str, encoded: bool) -> Option<Stri
         .map(|value| value.to_string_lossy().replace('\\', "/"))
         .unwrap_or_else(|| path.to_string_lossy().replace('\\', "/"));
 
-    normalize_rel_path(&rel)
+    if encoded {
+        normalize_rel_path(&rel)
+    } else {
+        legacy_response_path(&rel)
+    }
 }
 
 fn ref_path(project_root: &Path, item: &Value, encoded: bool) -> Option<String> {
@@ -1824,6 +1835,26 @@ while True:
     }
 
     #[test]
+    fn rejects_misleading_file_paths() {
+        for path in [
+            "OtherAssets/First.cs",
+            "Other/Packages/X.cs",
+            "/other/Assets/X.cs",
+            "C:/other/Assets/X.cs",
+        ] {
+            assert!(
+                require_relative_path(
+                    std::path::Path::new("."),
+                    &json!({"relative": path}),
+                    "write_csharp_file"
+                )
+                .is_err(),
+                "{path}"
+            );
+        }
+    }
+
+    #[test]
     fn normalize_rel_path_rejects_parent_traversal() {
         assert!(normalize_rel_path("Assets/../Secrets.cs").is_none());
         assert!(normalize_rel_path("../../Secrets.cs").is_none());
@@ -1869,9 +1900,9 @@ while True:
     }
 
     #[test]
-    fn normalize_rel_path_extracts_supported_prefix_from_absolute_like_input() {
+    fn legacy_response_path_extracts_supported_prefix_from_absolute_like_input() {
         assert_eq!(
-            normalize_rel_path("/tmp/workspace/Assets/Scripts/Test.cs").as_deref(),
+            super::legacy_response_path("/tmp/workspace/Assets/Scripts/Test.cs").as_deref(),
             Some("Assets/Scripts/Test.cs")
         );
     }
@@ -2006,7 +2037,8 @@ while True:
             "namePath": "Player/Move"
         });
         assert_eq!(
-            require_relative_path(&params, "rename_symbol").expect("relative path should parse"),
+            require_relative_path(std::path::Path::new("."), &params, "rename_symbol")
+                .expect("relative path should parse"),
             "Assets/Scripts/Player.cs"
         );
         assert_eq!(
@@ -2017,9 +2049,12 @@ while True:
         let missing_name = require_name_path(&json!({}), "rename_symbol")
             .expect_err("missing namePath should fail");
         assert!(missing_name.to_string().contains("namePath"));
-        assert!(
-            require_relative_path(&json!({"relative": "tmp/Player.cs"}), "rename_symbol").is_err()
-        );
+        assert!(require_relative_path(
+            std::path::Path::new("."),
+            &json!({"relative": "tmp/Player.cs"}),
+            "rename_symbol"
+        )
+        .is_err());
     }
 
     #[test]
