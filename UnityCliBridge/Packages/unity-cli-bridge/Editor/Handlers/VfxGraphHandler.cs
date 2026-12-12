@@ -3168,6 +3168,44 @@ namespace UnityCliBridge.Handlers
         private static Type InlineOperatorType => T("UnityEditor.VFX.VFXInlineOperator");
         private static Type SerializableTypeType => T("UnityEditor.VFX.SerializableType");
 
+        private static void ReplaceConvertedNode(object graph, object original, object replacement,
+            object sourceValue, object destinationValue)
+        {
+            // Validate the detached replacement before touching the original node or its links.
+            var expected = Prop(sourceValue, "value");
+            SetProp(destinationValue, "value", expected);
+            void CheckValue()
+            {
+                if (!object.Equals(expected, Prop(destinationValue, "value")))
+                    throw new VfxInputException("Converted VFX value did not match the source.", "VFX_API_UNSUPPORTED");
+            }
+            CheckValue();
+
+            var oldOutput = GetSlot(original, false, 0, "original");
+            var newOutput = GetSlot(replacement, false, 0, "replacement");
+            bool movingLinks = false;
+            try
+            {
+                Call(graph, ModelType, "AddChild", replacement, -1, true);
+                CheckValue();
+                movingLinks = true;
+                Call(null, SlotType, "CopyLinks", newOutput, oldOutput, false);
+                CheckValue();
+                Call(graph, ModelType, "RemoveChild", original, true);
+            }
+            catch
+            {
+                // CopyLinks can re-point only part of the consumers before throwing.
+                if (!Children(graph).Contains(original))
+                    Call(graph, ModelType, "AddChild", original, -1, true);
+                if (movingLinks)
+                    Call(null, SlotType, "CopyLinks", oldOutput, newOutput, false);
+                if (Children(graph).Contains(replacement))
+                    Call(graph, ModelType, "RemoveChild", replacement, true);
+                throw;
+            }
+        }
+
         /// <summary>
         /// Convert an inline-constant operator (VFXInlineOperator) into an exposed/constant blackboard
         /// parameter (VFXParameter), preserving its value and moving its output links — the headless
@@ -3205,18 +3243,7 @@ namespace UnityCliBridge.Handlers
             if (!string.IsNullOrEmpty(name))
                 Call(param, ModelType, "SetSettingValue", "m_ExposedName", name);
 
-            // Move the inline operator's output links onto the new parameter's output (CopyLinks
-            // re-points the single-link inputs, so the inline op is left link-free for a clean remove).
-            var inlineOut = GetSlot(node, false, 0, "inline");
-            var paramOut = GetSlot(param, false, 0, "parameter");
-            Call(null, SlotType, "CopyLinks", paramOut, inlineOut, false);
-
-            Call(graph, ModelType, "AddChild", param, -1, true);
-
-            // Carry the constant over: the inline operator holds it on input slot 0.
-            try { SetProp(param, "value", Prop(GetSlot(node, true, 0, "inline"), "value")); } catch { }
-
-            Call(graph, ModelType, "RemoveChild", node, true);
+            ReplaceConvertedNode(graph, node, param, GetSlot(node, true, 0, "inline"), param);
             Persist(graph, assetPath);
 
             return new JObject
@@ -3254,7 +3281,6 @@ namespace UnityCliBridge.Handlers
             // m_Type is a SerializableType setting; setting it resyncs the inline op's typed slots.
             var serType = Activator.CreateInstance(SerializableTypeType, new object[] { paramType });
             Call(inline, ModelType, "SetSettingValue", "m_Type", serType);
-            Call(graph, ModelType, "AddChild", inline, -1, true);
             // Take the parameter's canvas spot (its first node, else its model position).
             var paramPos = ModelPosition(node);
             try
@@ -3265,14 +3291,7 @@ namespace UnityCliBridge.Handlers
             catch { }
             SetProp(inline, "position", paramPos);
 
-            // Carry the value over to the inline operator's input slot, then move the output links.
-            try { SetProp(GetSlot(inline, true, 0, "inline"), "value", Prop(node, "value")); } catch { }
-
-            var paramOut = GetSlot(node, false, 0, "parameter");
-            var inlineOut = GetSlot(inline, false, 0, "inline");
-            Call(null, SlotType, "CopyLinks", inlineOut, paramOut, false);
-
-            Call(graph, ModelType, "RemoveChild", node, true);
+            ReplaceConvertedNode(graph, node, inline, node, GetSlot(inline, true, 0, "inline"));
             Persist(graph, assetPath);
 
             return new JObject
