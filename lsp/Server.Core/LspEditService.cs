@@ -865,6 +865,27 @@ public sealed class LspEditService
         return SyntaxFactory.Block();
     }
 
+    private static string RemoveFieldVariable(string original, VariableDeclaratorSyntax variable)
+    {
+        var variables = ((VariableDeclarationSyntax)variable.Parent!).Variables;
+        var index = variables.IndexOf(variable);
+        if (index > 0)
+        {
+            var start = variables.GetSeparator(index - 1).SpanStart;
+            return original.Remove(start, variable.Span.End - start);
+        }
+
+        // Keep comments and line breaks following the first comma with the surviving field.
+        var comma = variables.GetSeparator(0);
+        var end = comma.Span.End;
+        foreach (var trivia in comma.TrailingTrivia)
+        {
+            if (!trivia.IsKind(SyntaxKind.WhitespaceTrivia)) break;
+            end = trivia.Span.End;
+        }
+        return original.Remove(variable.SpanStart, end - variable.SpanStart);
+    }
+
     public async Task<object> RemoveSymbolAsync(string relative, string namePath, bool apply, bool failOnRefs, bool removeEmptyFile)
     {
         var full = Path.Combine(_rootDir, relative.Replace('/', Path.DirectorySeparatorChar));
@@ -882,10 +903,15 @@ public sealed class LspEditService
             var (_, targetNode) = FindNodeByNamePath(root0, normalizedPath);
             if (targetNode is null) return EditResult(false, false, reason: "symbol_not_found");
 
+            var lastSeg = normalizedPath[(normalizedPath.LastIndexOf('/') + 1)..];
+            if (targetNode is FieldDeclarationSyntax field && field.Declaration.Variables.Count > 1)
+            {
+                targetNode = field.Declaration.Variables.First(variable => variable.Identifier.ValueText == lastSeg);
+            }
+
             // Optional preflight: detect references across workspace (naive but syntax-aware)
             if (failOnRefs)
             {
-                var lastSeg = NormalizeNamePath(normalizedPath).Split('/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).LastOrDefault() ?? "";
                 if (!string.IsNullOrEmpty(lastSeg))
                 {
                     var declContainers = GetTypeContainerChain(targetNode);
@@ -940,12 +966,9 @@ public sealed class LspEditService
             }
 
             // Apply removal
-            var tree = CSharpSyntaxTree.ParseText(original);
-            var root = await tree.GetRootAsync();
-            var (_, last) = FindNodeByNamePath(root, normalizedPath);
-            if (last is null) return EditResult(false, false, reason: "symbol_not_found");
-            var newRoot = root.RemoveNode(last, SyntaxRemoveOptions.KeepExteriorTrivia);
-            var newText = newRoot?.ToFullString() ?? original;
+            var newText = targetNode is VariableDeclaratorSyntax variable
+                ? RemoveFieldVariable(original, variable)
+                : root0.RemoveNode(targetNode, SyntaxRemoveOptions.KeepExteriorTrivia)?.ToFullString() ?? original;
             if (newText == original)
             {
                 return EditResult(false, false, reason: "no_change");
