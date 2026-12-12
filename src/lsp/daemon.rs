@@ -439,8 +439,12 @@ fn handle_request(request: DaemonRequest) -> Result<(DaemonResponse, ConnectionA
     }
 }
 
+#[derive(Debug, thiserror::Error)]
+#[error(transparent)]
+pub(crate) struct NotSent(anyhow::Error);
+
 fn request(request: DaemonRequest) -> Result<DaemonResponse> {
-    let mut stream = connect_client()?;
+    let stream = connect_client().map_err(NotSent)?;
     // A tool can initialize the LSP and issue multiple 60-second RPCs.
     // Keep short control-request deadlines, but do not cut tool execution off
     // at the connection's ten-second timeout (EAGAIN on macOS).
@@ -451,6 +455,10 @@ fn request(request: DaemonRequest) -> Result<DaemonResponse> {
     }
     let payload =
         serde_json::to_string(&request).context("Failed to serialize daemon request payload")?;
+    exchange(stream, &payload).context("lspd request outcome unknown")
+}
+
+fn exchange(mut stream: ClientStream, payload: &str) -> Result<DaemonResponse> {
     write_all_with_retry(
         &mut stream,
         payload.as_bytes(),
