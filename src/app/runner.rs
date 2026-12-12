@@ -1260,7 +1260,10 @@ async fn execute_batch(cli: &Cli, json_str: Option<&str>, use_stdin: bool) -> Re
             Ok(value) if value["dryRun"] == true && value["executed"] == false => {
                 results.push(json!({ "ok": true, "skipped": true, "result": value }));
             }
-            Ok(value) => results.push(json!({ "ok": true, "result": value })),
+            Ok(value) => match crate::core::failure::check_response(&value) {
+                Ok(()) => results.push(json!({ "ok": true, "result": value })),
+                Err(error) => results.push(crate::core::failure::batch_error(&error)),
+            },
             Err(error) => results.push(crate::core::failure::batch_error(&error)),
         }
     }
@@ -3357,6 +3360,33 @@ mod tests {
 
         assert_eq!(value["dryRun"], true);
         assert_eq!(value["executed"], false);
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    #[allow(clippy::await_holding_lock)]
+    async fn batch_reports_failed_search_and_keeps_dry_run_skip() {
+        let guard = crate::test_env::env_lock()
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        let _environment = crate::test_env::TestEnvironment::new(&guard);
+        let dir = tempfile::tempdir().unwrap();
+        std::env::set_var("UNITY_PROJECT_ROOT", dir.path());
+        let mode = std::env::var_os("UNITY_CLI_LSP_MODE");
+        std::env::set_var("UNITY_CLI_LSP_MODE", "off");
+        let cli = cli_for_dry_run(Command::Batch {
+            json: None,
+            stdin: false,
+        });
+        let result = super::execute_batch(&cli, Some(r#"[{"tool":"find_symbol","params":{"name":"X"}},{"tool":"create_scene","params":{"sceneName":"Main"}}]"#), false).await;
+        match mode {
+            Some(value) => std::env::set_var("UNITY_CLI_LSP_MODE", value),
+            None => std::env::remove_var("UNITY_CLI_LSP_MODE"),
+        }
+        let rows = result.unwrap();
+        assert_eq!(rows[0]["ok"], false);
+        assert!(rows[0].to_string().contains("index_not_ready"));
+        assert_eq!(rows[1]["skipped"], true);
+        assert!(crate::core::failure::check_response(&rows).is_err());
     }
 
     #[tokio::test(flavor = "current_thread")]
