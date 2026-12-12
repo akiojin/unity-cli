@@ -41,30 +41,13 @@ public sealed class LspEditService
             var normalizedNamePath = NormalizeNamePath(namePath);
             var segments = normalizedNamePath.Split('/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
             if (segments.Length == 0) return EditResult(false, false, reason: "invalid_namePath");
-            SyntaxNode cursor = root;
-            for (int i = 0; i < segments.Length - 1; i++)
-            {
-                var seg = segments[i];
-                var next = cursor.DescendantNodes().FirstOrDefault(n => n is ClassDeclarationSyntax c && c.Identifier.ValueText == seg
-                                                                      || n is StructDeclarationSyntax s && s.Identifier.ValueText == seg
-                                                                      || n is InterfaceDeclarationSyntax ii && ii.Identifier.ValueText == seg
-                                                                      || n is EnumDeclarationSyntax en && en.Identifier.ValueText == seg);
-                if (next is null) return EditResult(false, false, reason: "container_not_found");
-                cursor = next;
-            }
             var targetName = segments[^1];
             if (string.Equals(targetName, newName, StringComparison.Ordinal))
             {
                 return EditResult(false, false, reason: "no_change");
             }
-            SyntaxNode? decl = cursor.DescendantNodes().FirstOrDefault(n => n is ClassDeclarationSyntax c && c.Identifier.ValueText == targetName
-                                                                          || n is StructDeclarationSyntax s && s.Identifier.ValueText == targetName
-                                                                          || n is InterfaceDeclarationSyntax ii && ii.Identifier.ValueText == targetName
-                                                                          || n is EnumDeclarationSyntax en && en.Identifier.ValueText == targetName)
-                             ?? cursor.DescendantNodes().FirstOrDefault(n => n is MethodDeclarationSyntax m && m.Identifier.ValueText == targetName
-                                                                          || n is PropertyDeclarationSyntax p && p.Identifier.ValueText == targetName
-                                                                          || n is FieldDeclarationSyntax f && f.Declaration.Variables.Any(v => v.Identifier.ValueText == targetName));
-            if (decl is null) return EditResult(false, false, reason: "symbol_not_found");
+            var (reason, decl) = FindNodeByNamePath(root, normalizedNamePath);
+            if (decl is null) return EditResult(false, false, reason: reason);
 
             // Replace identifier token text (declaration only)
             SyntaxNode newRoot = root;
@@ -633,11 +616,11 @@ public sealed class LspEditService
         }
     }
 
-    private static (SyntaxNode cursor, SyntaxNode? last) FindNodeByNamePath(SyntaxNode root, string namePath)
+    private static (string? reason, SyntaxNode? last) FindNodeByNamePath(SyntaxNode root, string namePath)
     {
         var segs = NormalizeNamePath(namePath)
             .Split('/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        if (segs.Length == 0) return (root, null);
+        if (segs.Length == 0) return ("invalid_namePath", null);
 
         SyntaxNode cursor = root;
         for (int i = 0; i < segs.Length; i++)
@@ -646,11 +629,12 @@ public sealed class LspEditService
             var candidates = FindNamePathCandidates(cursor, seg, i == 0);
             if (candidates.Count != 1)
             {
-                return (cursor, null);
+                return (candidates.Count > 1 ? "ambiguous_symbol" :
+                    i < segs.Length - 1 ? "container_not_found" : "symbol_not_found", null);
             }
             cursor = candidates[0];
         }
-        return (cursor, cursor);
+        return (null, cursor);
     }
 
     private static List<SyntaxNode> FindNamePathCandidates(SyntaxNode cursor, string segment, bool topLevel)

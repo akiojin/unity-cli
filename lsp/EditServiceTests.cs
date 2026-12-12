@@ -10,6 +10,29 @@ using Xunit;
 public sealed class EditServiceTests
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RenameRejectsOverloadsBeforeChangingCalls(bool apply)
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var file = Path.Combine(root.FullName, "Worker.cs");
+            const string source = "class Worker { void Run() {} void Run(int n) {} void Use() { Run(); Run(5); } }";
+            await File.WriteAllTextAsync(file, source);
+            var service = new LspEditService(root.FullName, new LspFileLockProvider());
+            var result = JsonSerializer.SerializeToElement(await service.RenameByNamePathAsync(
+                "Worker.cs", "Worker/Run", "Step", apply));
+
+            Assert.False(result.GetProperty("success").GetBoolean());
+            Assert.Equal("ambiguous_symbol", result.GetProperty("reason").GetString());
+            Assert.Empty(result.GetProperty("changedSymbols").EnumerateArray());
+            Assert.Equal(source, await File.ReadAllTextAsync(file));
+        }
+        finally { root.Delete(true); }
+    }
+
+    [Theory]
     [InlineData("create")]
     [InlineData("write")]
     [InlineData("apply")]
