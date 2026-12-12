@@ -19,6 +19,24 @@ namespace UnityCliBridge.Tests
         }
 
         [Test]
+        public void StopCancelsRepeatedDelayedPlay()
+        {
+            var options = new JObject { ["delayMs"] = 60000 };
+            try
+            {
+                PlayModeHandler.HandleCommand("play_game", options);
+                var queued = PlayModeHandler.HandleCommand("play_game", options);
+                Assert.IsTrue(queued.SelectToken("state.playability.playRequested").Value<bool>());
+            }
+            finally
+            {
+                PlayModeHandler.HandleCommand("stop_game", new JObject());
+            }
+            var state = PlayModeHandler.HandleCommand("get_editor_state", new JObject());
+            Assert.IsFalse(state.SelectToken("state.playability.playRequested").Value<bool>());
+        }
+
+        [Test]
         public void PauseGame_ShouldReturnErrorWhenNotPlaying()
         {
             var result = PlayModeHandler.HandleCommand("pause_game", new JObject());

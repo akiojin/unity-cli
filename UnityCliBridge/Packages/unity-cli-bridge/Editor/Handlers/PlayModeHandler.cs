@@ -13,6 +13,29 @@ namespace UnityCliBridge.Handlers
     {
         private static DateTime _lastPlayRequestTime = DateTime.MinValue;
         private static bool _playRequested;
+        private static double _scheduledTime;
+        internal static event Action StateChanged;
+
+        static PlayModeHandler()
+        {
+            EditorApplication.playModeStateChanged += _ => CancelPlayRequest();
+        }
+
+        private static void CancelPlayRequest()
+        {
+            EditorApplication.update -= DelayedEnter;
+            _playRequested = false;
+            _lastPlayRequestTime = DateTime.MinValue;
+            StateChanged?.Invoke();
+        }
+
+        private static void DelayedEnter()
+        {
+            if (!_playRequested || EditorApplication.timeSinceStartup < _scheduledTime) return;
+            CancelPlayRequest();
+            if (!EditorApplication.isPlaying) EditorApplication.isPlaying = true;
+        }
+
         public static JObject HandleCommand(string command, JObject parameters)
         {
             try
@@ -66,8 +89,7 @@ namespace UnityCliBridge.Handlers
                 string message;
                 if (!EditorApplication.isPlaying)
                 {
-                    _playRequested = true;
-                    _lastPlayRequestTime = DateTime.UtcNow;
+                    CancelPlayRequest();
                     int delayMs = parameters["delayMs"]?.ToObject<int?>() ?? 300;
                     if (delayMs <= 0)
                     {
@@ -76,17 +98,11 @@ namespace UnityCliBridge.Handlers
                     }
                     else
                     {
-                        double target = EditorApplication.timeSinceStartup + (delayMs / 1000.0);
+                        _playRequested = true;
+                        _lastPlayRequestTime = DateTime.UtcNow;
+                        _scheduledTime = EditorApplication.timeSinceStartup + delayMs / 1000.0;
                         EditorApplication.update += DelayedEnter;
                         message = $"Play mode scheduled in {delayMs}ms";
-                        void DelayedEnter()
-                        {
-                            if (EditorApplication.timeSinceStartup >= target)
-                            {
-                                EditorApplication.update -= DelayedEnter;
-                                if (!EditorApplication.isPlaying) EditorApplication.isPlaying = true;
-                            }
-                        }
                     }
                 }
                 else
@@ -125,6 +141,7 @@ namespace UnityCliBridge.Handlers
         {
             try
             {
+                CancelPlayRequest();
                 string message;
                 if (EditorApplication.isPlaying)
                 {
@@ -190,10 +207,7 @@ namespace UnityCliBridge.Handlers
                 {
                     var sinceMs = (DateTime.UtcNow - _lastPlayRequestTime).TotalMilliseconds;
                     diag["msSincePlayRequested"] = sinceMs;
-                    if (sinceMs > 1500 && errorCount > 0) reason = "compile_errors";
-                    else if (sinceMs > 1500 && isCompiling) reason = "compiling";
-                    else if (sinceMs > 1500 && isUpdating) reason = "updating";
-                    else if (sinceMs > 3000) reason = "unknown_or_blocked";
+                    reason = "scheduled";
                 }
                 diag["reason"] = reason ?? (EditorApplication.isPlaying ? "in_play_mode" : "ready");
                 diag["playRequested"] = _playRequested;
