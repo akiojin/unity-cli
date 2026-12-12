@@ -238,6 +238,7 @@ namespace UnityCliBridge.RuntimeBridge
                 var path = parameters?["path"]?.ToString();
                 var includeChildren = parameters?["includeChildren"]?.ToObject<bool>() ?? false;
                 var includeComponents = parameters?["includeComponents"]?.ToObject<bool>() ?? true;
+                var includeMaterials = parameters?["includeMaterials"]?.ToObject<bool>() ?? false;
                 var maxDepth = parameters?["maxDepth"]?.ToObject<int>() ?? 3;
 
                 if (string.IsNullOrEmpty(gameObjectName) && string.IsNullOrEmpty(path))
@@ -293,6 +294,13 @@ namespace UnityCliBridge.RuntimeBridge
                         };
                         if (component is Behaviour behaviour) componentData["enabled"] = behaviour.enabled;
                         else if (component is Renderer renderer) componentData["enabled"] = renderer.enabled;
+                        if (includeMaterials && component is MeshRenderer mesh)
+                        {
+                            componentData["properties"] = new Dictionary<string, object>
+                            {
+                                ["materials"] = mesh.sharedMaterials.Where(m => m != null).Select(m => m.name).ToArray()
+                            };
+                        }
                         components.Add(componentData);
                     }
                     result["components"] = components;

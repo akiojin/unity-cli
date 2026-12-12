@@ -14,6 +14,28 @@ namespace UnityCliBridge.Tests.RuntimeBridge
     // RuntimeBridge assembly under test (see docs/development.md).
     public class RuntimeToolRegistryTests
     {
+        [Test]
+        public void PlayerDetailsOnlyExposeRequestedSharedMaterials()
+        {
+            var cube = UnityEngine.GameObject.CreatePrimitive(UnityEngine.PrimitiveType.Cube);
+            cube.name = Guid.NewGuid().ToString();
+            try
+            {
+                var material = cube.GetComponent<UnityEngine.MeshRenderer>().sharedMaterial;
+                JToken Mesh(bool include)
+                {
+                    var result = RuntimeSceneHandlers.GetGameObjectDetails(new JObject
+                    {
+                        ["gameObjectName"] = cube.name, ["includeMaterials"] = include
+                    });
+                    return JObject.FromObject(result)["components"].Single(c => (string)c["type"] == "MeshRenderer");
+                }
+                Assert.IsNull(Mesh(false).SelectToken("properties.materials"));
+                Assert.AreEqual(material.name, (string)Mesh(true).SelectToken("properties.materials[0]"));
+            }
+            finally { UnityEngine.Object.DestroyImmediate(cube); }
+        }
+
         [SetUp]
         public void ResetCounter() => Fixtures.Calls = 0;
 
