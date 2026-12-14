@@ -21,7 +21,13 @@ namespace UnityCliBridge.RuntimeBridge
             {
                 if (Recording) buffer.Mark(id, InputStage.Injected, Time.frameCount, Now, sequence, reason, requested);
             };
-            InputObservation.Apply = Applied;
+            ScheduledInputApplied = null;
+            InputObservation.Apply = id =>
+            {
+                Applied(id);
+                try { ScheduledInputApplied?.Invoke(id); }
+                catch (Exception ex) { Debug.LogException(ex); }
+            };
             Recording = false;
             buffer = null;
             readers = null;
@@ -44,6 +50,8 @@ namespace UnityCliBridge.RuntimeBridge
         public static void Injected(long id) => Mark(id, InputStage.Injected);
         public static void Applied(long id) => Mark(id, InputStage.Applied);
         public static long? CurrentInputId => InputObservation.Current;
+        /// <summary>Retain the ID until game logic actually reads the corresponding state.</summary>
+        public static event Action<long> ScheduledInputApplied;
         public static void Consumed(long id)
         {
             InputObservation.Consume?.Invoke(id, Time.frameCount);

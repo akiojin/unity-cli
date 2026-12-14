@@ -34,7 +34,8 @@ namespace UnityCliBridge.RuntimeBridge
         {
             "ping", "list_tools", "get_logs", "clear_logs", "get_hierarchy",
             "find_gameobject", "get_gameobject_details", "get_component_values",
-            "take_screenshot", "quit_player", "start_frame_trace", "stop_frame_trace", "get_frame_trace"
+            "take_screenshot", "quit_player", "start_frame_trace", "stop_frame_trace", "get_frame_trace",
+            "input_keyboard", "input_mouse", "input_touch", "input_gamepad", "create_input_sequence"
         };
 
         private static readonly int MainThreadId = Thread.CurrentThread.ManagedThreadId;
@@ -217,6 +218,22 @@ namespace UnityCliBridge.RuntimeBridge
                 Builtin("take_screenshot", "Capture a screenshot of the running Player (PNG, base64)", false,
                     Props(("superSize", IntSchema()))),
                 Builtin("quit_player", "Quit the running Player", true, Props()),
+                Input("input_keyboard", "press,release", "key"),
+                Input("input_mouse", "move,scroll,button,click", "button", "buttonAction", "x", "y", "absolute", "deltaX", "deltaY"),
+                Input("input_gamepad", "button,stick,trigger", "button", "buttonAction", "stick", "x", "y", "trigger", "value"),
+                Input("input_touch", "tap,swipe", "touchId", "x", "y", "startX", "startY", "endX", "endY", "duration"),
+                Builtin("create_input_sequence", "Schedule, inspect or cancel Dynamic frame input", true,
+                    Props(("operation", StrSchema()), ("sequenceId", StrSchema()), ("clock", StrSchema()), ("mode", StrSchema()),
+                        ("sequence", new JObject
+                        {
+                            ["type"] = "array",
+                            ["items"] = new JObject
+                            {
+                                ["type"] = "object", ["required"] = new JArray("type", "params", "frameOffset"),
+                                ["properties"] = Props(("type", StrSchema()), ("params", new JObject { ["type"] = "object" }),
+                                    ("frameOffset", IntSchema()))
+                            }
+                        }))),
                 Builtin("start_frame_trace", "Record frames locally in a bounded buffer", true,
                     Props(("mode", StrSchema()), ("capacity", IntSchema()),
                         ("budgetMs", new JObject { ["type"] = "number" })), new[] { "mode" }),
@@ -225,6 +242,24 @@ namespace UnityCliBridge.RuntimeBridge
                     Props(("fromFrame", IntSchema()), ("toFrame", IntSchema()), ("offset", IntSchema()), ("limit", IntSchema()))),
             };
             return tools;
+        }
+
+        private static JObject Input(string name, string actions, params string[] fields)
+        {
+            var properties = Props(("action", new JObject { ["type"] = "string", ["enum"] = new JArray(actions.Split(',')) }),
+                ("mode", StrSchema()), ("holdSeconds", new JObject { ["type"] = "number" }));
+            foreach (var field in fields)
+            {
+                switch (field)
+                {
+                    case "button": case "buttonAction": case "key": case "stick": case "trigger":
+                        properties[field] = StrSchema(); break;
+                    case "absolute": properties[field] = BoolSchema(); break;
+                    case "touchId": properties[field] = IntSchema(); break;
+                    default: properties[field] = new JObject { ["type"] = "number" }; break;
+                }
+            }
+            return Builtin(name, "Apply virtual input on the next Dynamic update", true, properties, new[] { "action" });
         }
 
         private static JObject StrSchema() => new JObject { ["type"] = "string" };

@@ -20,6 +20,23 @@ namespace UnityCliBridge.RuntimeBridge
             var type = command?.Type ?? string.Empty;
             switch (type.ToLowerInvariant())
             {
+                case "input_keyboard":
+                case "input_mouse":
+                case "input_touch":
+                case "input_gamepad":
+                case "create_input_sequence":
+                    try
+                    {
+                        return RuntimeResponse.SuccessResult(command.Id, FrameInput.Execute(type.ToLowerInvariant(), command.Parameters));
+                    }
+                    catch (InvalidOperationException ex)
+                    {
+                        return RuntimeResponse.ErrorResult(command.Id, ex.Message, "INPUT_UNAVAILABLE");
+                    }
+                    catch (Exception ex) when (ex is ArgumentException || ex is FormatException || ex is InvalidCastException)
+                    {
+                        return RuntimeResponse.ErrorResult(command.Id, ex.Message, "INVALID_ARGUMENT");
+                    }
                 case "start_frame_trace":
                 case "stop_frame_trace":
                 case "get_frame_trace":
