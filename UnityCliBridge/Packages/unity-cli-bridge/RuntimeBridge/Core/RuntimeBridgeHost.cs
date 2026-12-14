@@ -64,7 +64,7 @@ namespace UnityCliBridge.RuntimeBridge
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Bootstrap()
         {
-            if (bootstrapCreated) return;
+            if (bootstrapCreated || UnityCliRuntime.DisableStartup) return;
             // The asmdef already keeps this assembly out of non-Development
             // Players (Issue #581); this is the runtime half of the same rule.
             if (!Debug.isDebugBuild)
@@ -105,6 +105,8 @@ namespace UnityCliBridge.RuntimeBridge
         {
             if (shutdownStarted) return;
             shutdownStarted = true;
+            bootstrapCreated = false;
+            FrameTrace.Reset();
             Application.quitting -= OnQuitting;
             StopTcpListener();
 #if !UNITY_ANDROID || UNITY_EDITOR
@@ -393,7 +395,19 @@ namespace UnityCliBridge.RuntimeBridge
 
         // ----- main-thread pump (design §4.4: 8ms frame budget) -----
 
+        private double bridgeMs;
+
+        private void FixedUpdate() => FrameTrace.FixedTick();
+        private void LateUpdate() => FrameTrace.Sample(bridgeMs);
+
         private void Update()
+        {
+            double start = FrameTrace.Now;
+            PumpCommands();
+            bridgeMs = FrameTrace.Now - start;
+        }
+
+        private void PumpCommands()
         {
             if (screenshotInFlight) return;
             var deadline = Time.realtimeSinceStartup + (float)FrameBudgetSeconds;
@@ -450,6 +464,7 @@ namespace UnityCliBridge.RuntimeBridge
         private IEnumerator CaptureScreenshotAndRespond(RuntimeCommand command, NetworkStream stream)
         {
             yield return new WaitForEndOfFrame();
+            double captureStart = FrameTrace.Now;
             string response;
             Texture2D texture = null;
             try
@@ -477,6 +492,7 @@ namespace UnityCliBridge.RuntimeBridge
                 if (texture != null) Destroy(texture);
             }
             SendFramedMessageBlocking(stream, response);
+            FrameTrace.Capture(FrameTrace.Now - captureStart);
             screenshotInFlight = false;
         }
 

@@ -34,7 +34,7 @@ namespace UnityCliBridge.RuntimeBridge
         {
             "ping", "list_tools", "get_logs", "clear_logs", "get_hierarchy",
             "find_gameobject", "get_gameobject_details", "get_component_values",
-            "take_screenshot", "quit_player"
+            "take_screenshot", "quit_player", "start_frame_trace", "stop_frame_trace", "get_frame_trace"
         };
 
         private static readonly int MainThreadId = Thread.CurrentThread.ManagedThreadId;
@@ -217,6 +217,12 @@ namespace UnityCliBridge.RuntimeBridge
                 Builtin("take_screenshot", "Capture a screenshot of the running Player (PNG, base64)", false,
                     Props(("superSize", IntSchema()))),
                 Builtin("quit_player", "Quit the running Player", true, Props()),
+                Builtin("start_frame_trace", "Record frames locally in a bounded buffer", true,
+                    Props(("mode", StrSchema()), ("capacity", IntSchema()),
+                        ("budgetMs", new JObject { ["type"] = "number" })), new[] { "mode" }),
+                Builtin("stop_frame_trace", "Freeze the active frame trace", true, Props()),
+                Builtin("get_frame_trace", "Read stopped frames and statistics over an inclusive range", false,
+                    Props(("fromFrame", IntSchema()), ("toFrame", IntSchema()), ("offset", IntSchema()), ("limit", IntSchema()))),
             };
             return tools;
         }

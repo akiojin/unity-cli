@@ -11,6 +11,9 @@ namespace UnityCliBridge.RuntimeBridge
     /// </summary>
     public static class UnityCliRuntime
     {
+        /// <summary>Set before scene load to measure a bundled build without starting the host.</summary>
+        public static bool DisableStartup { get; set; }
+
         /// <summary>
         /// No effect. This assembly is compiled only into Development Builds
         /// (asmdef constraint <c>DEVELOPMENT_BUILD || UNITY_EDITOR</c>), so the
