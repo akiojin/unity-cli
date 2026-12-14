@@ -12,3 +12,4 @@ pub mod managed_binaries;
 pub mod player_discovery;
 pub mod runtime_paths;
 pub mod self_update;
+pub mod usbmux;

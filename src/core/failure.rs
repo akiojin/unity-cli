@@ -125,6 +125,8 @@ pub fn classify(error: &Error) -> Failure {
                 .unwrap_or("OPERATION_FAILED")
         };
         (code.to_owned(), data)
+    } else if error.is::<super::usbmux::Unavailable>() {
+        ("USBMUXD_UNAVAILABLE".to_owned(), Value::Null)
     } else if let Some(target) = error.downcast_ref::<TargetError>() {
         (target.code().to_owned(), target.to_json()["data"].clone())
     } else if let Some(target) =
