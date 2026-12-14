@@ -159,6 +159,14 @@ fn request(s: &mut Stream, kind: &str, target: Option<(u32, u16)>) -> Result<Dic
 }
 
 pub fn list() -> Result<Vec<Phone>> {
+    #[cfg(all(test, unix))]
+    if std::env::var_os("UNITY_CLI_TEST_FORWARD").is_some() {
+        return Ok(vec![Phone {
+            id: 595,
+            serial: "TEST-595".into(),
+            pairing: Pairing::Unknown,
+        }]);
+    }
     let d = request(&mut open()?, "ListDevices", None)?;
     let list = d
         .get("DeviceList")
@@ -177,6 +185,22 @@ pub fn list() -> Result<Vec<Phone>> {
 pub struct ConnectError(pub u64);
 
 pub fn connect(phone: &Phone, port: u16) -> Result<Stream> {
+    #[cfg(all(test, unix))]
+    if let Ok(local) = std::env::var("UNITY_CLI_TEST_FORWARD") {
+        assert_eq!(phone.id, 595);
+        if port != 6401 {
+            return Err(ConnectError(3).into());
+        }
+        let (client, other) = Stream::pair()?;
+        other.set_nonblocking(true)?;
+        let addr = (std::net::Ipv4Addr::LOCALHOST, local.parse::<u16>()?);
+        tokio::spawn(async move {
+            let mut remote = tokio::net::TcpStream::connect(addr).await.unwrap();
+            let mut peer = tokio::net::UnixStream::from_std(other).unwrap();
+            let _ = tokio::io::copy_bidirectional(&mut peer, &mut remote).await;
+        });
+        return Ok(client);
+    }
     if phone.pairing == Pairing::Unpaired {
         bail!("Unlock the iPhone and trust this computer")
     }

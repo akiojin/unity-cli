@@ -3,6 +3,8 @@ pub mod command_stats;
 pub mod config;
 pub mod contracts;
 pub mod device;
+#[cfg(all(test, unix))]
+mod device_e2e;
 pub mod device_transport;
 pub mod doctor;
 pub mod editor_discovery;
