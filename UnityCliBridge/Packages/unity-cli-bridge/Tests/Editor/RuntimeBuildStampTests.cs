@@ -8,13 +8,14 @@ namespace UnityCliBridge.Tests.Editor
 {
     public class RuntimeBuildStampTests
     {
-        [Test]
-        public void OnlyIosGeneratesRotatingCredentials()
+        [TestCase(BuildTarget.iOS)]
+        [TestCase(BuildTarget.Android)]
+        public void DevicesGenerateRotatingCredentials(BuildTarget target)
         {
             Assert.IsNull(RuntimeBuildStamp.CreateCredential(BuildTarget.StandaloneOSX));
-            var first = RuntimeBuildStamp.CreateCredential(BuildTarget.iOS);
+            var first = RuntimeBuildStamp.CreateCredential(target);
             Assert.AreEqual(32, Convert.FromBase64String(first).Length);
-            Assert.AreNotEqual(first, RuntimeBuildStamp.CreateCredential(BuildTarget.iOS));
+            Assert.AreNotEqual(first, RuntimeBuildStamp.CreateCredential(target));
         }
 
         [Test]

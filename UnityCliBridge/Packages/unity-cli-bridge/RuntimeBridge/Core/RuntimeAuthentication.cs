@@ -4,7 +4,7 @@ using System.Security.Cryptography;
 namespace UnityCliBridge.RuntimeBridge
 {
     /// <summary>
-    /// Per-build iOS token or per-process random token, mirroring the Editor bridge's
+    /// Per-build mobile token or per-process random token, mirroring the Editor bridge's
     /// BridgeAuthentication (same 32-byte token, same constant-time compare,
     /// same UNITY_CLI_ALLOW_UNAUTHENTICATED=1 opt-out) so CLI auth handling
     /// is identical for Editor and Player endpoints (design §4.3).
@@ -12,7 +12,7 @@ namespace UnityCliBridge.RuntimeBridge
     internal static class RuntimeAuthentication
     {
         internal const string OptOutVariable = "UNITY_CLI_ALLOW_UNAUTHENTICATED";
-#if UNITY_IOS && !UNITY_EDITOR
+#if (UNITY_IOS || UNITY_ANDROID) && !UNITY_EDITOR
         internal static readonly string Token = ResolveToken(RuntimeStamp.AuthToken);
 #else
         internal static readonly string Token = ResolveToken(null);

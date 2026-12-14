@@ -344,7 +344,7 @@ namespace UnityCliBridge.Handlers
                 if (ios)
                 {
                     options.locationPathName = Path.Combine(Path.GetDirectoryName(output), "Xcode");
-                    RuntimeBuildStamp.IosStampCreated += Capture;
+                    RuntimeBuildStamp.DeviceStampCreated += Capture;
                 }
                 BuildReport report;
                 try { report = BuildPipeline.BuildPlayer(options); }
@@ -352,7 +352,7 @@ namespace UnityCliBridge.Handlers
                 {
                     if (ios)
                     {
-                        RuntimeBuildStamp.IosStampCreated -= Capture;
+                        RuntimeBuildStamp.DeviceStampCreated -= Capture;
                         RuntimeBuildStamp.DeleteStamp();
                     }
                 }
@@ -383,7 +383,7 @@ namespace UnityCliBridge.Handlers
                     SignIos(options.locationPathName, output, PlayerSettings.iOS.appleDeveloperTeamID);
                     job["artifacts"] = new JArray(Path.Combine(output, "Info.plist"), Path.Combine(output, "embedded.mobileprovision"));
                     job["durationSeconds"] = (DateTime.UtcNow - start).TotalSeconds;
-                    RuntimeBuildStamp.PublishSignedBuild(record);
+                    RuntimeBuildStamp.PublishDeviceBuild(record);
                 }
                 else if (!exists || artifacts.Length == 0 || artifacts.Any(f => !File.Exists(f)))
                     throw new InvalidOperationException("BuildReport succeeded but required artifacts are missing.");
