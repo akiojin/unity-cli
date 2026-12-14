@@ -84,6 +84,44 @@ namespace UnityCliBridge.Tests.RuntimeBridge
         }
 
         [Test]
+        public void MarkerOverflowAndMissingIntervalsAreExplicit()
+        {
+            var trace = new TraceBuffer(1, 10, "Step", Array.Empty<string>());
+            for (int i = 0; i < 65; ++i) trace.Mark(i, InputStage.Applied, 5, 10);
+            trace.GameTick(0);
+            trace.Sample(5, 10, 0, 0, 1);
+            trace.AddCapture(5, 4);
+            var result = trace.Read(5, 5, 0, 1);
+            Assert.AreEqual(1, (int)result["droppedInputMarkers"]);
+            Assert.AreEqual(64, result["inputs"].Count());
+            Assert.AreEqual(0, (int)result["frames"][0]["gameTick"]);
+            Assert.AreEqual(5, (double)result["frames"][0]["bridgeMs"]);
+            Assert.IsTrue((bool)result["capture"]);
+            Assert.AreEqual(JTokenType.Null, result["stats"]["p99"].Type);
+            Assert.AreEqual(JTokenType.Null, result["stats"]["overBudgetRate"].Type);
+        }
+
+        [Test]
+        public void HooksPreserveSimultaneousChangesAndLatenciesAcrossPages()
+        {
+            var trace = new TraceBuffer(4, 10, "Replay", Array.Empty<string>());
+            trace.Mark(1, InputStage.Injected, 1, 11);
+            trace.Sample(1, 12, 0, 0, 0);
+            trace.Mark(1, InputStage.Applied, 2, 21);
+            trace.Mark(2, InputStage.Applied, 2, 22);
+            trace.Mark(1, InputStage.Consumed, 2, 23);
+            trace.Sample(2, 24, 0, 0, 0);
+            trace.Mark(1, InputStage.Reacted, 3, 31);
+            trace.Sample(3, 32, 0, 0, 0);
+            var inputs = trace.Read(1, 3, 1, 1)["inputs"];
+            Assert.AreEqual(2, inputs.Count());
+            var input = inputs.Single(x => (long)x["id"] == 1);
+            Assert.AreEqual(2, (double)input["applicationToConsumption"]["ms"]);
+            Assert.AreEqual(1, (int)input["consumptionToReaction"]["frames"]);
+            Assert.AreEqual(20, (double)input["injectionToReaction"]["ms"]);
+        }
+
+        [Test]
         public void TenMinutesAtSixtyHzWithoutRecordingAllocations()
         {
             var trace = new TraceBuffer(36000, 17, "Replay", Array.Empty<string>());
