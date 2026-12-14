@@ -271,15 +271,28 @@ namespace UnityCliBridge.Handlers
             }
         }
 
+        internal static string IosScheme(string export)
+        {
+            // Unity 6 exports Unity-iPhone. Unity 7 uses the product name.
+            var projects = Directory.Exists(export)
+                ? Directory.GetDirectories(export, "*.xcodeproj")
+                : Array.Empty<string>();
+            if (projects.Length != 1 || !File.Exists(Path.Combine(projects[0], "project.pbxproj")))
+                throw new InvalidOperationException("Expected one exported Xcode project.");
+            var name = Path.GetFileNameWithoutExtension(projects[0]);
+            if (string.IsNullOrWhiteSpace(name) || name.IndexOfAny(new[] { '"', '\\', '\n', '\r' }) >= 0 ||
+                !File.Exists(Path.Combine(projects[0], "xcshareddata/xcschemes", name + ".xcscheme")))
+                throw new InvalidOperationException("Expected a matching shared Xcode scheme.");
+            return name;
+        }
+
         internal static void SignIos(string export, string output, string team)
         {
-            if (!File.Exists(Path.Combine(export, "Unity-iPhone.xcodeproj", "project.pbxproj")))
-                throw new InvalidOperationException("Missing Unity-iPhone Xcode project.");
+            var scheme = IosScheme(export);
             if (string.IsNullOrEmpty(team) || !System.Text.RegularExpressions.Regex.IsMatch(team, @"\A[A-Za-z0-9]+\z"))
                 throw new InvalidOperationException("Set the Apple Developer Team ID in iOS Player Settings.");
-            // All paths passed to Xcode are fixed relative to a fresh export.
             RunAppleTool(export, "/usr/bin/xcodebuild",
-                "-project Unity-iPhone.xcodeproj -scheme Unity-iPhone -configuration Release -sdk iphoneos " +
+                $"-project \"./{scheme}.xcodeproj\" -scheme \"{scheme}\" -configuration Release -sdk iphoneos " +
                 "-destination generic/platform=iOS -derivedDataPath Derived -allowProvisioningUpdates " +
                 "DEVELOPMENT_TEAM=" + team + " CODE_SIGN_STYLE=Automatic build");
             var products = Path.Combine(export, "Derived/Build/Products/Release-iphoneos");

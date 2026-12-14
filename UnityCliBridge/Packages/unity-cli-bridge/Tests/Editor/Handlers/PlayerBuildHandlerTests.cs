@@ -16,6 +16,25 @@ namespace UnityCliBridge.Tests
 {
     public class PlayerBuildHandlerTests
     {
+        [TestCase("Unity-iPhone")]
+        [TestCase("2D_URP")]
+        [TestCase("Sample Game")]
+        public void RecognizesExportedAppScheme(string name)
+        {
+            var root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+            var project = Path.Combine(root, name + ".xcodeproj");
+            var schemes = Path.Combine(project, "xcshareddata/xcschemes");
+            Directory.CreateDirectory(schemes);
+            try
+            {
+                File.WriteAllText(Path.Combine(project, "project.pbxproj"), "");
+                Assert.Throws<InvalidOperationException>(() => PlayerBuildHandler.IosScheme(root));
+                File.WriteAllText(Path.Combine(schemes, name + ".xcscheme"), "");
+                Assert.AreEqual(name, PlayerBuildHandler.IosScheme(root));
+            }
+            finally { Directory.Delete(root, true); }
+        }
+
         [Test]
         public void IosRequiresAnAppAndValidXcodeExport()
         {
