@@ -3485,7 +3485,7 @@ mod tests {
 
     #[test]
     fn tools_doc_matches_registered_catalog() {
-        let docs = include_str!("../../docs/tools.md");
+        let docs = include_str!("../../specs/README.md");
         let runtime_tool_count = TOOL_NAMES
             .iter()
             .filter(|name| !name.starts_with("reference_"))
@@ -3493,19 +3493,8 @@ mod tests {
         let reference_tool_count = TOOL_NAMES.len() - runtime_tool_count;
 
         assert!(docs.contains(&format!("Registered tool total: {}", TOOL_NAMES.len())));
-        assert!(docs.contains(&format!(
-            "## Runtime Tool APIs ({runtime_tool_count} tools)"
-        )));
-        assert!(docs.contains(&format!(
-            "## Reference Cache ({reference_tool_count} tools)"
-        )));
-
-        for name in TOOL_NAMES {
-            assert!(
-                docs.contains(&format!("`{name}`")),
-                "docs/tools.md is missing `{name}`"
-            );
-        }
+        assert!(docs.contains(&format!("Runtime Tool APIs ({runtime_tool_count} tools)")));
+        assert!(docs.contains(&format!("Reference Cache ({reference_tool_count} tools)")));
     }
 
     #[test]

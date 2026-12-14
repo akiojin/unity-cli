@@ -13,7 +13,7 @@
 
 ## v0.13 之后新增的功能
 
-[可执行工具示例](docs/tools.md#v013v015-executable-examples) 包括：
+[可执行工具示例](README.md#v013v015-executable-examples) 包括：
 
 - 跨 Domain Reload 的 PlayMode 测试结果；键盘 / 手柄按住、鼠标 / 触摸模拟、输入序列，以及 InputAction 通知检查。
 - MP4、WebM 和 PNG 帧序列录制，以及方法热重载预览。
@@ -301,7 +301,7 @@ unity-cli package asset-store-import 12345 --download-timeout-ms 600000 --output
 ```
 
 用 `--cache-path` 或 `UNITY_CLI_ASSET_STORE_CACHE_PATH` 指定自定义缓存。
-选择 ID、超时和恢复见 [package import commands](docs/tools.md#unitypackage-and-asset-store-cache)。`package asset-store-open [name-or-id]` 和 `package asset-store-wait <name-or-id>` 分别执行显示和等待。下载、登录和所有权检查仍在 Unity 中手动完成；CLI 不会按下 Download，也不会读取 Unity 账号令牌。
+选择 ID、超时和恢复见 [package import commands](README.md#unitypackage-and-asset-store-cache)。`package asset-store-open [name-or-id]` 和 `package asset-store-wait <name-or-id>` 分别执行显示和等待。下载、登录和所有权检查仍在 Unity 中手动完成；CLI 不会按下 Download，也不会读取 Unity 账号令牌。
 
 ```bash
 # 连通性检查
@@ -359,7 +359,7 @@ Windows daemon 端口接受 1 到 65535 的整数；取消设置即恢复默认�
 
 ## 文档
 
-- 完整命令与工具目录: [docs/tools.md](docs/tools.md)
+- 完整命令与工具目录: [README.md](README.md#tool-guide) · [specs/README.md](specs/README.md)
 - 技能契约与清单: [docs/skills.md](docs/skills.md)
 - 配置指南: [docs/configuration.md](docs/configuration.md)
 - 架构: [specs/core/architecture.md](specs/core/architecture.md)

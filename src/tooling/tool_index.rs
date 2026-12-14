@@ -1,13 +1,13 @@
 //! Category and one-line summary index for `tool list` filtering.
 //!
-//! Categories mirror the `docs/tools.md` headings; `tool_index_matches_docs_headings`
+//! Categories mirror the `specs/tools/` titles; `tool_index_matches_spec_categories`
 //! keeps the two in sync.
 
 use serde::Serialize;
 
 use crate::tool_catalog::TOOL_NAMES;
 
-/// `(tool name, docs/tools.md category heading, one-line summary)`.
+/// `(tool name, specification category heading, one-line summary)`.
 const TOOL_INDEX: &[(&str, &str, &str)] = &[
     ("create_scene", "Scenes", "Create a new scene"),
     ("get_scene_info", "Scenes", "Get scene metadata"),
@@ -180,7 +180,7 @@ pub struct ToolListFilter<'a> {
     pub limit: Option<usize>,
 }
 
-/// Category headings in `docs/tools.md` order.
+/// Category headings in catalog order.
 pub fn tool_categories() -> Vec<&'static str> {
     let mut categories: Vec<&'static str> = Vec::new();
     for (_, category, _) in TOOL_INDEX {
@@ -280,33 +280,36 @@ mod tests {
     }
 
     #[test]
-    fn tool_index_matches_docs_headings() {
-        let docs = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/tools.md"))
-            .expect("docs/tools.md should exist");
-        let mut category: Option<String> = None;
-        let mut documented = Vec::new();
-        for line in docs.lines() {
-            if let Some(heading) = line.strip_prefix("### ") {
-                category = Some(heading.trim().to_string());
-            } else if let Some(heading) = line.strip_prefix("## ") {
-                category = heading
-                    .starts_with("Reference Cache")
-                    .then(|| "Reference Cache".to_string());
-            } else if let (Some(category), Some(rest)) = (&category, line.strip_prefix("| `")) {
-                let name = rest.split('`').next().unwrap_or_default();
-                if TOOL_NAMES.contains(&name) {
-                    documented.push((name.to_string(), category.clone()));
-                }
+    fn tool_index_matches_spec_categories() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("specs/tools");
+        let mut documented = std::collections::HashSet::new();
+        for entry in root.read_dir().unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().and_then(|s| s.to_str()) != Some("md") {
+                continue;
             }
+            let doc = std::fs::read_to_string(&path).unwrap();
+            let category = doc
+                .lines()
+                .find_map(|line| line.strip_prefix("title: ").map(|s| s.trim_matches('"')))
+                .unwrap();
+            let table = doc
+                .split_once("## 振る舞い")
+                .expect("missing behavior section")
+                .1
+                .split("## 機能要件")
+                .next()
+                .unwrap();
+            let mut count = 0;
+            for row in table.lines().filter_map(|line| line.strip_prefix("| `")) {
+                count += 1;
+                let name = row.split('`').next().unwrap();
+                assert!(documented.insert(name.to_owned()), "duplicate tool {name}");
+                assert_eq!(index_entry(name).map(|(c, _)| c), Some(category), "{name}");
+            }
+            assert!(count > 0, "missing tools in {category}");
         }
         assert_eq!(documented.len(), TOOL_NAMES.len());
-        for (name, category) in documented {
-            assert_eq!(
-                index_entry(&name).map(|(c, _)| c),
-                Some(category.as_str()),
-                "{name} category must match docs/tools.md"
-            );
-        }
     }
 
     #[test]

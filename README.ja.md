@@ -14,7 +14,7 @@
 
 ## v0.13 以降の機能
 
-[実行可能なツール例](docs/tools.md#v013v015-executable-examples) には次が含まれます。
+[実行可能なツール例](README.md#v013v015-executable-examples) には次が含まれます。
 
 - Domain Reload をまたぐ PlayMode テスト結果。キーボード / ゲームパッドのホールド、マウス / タッチのシミュレーション、入力シーケンス、InputAction 通知の確認。
 - MP4、WebM、PNG フレームシーケンスの録画と、メソッドのホットリロードプレビュー。
@@ -321,7 +321,7 @@ unity-cli package asset-store-import 12345 --download-timeout-ms 600000 --output
 ```
 
 キャッシュの場所は `--cache-path` または `UNITY_CLI_ASSET_STORE_CACHE_PATH` で指定します。
-選択 ID、タイムアウト、復旧は [package import commands](docs/tools.md#unitypackage-and-asset-store-cache) を参照してください。`package asset-store-open [name-or-id]` と `package asset-store-wait <name-or-id>` は表示と待機を分けて実行します。ダウンロード、ログイン、所有確認は Unity 上の手動操作のままで、CLI は Download を押したり Unity アカウントトークンを読んだりしません。
+選択 ID、タイムアウト、復旧は [package import commands](README.md#unitypackage-and-asset-store-cache) を参照してください。`package asset-store-open [name-or-id]` と `package asset-store-wait <name-or-id>` は表示と待機を分けて実行します。ダウンロード、ログイン、所有確認は Unity 上の手動操作のままで、CLI は Download を押したり Unity アカウントトークンを読んだりしません。
 
 ```bash
 # 接続確認
@@ -379,7 +379,7 @@ Windows の daemon ポートは 1 から 65535 の整数です。未設定に戻
 
 ## ドキュメント
 
-- コマンドとツールの一覧: [docs/tools.md](docs/tools.md)
+- コマンドとツールの一覧: [README.md](README.md#tool-guide) · [specs/README.md](specs/README.md)
 - スキル契約と一覧: [docs/skills.md](docs/skills.md)
 - 設定ガイド: [docs/configuration.md](docs/configuration.md)
 - アーキテクチャ: [specs/core/architecture.md](specs/core/architecture.md)

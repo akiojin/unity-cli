@@ -150,7 +150,7 @@ Tool catalog sources:
 
 - Rust catalog: `src/tooling/tool_catalog.rs`
 - Local tool implementation: `src/tooling/local_tools.rs`
-- Snapshot list: `docs/tools.md` (`Tool Catalog`)
+- [Tool specifications](../specs/README.md#tool-catalog)
 
 ## Local Commands
 
@@ -672,9 +672,7 @@ Skill Contract Check, Rust Tests, LSP Tests, LSP Performance, and CLI Latency ar
 
 ## Capability Catalog
 
-The full current capability list (typed command groups + Unity Tool APIs) is maintained in `docs/tools.md` under:
-
-- `Tool Catalog`
+See the [command guide](../README.md#tool-guide) and [tool specifications](../specs/README.md#tool-catalog).
 
 Regenerate command examples:
 
@@ -1144,7 +1142,7 @@ unity-cli tool call find_refs --json '{"name":"MyClass","pageSize":20}'
 
 - Rustツールカタログ: `src/tooling/tool_catalog.rs`
 - ローカルツール実装: `src/tooling/local_tools.rs`
-- スナップショット一覧: `docs/tools.md`（`Tool Catalog`）
+- [ツール仕様一覧](../specs/README.md#tool-catalog)
 
 ## ローカル実行コマンド
 
@@ -1394,9 +1392,7 @@ Skill Contract Check / Rust Tests / LSP Tests / LSP Performance / CLI Latency �
 
 ## 機能カタログ
 
-最新の全機能一覧（typed コマンド群 + Unity Tool API 一覧）は `docs/tools.md` の以下を正本とします。
-
-- `Tool Catalog`
+[コマンドガイド](../README.md#tool-guide)と[ツール仕様一覧](../specs/README.md#tool-catalog)を参照。
 
 再生成コマンド例:
 

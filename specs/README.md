@@ -11,7 +11,35 @@
 | player | [runtime-player](player/runtime-player.md) | Development Player 共通の起動、認証、ツール、配布時の除外 |
 | player | [ios-device](player/ios-device.md) | iOS 固有の署名、認証情報、USB 転送と状態判定 |
 
-ツール契約は後続スライスでカテゴリ別に `tools/` へ移す。未移行の文書は従来の場所で管理する。[ベンチマーク](../docs/benchmarks/)と[検証記録](../docs/verification/)は証跡として残し、該当仕様から参照する。
+## Tool Catalog
+
+Registered tool total: 155 — Runtime Tool APIs (144 tools) + Reference Cache (11 tools)
+
+`tool list` のカテゴリ名と仕様 ID の対応を示す。実行時に検出するプロジェクト固有のツールは件数に含めない。共通の [JSON 応答と終了コード](tools/tools-system.md#各カテゴリに共通する-cli-の応答)は System に置く。操作方法と実行例は [README](../README.md#tool-guide) を参照。
+
+| 仕様 ID | カテゴリ | 件数 | 範囲 |
+| --- | --- | ---: | --- |
+| [tools-scenes](tools/tools-scenes.md) | Scenes | 7 | シーンの保存・読み込みとベイク |
+| [tools-gameobjects](tools/tools-gameobjects.md) | GameObjects | 6 | シーン内のオブジェクトの作成、検索、変更、削除 |
+| [tools-components](tools/tools-components.md) | Components | 9 | コンポーネントの追加、参照、編集、削除 |
+| [tools-animator](tools/tools-animator.md) | Animator | 6 | アニメーションの作成、数値カーブの編集、再生状態の取得 |
+| [tools-timeline](tools/tools-timeline.md) | Timeline | 2 | トラック、クリップ、ディレクターの検査と編集 |
+| [tools-prefabs](tools/tools-prefabs.md) | Prefabs | 9 | Prefab の作成、継承、差分操作と接続解除 |
+| [tools-assets](tools/tools-assets.md) | Assets | 9 | アセットの分析、作成、インポート設定とオーディオ編集 |
+| [tools-visual-effect-graph](tools/tools-visual-effect-graph.md) | Visual Effect Graph | 6 | グラフの検査、編集、実行と SDF 生成 |
+| [tools-addressables](tools/tools-addressables.md) | Addressables | 3 | グループとエントリの管理、解析、コンテンツビルド |
+| [tools-code-lsp](tools/tools-code-lsp.md) | Code / LSP | 21 | C# の検索、編集、コンパイル状態確認とホットリロード |
+| [tools-input-system](tools/tools-input-system.md) | Input System | 17 | アクション定義、仮想デバイス入力と状態取得 |
+| [tools-ui](tools/tools-ui.md) | UI | 5 | UI 要素の検索、状態取得、クリックと値の設定 |
+| [tools-playback-testing](tools/tools-playback-testing.md) | Playback & Testing | 5 | Play Mode の制御とテストの実行・結果取得 |
+| [tools-player-builds](tools/tools-player-builds.md) | Player Builds | 3 | スタンドアロンと署名済み iOS Player のビルド、照会、取消 |
+| [tools-profiler](tools/tools-profiler.md) | Profiler | 4 | プロファイラーの記録、状態取得とメトリクス取得 |
+| [tools-editor](tools/tools-editor.md) | Editor | 23 | エディター操作、設定、パッケージ、コンソールと C# 評価 |
+| [tools-screenshots-video](tools/tools-screenshots-video.md) | Screenshots & Video | 5 | 画面取得、画像解析と動画記録 |
+| [tools-system](tools/tools-system.md) | System | 4 | 接続診断、コマンド統計、パッケージと拡張ツールの列挙 |
+| [tools-reference-cache](tools/tools-reference-cache.md) | Reference Cache | 11 | UnityCsReference のローカル取得、検索、比較、整理 |
+
+[ベンチマーク](../docs/benchmarks/)と[検証記録](../docs/verification/)は証跡として残し、該当仕様から参照する。
 
 ## ファイルと不変 ID
 

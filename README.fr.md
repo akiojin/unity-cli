@@ -13,7 +13,7 @@ C est le successeur de [`unity-mcp-server`](https://github.com/akiojin/unity-mcp
 
 ## Fonctions ajoutees depuis v0.13
 
-Les [exemples d outils executables](docs/tools.md#v013v015-executable-examples) couvrent:
+Les [exemples d outils executables](README.md#v013v015-executable-examples) couvrent:
 
 - Resultats de tests PlayMode a travers Domain Reload; maintien clavier/gamepad, simulation souris/tactile, sequences d entree et verifications de notification InputAction.
 - Enregistrement MP4, WebM et sequence d images PNG, plus des apercus de hot reload de methodes.
@@ -316,7 +316,7 @@ unity-cli package asset-store-import 12345 --download-timeout-ms 600000 --output
 ```
 
 Utilisez `--cache-path` ou `UNITY_CLI_ASSET_STORE_CACHE_PATH` pour un cache personnalise.
-Les ID de selection, les delais et la recuperation sont dans [package import commands](docs/tools.md#unitypackage-and-asset-store-cache). `package asset-store-open [name-or-id]` et `package asset-store-wait <name-or-id>` separent l affichage et l attente. Le telechargement, la connexion et la verification de propriete restent manuels dans Unity; le CLI n appuie jamais sur Download et ne lit pas les jetons de compte Unity.
+Les ID de selection, les delais et la recuperation sont dans [package import commands](README.md#unitypackage-and-asset-store-cache). `package asset-store-open [name-or-id]` et `package asset-store-wait <name-or-id>` separent l affichage et l attente. Le telechargement, la connexion et la verification de propriete restent manuels dans Unity; le CLI n appuie jamais sur Download et ne lit pas les jetons de compte Unity.
 
 ```bash
 # Connectivite
@@ -374,7 +374,7 @@ L authentification, Docker et WSL2 sont dans le [guide de configuration](docs/co
 
 ## Documentation
 
-- Catalogue complet des commandes et des outils: [docs/tools.md](docs/tools.md)
+- Catalogue complet des commandes et des outils: [README.md](README.md#tool-guide) · [specs/README.md](specs/README.md)
 - Contrat et inventaire des skills: [docs/skills.md](docs/skills.md)
 - Guide de configuration: [docs/configuration.md](docs/configuration.md)
 - Architecture: [specs/core/architecture.md](specs/core/architecture.md)
