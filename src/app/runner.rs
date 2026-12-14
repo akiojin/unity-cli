@@ -852,9 +852,16 @@ async fn run_doctor(cli: &Cli, args: &DoctorArgs) -> Result<Value> {
     if requested_route(cli).or_else(EndpointKind::from_env) == Some(EndpointKind::Device) {
         let devices = crate::usbmux::list();
         let available = devices.is_ok();
-        return Ok(json!({"transport":"usbmuxd","available":available,
+        let android = crate::device::android_discovery();
+        let adb = match &android {
+            Ok((_, path)) => json!({"available":true,"path":path}),
+            Err(err) => json!({"available":false,"diagnostic":err.to_string()}),
+        };
+        return Ok(
+            json!({"adb":adb,"transport":"usbmuxd","available":available,
             "diagnostic":devices.as_ref().err().map(|e|e.to_string()),
-            "devices":crate::device::inventory(&crate::device::directory("devices")?,devices)?}));
+            "devices":crate::device::inventory_with_android(&crate::device::directory("devices")?,devices,android)?}),
+        );
     }
 
     let project_path = doctor::resolve_project_path(args.project_path.as_deref());
