@@ -152,8 +152,10 @@ namespace UnityCliBridge.Handlers
                 (p["development"] != null && p["development"].Type != JTokenType.Boolean))
                 return Error(command.Id, "INVALID_BUILD_PARAMETERS", "Explicit target, nonempty scenes, outputPath and optional boolean development are required.");
             if (!Enum.TryParse((string)p["target"], out BuildTarget target) ||
-                (target != BuildTarget.StandaloneWindows64 && target != BuildTarget.StandaloneOSX && target != BuildTarget.iOS))
-                return Error(command.Id, "INVALID_BUILD_PARAMETERS", "Supported targets: StandaloneWindows64, StandaloneOSX, iOS.");
+                (target != BuildTarget.StandaloneWindows64 && target != BuildTarget.StandaloneOSX && target != BuildTarget.iOS && target != BuildTarget.Android))
+                return Error(command.Id, "INVALID_BUILD_PARAMETERS", "Supported targets: StandaloneWindows64, StandaloneOSX, iOS, Android.");
+            if (target == BuildTarget.Android && !IsAndroidPackage((string)p["outputPath"]))
+                return Error(command.Id, "INVALID_BUILD_PARAMETERS", "Android requires an .apk or .aab output.");
             if (TryHandleBackground(command, out var busy)) return busy;
             if (EditorApplication.isCompiling || EditorUtility.scriptCompilationFailed)
                 return Error(command.Id, "BUILD_COMPILATION_ERROR", "Scripts are compiling or have compilation errors.");
@@ -223,13 +225,22 @@ namespace UnityCliBridge.Handlers
         internal static void ScheduleOnNextUpdate(Action action) =>
             UnityCliBridge.Helpers.EditorUpdateScheduler.OnNextUpdate(action);
 
+        private static bool IsAndroidPackage(string path) =>
+            path.EndsWith(".apk", StringComparison.OrdinalIgnoreCase) ||
+            path.EndsWith(".aab", StringComparison.OrdinalIgnoreCase);
+
         internal static string ValidateOutput(string path, BuildTarget target)
         {
             if (string.IsNullOrWhiteSpace(path) || !Path.IsPathRooted(path))
                 throw new ArgumentException("outputPath must be an absolute executable/app path.");
             var output = Path.GetFullPath(path);
             var extension = target == BuildTarget.StandaloneWindows64 ? ".exe" : ".app";
-            if (!output.EndsWith(extension, StringComparison.OrdinalIgnoreCase))
+            if (target == BuildTarget.Android)
+            {
+                if (!IsAndroidPackage(output))
+                    throw new ArgumentException("Android outputPath must end in .apk or .aab.");
+            }
+            else if (!output.EndsWith(extension, StringComparison.OrdinalIgnoreCase))
                 throw new ArgumentException("outputPath must end in " + extension);
             var parent = Path.GetDirectoryName(output);
             if (File.Exists(output) || Directory.Exists(output) || File.Exists(parent) ||
@@ -341,19 +352,32 @@ namespace UnityCliBridge.Handlers
                 var output = options.locationPathName;
                 JObject record = null;
                 void Capture(JObject stamp) => record = stamp;
-                if (ios)
-                {
-                    options.locationPathName = Path.Combine(Path.GetDirectoryName(output), "Xcode");
-                    RuntimeBuildStamp.DeviceStampCreated += Capture;
-                }
+                var android = options.target == BuildTarget.Android;
+                var previousBundle = android && EditorUserBuildSettings.buildAppBundle;
+                var previousExport = android && EditorUserBuildSettings.exportAsGoogleAndroidProject;
+                if (ios) options.locationPathName = Path.Combine(Path.GetDirectoryName(output), "Xcode");
+                if (ios || android) RuntimeBuildStamp.DeviceStampCreated += Capture;
                 BuildReport report;
-                try { report = BuildPipeline.BuildPlayer(options); }
+                try
+                {
+                    if (android)
+                    {
+                        EditorUserBuildSettings.exportAsGoogleAndroidProject = false;
+                        EditorUserBuildSettings.buildAppBundle = output.EndsWith(".aab", StringComparison.OrdinalIgnoreCase);
+                    }
+                    report = BuildPipeline.BuildPlayer(options);
+                }
                 finally
                 {
-                    if (ios)
+                    if (ios || android)
                     {
                         RuntimeBuildStamp.DeviceStampCreated -= Capture;
                         RuntimeBuildStamp.DeleteStamp();
+                    }
+                    if (android)
+                    {
+                        EditorUserBuildSettings.buildAppBundle = previousBundle;
+                        EditorUserBuildSettings.exportAsGoogleAndroidProject = previousExport;
                     }
                 }
                 if (report == null) throw new InvalidOperationException("Unity returned no BuildReport.");
@@ -383,6 +407,17 @@ namespace UnityCliBridge.Handlers
                     SignIos(options.locationPathName, output, PlayerSettings.iOS.appleDeveloperTeamID);
                     job["artifacts"] = new JArray(Path.Combine(output, "Info.plist"), Path.Combine(output, "embedded.mobileprovision"));
                     job["durationSeconds"] = (DateTime.UtcNow - start).TotalSeconds;
+                    RuntimeBuildStamp.PublishDeviceBuild(record);
+                }
+                else if (android)
+                {
+                    if (IsCancelRequested) throw new OperationCanceledException();
+                    if (!File.Exists(output) || new FileInfo(output).Length == 0)
+                        throw new InvalidOperationException("Missing Android package.");
+                    if (record == null && RuntimeBuildStamp.IncludesRuntime(
+                        PlayerSettings.GetScriptingDefineSymbols(UnityEditor.Build.NamedBuildTarget.Android), options.options))
+                        throw new InvalidOperationException("Missing Android runtime build stamp.");
+                    job["artifacts"] = new JArray(output);
                     RuntimeBuildStamp.PublishDeviceBuild(record);
                 }
                 else if (!exists || artifacts.Length == 0 || artifacts.Any(f => !File.Exists(f)))

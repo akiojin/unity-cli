@@ -39,7 +39,7 @@ buildId はビルドジョブの識別子。
 
 ### 契約の詳細
 
-`build_player` requires `target` (`StandaloneWindows64`, `StandaloneOSX` `Android` or `iOS`),
+`build_player` requires `target` (`StandaloneWindows64`, `StandaloneOSX`, `Android` or `iOS`),
 `scenes` (a nonempty array of scene asset paths), and `outputPath` (the executable
 or app path, for example `C:/Builds/Player/Player.exe` or `/Users/me/Builds/Player/Player.app`).
 The optional `development` boolean defaults to `false`.

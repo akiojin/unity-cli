@@ -114,7 +114,7 @@ const TOOL_INDEX: &[(&str, &str, &str)] = &[
     ("stop_game", "Playback & Testing", "Exit Play mode"),
     ("get_test_status", "Playback & Testing", "Get test run status"),
     ("run_tests", "Playback & Testing", "Run EditMode/PlayMode tests"),
-    ("build_player", "Player Builds", "Queue a standalone or signed iOS player build on the Unity Editor host"),
+    ("build_player", "Player Builds", "Queue a standalone, Android or signed iOS player build on the Unity Editor host"),
     ("get_build_status", "Player Builds", "Read build status, report, and artifact paths by build ID"),
     ("cancel_build", "Player Builds", "Cancel a queued or running player build by build ID"),
     ("profiler_get_metrics", "Profiler", "Get profiler metrics"),
