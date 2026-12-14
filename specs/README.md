@@ -9,6 +9,7 @@
 | core | [constitution](core/constitution.md) | 開発原則、テスト、配布、ライセンス、ガバナンス |
 | core | [architecture](core/architecture.md) | CLI、Unity Editor Bridge、C# LSP の責務と通信 |
 | player | [runtime-player](player/runtime-player.md) | Development Player 共通の起動、認証、ツール、配布時の除外 |
+| player | [frame-clocks](player/frame-clocks.md) | 描画フレーム、物理 tick、ゲーム独自 tick と入力時刻 |
 | player | [android-device](player/android-device.md) | Android 開発ビルド、adb 転送と状態判定 |
 | player | [ios-device](player/ios-device.md) | iOS 固有の署名、認証情報、USB 転送と状態判定 |
 
