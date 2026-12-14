@@ -37,7 +37,7 @@ Unity 操作は **Claude Code / Codex Skill** として提供する。
 
 ### 1. 新規機能・大きな変更は Spec を先に更新する
 
-- 新規機能・大きな変更は `gwt-spec` ラベル付き GitHub Issue の `Spec` / `Plan` / `Tasks` / `TDD` を先に更新する
+- 移行済み領域は [specs/README.md](specs/README.md) に従い、実装より先に仕様 PR を作る。未移行領域の新規機能・大きな変更は `gwt-spec` ラベル付き GitHub Issue の `Spec` / `Plan` / `Tasks` / `TDD` を先に更新する
 
 ### 2. サブエージェントは必要なときだけ使う
 
@@ -47,7 +47,7 @@ Unity 操作は **Claude Code / Codex Skill** として提供する。
 ### 3. 完了の判定
 
 - 動作証明なしで「完了」としない
-- `gwt-spec` ラベル付き Issue を進めている間は、完了判定の一次情報を Issue 本文の `Tasks` / 受け入れ基準に置く
+- 未移行領域の `gwt-spec` ラベル付き Issue を進めている間は、完了判定の一次情報を Issue 本文の `Tasks` / 受け入れ基準に置く
 - 実装やローカルメモだけが進んでいても、Issue 本文の `Tasks` が未更新なら「完了」と言わない
 - 完了報告前に、Issue 本文・PR本文・ローカル差分・作業ツリー状態が一致していることを確認する
 - ローカル検証用の一時生成物（例: `.cache/` や generated asset）が残る場合は、ignore または cleanup のどちらかを先に行う
@@ -96,12 +96,10 @@ dotnet test lsp/Server.Tests.csproj
 
 ## Spec-Driven Development
 
-新規機能・大きな変更は GitHub Issue-first で管理する:
-
-- `gwt-spec` ラベル付き Issue の本文（`Spec` / `Plan` / `Tasks` / `TDD`）
-- SPEC ID は `SPEC-xxxxxxxx` ではなく Issue 番号を使う
-- ローカル spec ディレクトリは作成しない
-- 実装完了の宣言は、Issue 本文の `Tasks` が実態どおりに更新され、受け入れ基準が満たされてから行う
+- 移行済み領域の正本は `specs/<領域>/<仕様ID>.md`。仕様変更は `specs/` の PR で確定し、Issue は議論・変更要求・バグ・タスク・証跡の管理に使う。
+- 実装時は仕様 ID、版・改訂、コミット SHA、基準 ID を記録する。完了判定ではその基準を検証結果と照合する。
+- 未移行領域は従来どおり `gwt-spec` Issue の `Spec` / `Plan` / `Tasks` / `TDD` を使う。
+- 移行した利用者向けの手順はルート README に集約する。
 
 ## リリース
 
@@ -115,5 +113,6 @@ dotnet test lsp/Server.Tests.csproj
 - `src/`: Rust CLI
 - `lsp/`: C# LSP
 - `UnityCliBridge/Packages/unity-cli-bridge/`: Unity UPM package
+- `specs/`: 移行済み領域の仕様正本
 - `docs/`: 運用ドキュメント
 - `tests/fixtures/`: 評価・検証用の固定入力

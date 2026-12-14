@@ -328,8 +328,8 @@ unity-cli tool call run_tests --json '{"mode":"editmode"}'
 
 ## GWT Spec 工作流
 
-功能规格由带 `gwt-spec` 标签的 GitHub Issue 管理。
-`Spec`、`Plan`、`Tasks`、`TDD` 以 Issue 正文为准。
+[已迁移领域](specs/README.md) 的规格以 `specs/` 为准，通过 PR 更新。
+尚未迁移的领域继续使用 `gwt-spec` Issue。
 
 ## 贡献
 
