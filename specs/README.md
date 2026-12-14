@@ -11,6 +11,7 @@
 | player | [runtime-player](player/runtime-player.md) | Development Player 共通の起動、認証、ツール、配布時の除外 |
 | player | [frame-clocks](player/frame-clocks.md) | 描画フレーム、物理 tick、ゲーム独自 tick と入力時刻 |
 | player | [frame-trace](player/frame-trace.md) | 端末内の記録、統計、入力遅延と観測負荷 |
+| player | [frame-input](player/frame-input.md) | 標準入力の注入、フレーム予約、取消と互換応答 |
 | player | [android-device](player/android-device.md) | Android 開発ビルド、adb 転送と状態判定 |
 | player | [ios-device](player/ios-device.md) | iOS 固有の署名、認証情報、USB 転送と状態判定 |
 
