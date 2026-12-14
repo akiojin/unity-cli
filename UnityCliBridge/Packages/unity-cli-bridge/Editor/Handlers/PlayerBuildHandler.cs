@@ -271,6 +271,15 @@ namespace UnityCliBridge.Handlers
             }
         }
 
+        internal static void VerifyIosRuntime(string export)
+        {
+            var manifest = Path.Combine(export, "Data", "ScriptingAssemblies.json");
+            if (!File.Exists(manifest) ||
+                !(JObject.Parse(File.ReadAllText(manifest))["names"] is JArray names) ||
+                !names.Values<string>().Contains("UnityCliBridge.RuntimeBridge.dll"))
+                throw new InvalidOperationException("The iOS export lacks the runtime bridge assembly. Check UNITY_CLI_RUNTIME and DEVELOPMENT_BUILD in the Player compilation.");
+        }
+
         internal static string IosScheme(string export)
         {
             // Unity 6 exports Unity-iPhone. Unity 7 uses the product name.
@@ -370,6 +379,7 @@ namespace UnityCliBridge.Handlers
                     if (record == null && RuntimeBuildStamp.IncludesRuntime(
                         PlayerSettings.GetScriptingDefineSymbols(UnityEditor.Build.NamedBuildTarget.iOS), options.options))
                         throw new InvalidOperationException("Missing iOS runtime build stamp.");
+                    if (record != null) VerifyIosRuntime(options.locationPathName);
                     SignIos(options.locationPathName, output, PlayerSettings.iOS.appleDeveloperTeamID);
                     job["artifacts"] = new JArray(Path.Combine(output, "Info.plist"), Path.Combine(output, "embedded.mobileprovision"));
                     job["durationSeconds"] = (DateTime.UtcNow - start).TotalSeconds;

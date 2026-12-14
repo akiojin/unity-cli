@@ -16,6 +16,23 @@ namespace UnityCliBridge.Tests
 {
     public class PlayerBuildHandlerTests
     {
+        [Test]
+        public void IosStampRequiresTheRuntimeAssemblyInTheExport()
+        {
+            var root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+            var data = Path.Combine(root, "Data");
+            Directory.CreateDirectory(data);
+            try
+            {
+                var manifest = Path.Combine(data, "ScriptingAssemblies.json");
+                File.WriteAllText(manifest, "{\"names\":[\"UnityCliBridge.Runtime.dll\"]}");
+                Assert.Throws<InvalidOperationException>(() => PlayerBuildHandler.VerifyIosRuntime(root));
+                File.WriteAllText(manifest, "{\"names\":[\"UnityCliBridge.RuntimeBridge.dll\"]}");
+                Assert.DoesNotThrow(() => PlayerBuildHandler.VerifyIosRuntime(root));
+            }
+            finally { Directory.Delete(root, true); }
+        }
+
         [TestCase("Unity-iPhone")]
         [TestCase("2D_URP")]
         [TestCase("Sample Game")]
