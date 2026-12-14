@@ -19,7 +19,11 @@ The [executable tool examples](docs/tools.md#v013v015-executable-examples) cover
   simulation, input sequences and InputAction notification checks.
 - MP4, WebM and PNG frame-sequence recording, plus method hot reload previews.
 - Timeline asset/track/clip editing, Lighting/NavMesh/NavMeshSurface/Occlusion bake
-  jobs, and standalone Player builds with status polling.
+  jobs, standalone Player builds and signed iOS builds with status polling.
+
+For an [iOS Development Player over USB](docs/ios-device.md), run
+`unity-cli devices`, then `unity-cli --target device system ping` from
+the project directory. Use `--device <UDID>` to select one phone.
 
 Start with `unity-playmode-testing` for runtime/input/capture/hot reload,
 `unity-asset-management` for Timeline, and `unity-editor-tools` for build/bake jobs.

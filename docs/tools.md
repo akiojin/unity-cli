@@ -462,7 +462,7 @@ can further change readings and are not inverted by this command.
 
 | Tool               | Description                                               |
 | ------------------ | --------------------------------------------------------- |
-| `build_player`     | Queue a standalone or signed iOS player build on the Unity Editor host |
+| `build_player`     | Queue a standalone or signed iOS Player build             |
 | `get_build_status` | Read build status, report, and artifact paths by build ID |
 | `cancel_build`     | Cancel a queued or running player build by build ID       |
 
@@ -513,6 +513,15 @@ a build is queued or running (every other command gets `BUILD_BUSY`).
 - A cancelled build reports `BUILD_CANCELLED` from `get_build_status`. Partial output
   may remain in the output directory; use a new directory for the next build.
 - Cancelling a build that already finished changes nothing and returns its snapshot.
+
+### iOS Player over USB
+
+Follow the [signing, installation and troubleshooting guide](ios-device.md).
+Use `unity-cli devices` to inspect USB presence and cached observations.
+`unity-cli --target device doctor` checks the host transport.
+`unity-cli --device <UDID> system ping` tests authenticated access.
+Keep the signed Development Player in the foreground. Each invocation opens a
+new USB connection. Use `--project-path` to select the matching build record.
 
 ### Profiler
 
