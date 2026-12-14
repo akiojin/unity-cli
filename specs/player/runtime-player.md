@@ -2,11 +2,11 @@
 id: runtime-player
 title: Development Player の接続とランタイム操作
 area: player
-version: 1
-revision: 2
+version: 2
+revision: 1
 status: current
 depends_on: [architecture]
-issues: [155, 440, 441, 446, 577, 581, 673]
+issues: [155, 440, 441, 446, 577, 581, 673, 679, 680]
 supersedes_issues: []
 ---
 
@@ -16,7 +16,7 @@ supersedes_issues: []
 
 ## 対象外
 
-Release Player の遠隔操作、Editor のアセット編集・ベイク・任意コード実行、公式 Runtime Pipeline の登録機構や通信形式の再実装。初版の組み込みツールには入力注入、Transform の書き換え、時間制御を含めない。
+Release Player の遠隔操作、Editor のアセット編集・ベイク・任意コード実行、公式 Runtime Pipeline の登録機構や通信形式の再実装。組み込みツールには Transform の書き換え、時間制御を含めない。
 
 ## 用語
 
@@ -34,7 +34,7 @@ Release Player の遠隔操作、Editor のアセット編集・ベイク・任�
 - **FR-002**: Player は UnityEditor に依存せず、シーンをまたいで単一のホストを維持する。既定の loopback で待ち受け、外部への明示的なバインドには警告を出す。終了時に待ち受けを閉じ、自分のロックファイルを片付ける。
 - **FR-003**: Standalone は起動ごとに暗号学的乱数で認証トークンを生成し、ロックファイル経由で渡す。要求ごとに定数時間比較で検証する。既定では欠落と不一致を拒否する。`UNITY_CLI_ALLOW_UNAUTHENTICATED=1` で欠落を許す場合も、誤った資格情報を受理しない。認証失敗後に別の Player へ再送しない。
 - **FR-004**: 既定の対象は Editor。`--target player` または `UNITY_CLI_TARGET=player` のときに Player を発見する。実ポートを優先し、プロジェクト指定や作業ディレクトリで候補を絞る。明示した host・port による直接指定も維持する。
-- **FR-005**: Player 対象の一覧と入力スキーマは接続相手のカタログに従う。組み込みは `ping`、`list_tools`、`get_logs`、`clear_logs`、`get_hierarchy`、`find_gameobject`、`get_gameobject_details`、`get_component_values`、`take_screenshot`、`quit_player`。描画対象は Player のフレームに限る。
+- **FR-005**: Player 対象の一覧と入力スキーマは接続相手のカタログに従う。組み込みは `ping`、`list_tools`、`get_logs`、`clear_logs`、`get_hierarchy`、`find_gameobject`、`get_gameobject_details`、`get_component_values`、`take_screenshot`、`quit_player`、[frame-trace](frame-trace.md) の記録・取得と [frame-input](frame-input.md) の入力注入・予約操作。描画対象は Player のフレームに限る。
 - **FR-006**: `[UnityCliTool]` の既定対象は Editor。Player を対象に含む公開 static・同期・非ジェネリックなメソッドを反射で探索し、名前、引数、重複、予約名を検査する。カスタムツールが見つからない場合はストリッピングと `link.xml` を案内する。Unity API を扱う処理はメインスレッドのキューで実行する。
 - **FR-007**: 4バイトのビッグエンディアン長と UTF-8 JSON を使い、要求の `id`、`type`、`authToken`、`params` を既存の通信契約に合わせる。CLI は `success`、`command`、`data`、`errors`、`warnings` を返す。変更結果が不明な要求を自動再送しない。
 
@@ -97,6 +97,8 @@ Mono は managed DLL と型情報、IL2CPP は入力アセンブリ、生成 C++
 [architecture](../core/architecture.md) の通信フレームを共有する。Player の起動条件と認証情報の受け渡しは本仕様に従う。[設定](../../README.md#configuration)も参照。
 
 ## 変更履歴
+
+- v2 r1（2026-12-14）[#680](https://github.com/akiojin/unity-cli/issues/680) と [#679](https://github.com/akiojin/unity-cli/issues/679) により FR-005 に記録と入力を追加。入力注入を対象に含める。
 
 - v1 r2（2026-12-14、[#673](https://github.com/akiojin/unity-cli/issues/673)）FR-007 が共有する通信仕様の参照先を移行。基準の意味と ID に変更なし。
 - v1 r1（2026-12-14、[#673](https://github.com/akiojin/unity-cli/issues/673)）旧設計8項目を AC-001〜008 に対応付け、FR-001〜007 と NF-001〜003 を整理。[#577 の設計](https://github.com/akiojin/unity-cli/issues/577#issuecomment-7318378230)、[12月3日のオーナー決定](https://github.com/akiojin/unity-cli/issues/577#issuecomment-7356882003)、[12月6日の #581 除外決定](https://github.com/akiojin/unity-cli/issues/581)を反映。
