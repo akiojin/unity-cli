@@ -7,15 +7,14 @@ use crate::core::editor_discovery::{self, DiscoveredEditor, TargetError};
 use crate::core::instances;
 use crate::core::player_discovery::{self, DiscoveredPlayer, PlayerTargetError};
 
-/// Which Unity endpoint a command targets (Issue #577). Editor is the
-/// historical default; Player is only ever selected explicitly via
-/// `--target player` / `UNITY_CLI_TARGET=player`.
+/// Discovery route. Both local and USB Players use the Player catalog.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum EndpointKind {
     #[default]
     Editor,
     Player,
+    Device,
 }
 
 impl EndpointKind {
@@ -23,18 +22,22 @@ impl EndpointKind {
         match raw.trim().to_ascii_lowercase().as_str() {
             "editor" => Some(Self::Editor),
             "player" => Some(Self::Player),
+            "device" => Some(Self::Device),
             _ => None,
         }
     }
 
     pub fn from_env() -> Option<Self> {
-        crate::core::config::read_env(&["UNITY_CLI_TARGET"]).and_then(|raw| Self::parse(&raw))
+        crate::core::config::read_env(&["UNITY_CLI_TARGET"])
+            .and_then(|raw| Self::parse(&raw))
+            .or_else(|| crate::core::config::read_env(&["UNITY_CLI_DEVICE"]).map(|_| Self::Device))
     }
 
     pub fn as_str(&self) -> &'static str {
         match self {
             Self::Editor => "editor",
             Self::Player => "player",
+            Self::Device => "device",
         }
     }
 }
@@ -86,6 +89,9 @@ pub fn resolve_endpoint_targeted(
             kind: target,
             ..endpoint
         });
+    }
+    if target == EndpointKind::Device {
+        anyhow::bail!("DEVICE_NOT_FOUND: no USB device endpoint resolved");
     }
     if target == EndpointKind::Player {
         let players = player_discovery::discover_players();

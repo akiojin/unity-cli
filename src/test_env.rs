@@ -34,6 +34,8 @@ impl<'a> TestEnvironment<'a> {
         }
         for key in [
             "UNITY_CLI_HOST",
+            "UNITY_CLI_DEVICE",
+            "UNITY_CLI_TARGET",
             "UNITY_CLI_PORT",
             "UNITY_CLI_UNITYD_PORT",
             "UNITY_CLI_LSPD_PORT",

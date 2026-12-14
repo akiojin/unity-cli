@@ -36,7 +36,7 @@ async fn snapshot(cli: &Cli) -> (bool, Vec<DiscoveredTool>) {
     let kind = runner::endpoint_kind(cli);
     let offline = || match kind {
         EndpointKind::Editor => (false, builtin_tool_specs()),
-        EndpointKind::Player => (false, Vec::new()),
+        EndpointKind::Player | EndpointKind::Device => (false, Vec::new()),
     };
     let Ok(mut config) = RuntimeConfig::from_overrides(&runner::runtime_overrides_from_cli(cli))
     else {
@@ -65,7 +65,7 @@ impl Session {
     fn new(kind: EndpointKind) -> Self {
         let tools = match kind {
             EndpointKind::Editor => builtin_tool_specs(),
-            EndpointKind::Player => Vec::new(),
+            EndpointKind::Player | EndpointKind::Device => Vec::new(),
         };
         Self {
             negotiated: false,
