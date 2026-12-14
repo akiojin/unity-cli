@@ -14,6 +14,7 @@ BUILTINS = {
     "ping", "list_tools", "get_logs", "clear_logs", "get_hierarchy",
     "find_gameobject", "get_gameobject_details", "get_component_values",
     "take_screenshot", "quit_player",
+    "input_keyboard", "input_mouse", "input_gamepad", "input_touch", "create_input_sequence",
     "start_frame_trace", "stop_frame_trace", "get_frame_trace",
 }
 

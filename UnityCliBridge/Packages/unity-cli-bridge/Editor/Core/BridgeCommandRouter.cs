@@ -107,7 +107,7 @@ namespace UnityCliBridge.Core
                 ["input_mouse"] = command => Success(command, InputSystemHandler.SimulateMouseInput(command.Parameters)),
                 ["input_gamepad"] = command => Success(command, InputSystemHandler.SimulateGamepadInput(command.Parameters)),
                 ["input_touch"] = command => Success(command, InputSystemHandler.SimulateTouchInput(command.Parameters)),
-                ["create_input_sequence"] = command => Success(command, InputSystemHandler.CreateInputSequence(command.Parameters)),
+                ["create_input_sequence"] = HandleInputSequence,
                 ["get_current_input_state"] = command => Success(command, InputSystemHandler.GetCurrentInputState(command.Parameters)),
 #endif
                 ["create_animator_controller"] = command => Success(command, AssetManagementHandler.CreateAnimatorController(command.Parameters)),
@@ -230,6 +230,23 @@ namespace UnityCliBridge.Core
                 "UNKNOWN_COMMAND",
                 new { commandType = command?.Type }
             ));
+        }
+
+        private static async Task<string> HandleInputSequence(Command command)
+        {
+            try
+            {
+                var result = await InputSystemHandler.CreateInputSequence(command.Parameters);
+                return Response.SuccessResult(command.Id, result);
+            }
+            catch (ArgumentException ex)
+            {
+                return Response.ErrorResult(command.Id, ex.Message, "INVALID_ARGUMENT", null);
+            }
+            catch (InvalidOperationException ex)
+            {
+                return Response.ErrorResult(command.Id, ex.Message, "INPUT_UNAVAILABLE", null);
+            }
         }
 
         private static Task<string> Success(Command command, object result) =>

@@ -21,6 +21,8 @@ namespace UnityCliBridge.RuntimeBridge
         {
             internal long Id;
             internal InputStage Stage;
+            internal string Sequence, Reason;
+            internal int? Requested;
             internal int Frame;
             internal double Ms;
             internal long? Fixed, Game;
@@ -61,13 +63,15 @@ namespace UnityCliBridge.RuntimeBridge
         private long? Physics => fixedTick == 0 ? (long?)null : fixedTick;
         private int Last => (head + rows.Length - 1) % rows.Length;
 
-        internal void Mark(long id, InputStage stage, int frame, double ms)
+        internal void Mark(long id, InputStage stage, int frame, double ms,
+            string sequence = null, string reason = null, int? requested = null)
         {
             if (markerCount == markers.Length) ++dropped;
             else ++markerCount;
             markers[markerHead] = new Marker
             {
-                Id = id, Stage = stage, Frame = frame, Ms = ms, Fixed = Physics, Game = gameTick
+                Id = id, Stage = stage, Frame = frame, Ms = ms, Fixed = Physics, Game = gameTick,
+                Sequence = sequence, Reason = reason, Requested = requested
             };
             markerHead = (markerHead + 1) % markers.Length;
         }
@@ -151,6 +155,8 @@ namespace UnityCliBridge.RuntimeBridge
                 var stages = pair.Value;
                 result.Add(new JObject
                 {
+                    ["sequenceId"] = stages[0]?.Sequence, ["reason"] = stages[0]?.Reason,
+                    ["requestedFrame"] = stages[0]?.Requested,
                     ["id"] = pair.Key, ["injected"] = stages[0]?.Json(), ["applied"] = stages[1]?.Json(),
                     ["consumed"] = stages[2]?.Json(), ["reacted"] = stages[3]?.Json(),
                     ["injectionToApplication"] = Difference(stages[0], stages[1]),

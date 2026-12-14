@@ -161,6 +161,17 @@ namespace UnityCliBridge.Tests.RuntimeBridge
             Assert.IsNull(response);
         }
 
+        [TestCase("input_keyboard")]
+        [TestCase("input_mouse")]
+        [TestCase("input_gamepad")]
+        [TestCase("input_touch")]
+        [TestCase("create_input_sequence")]
+        public void InputToolsAreReservedAndMutating(string name)
+        {
+            CollectionAssert.Contains(RuntimeToolRegistry.BuiltinNames, name);
+            Assert.IsTrue((bool)RuntimeToolRegistry.DescribeBuiltins().Single(t => (string)t["name"] == name)["mutating"]);
+        }
+
         [Test]
         public void BuiltinDescriptorsCoverExactlyTheReservedNames()
         {

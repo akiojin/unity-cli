@@ -1,7 +1,7 @@
 {
     "name": "UnityCliBridge.Runtime",
     "rootNamespace": "UnityCliBridge",
-    "references": [],
+    "references": ["Unity.InputSystem"],
     "includePlatforms": [],
     "excludePlatforms": [],
     "allowUnsafeCode": false,
@@ -11,6 +11,8 @@
     ],
     "autoReferenced": true,
     "defineConstraints": [],
-    "versionDefines": [],
+    "versionDefines": [
+        { "name": "com.unity.inputsystem", "expression": "", "define": "UNITY_INPUT_SYSTEM_PACKAGE" }
+    ],
     "noEngineReferences": false
 }

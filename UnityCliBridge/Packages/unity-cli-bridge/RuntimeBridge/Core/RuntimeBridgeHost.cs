@@ -124,9 +124,12 @@ namespace UnityCliBridge.RuntimeBridge
             bindAddress = IPAddress.Loopback;
             try
             {
+                // Load the build stamp on the Unity thread even with an explicit port.
+                // The first mobile auth check otherwise calls Resources.Load on a socket worker.
+                var stampedPort = RuntimeStamp.ConfiguredPort;
                 var resolved = ResolveHostAndPort(
                     UnityCliRuntime.BindHost,
-                    UnityCliRuntime.Port == 0 ? RuntimeStamp.ConfiguredPort : UnityCliRuntime.Port,
+                    UnityCliRuntime.Port == 0 ? stampedPort : UnityCliRuntime.Port,
                     Environment.GetEnvironmentVariable("UNITY_CLI_HOST"),
                     Environment.GetEnvironmentVariable("UNITY_CLI_PORT"),
                     Environment.GetEnvironmentVariable("UNITY_CLI_PORT_OVERRIDE"));

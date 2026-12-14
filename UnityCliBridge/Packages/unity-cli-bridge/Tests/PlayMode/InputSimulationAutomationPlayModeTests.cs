@@ -243,7 +243,9 @@ namespace UnityCliBridge.Tests.PlayMode
             EnsureBootstrap();
             yield return WaitForHarnessReady();
 
-            var sequence = InvokeInputHandler("CreateInputSequence", new JObject
+            int before = Time.frameCount;
+            var method = FindType("UnityCliBridge.Handlers.InputSystemHandler").GetMethod("CreateInputSequence");
+            var pending = (System.Threading.Tasks.Task<object>)method.Invoke(null, new object[] { new JObject
             {
                 ["sequence"] = new JArray
                 {
@@ -281,7 +283,11 @@ namespace UnityCliBridge.Tests.PlayMode
                     }
                 },
                 ["delayBetween"] = 80
-            });
+            } });
+            Assert.IsFalse(pending.IsCompleted);
+            while (!pending.IsCompleted) yield return null;
+            var sequence = JObject.FromObject(pending.GetAwaiter().GetResult());
+            Assert.GreaterOrEqual(Time.frameCount - before, 3);
             AssertNoError(sequence);
             Assert.IsTrue(sequence.Value<bool>("success"));
             Assert.GreaterOrEqual(sequence.Value<int>("totalDurationMs"), 140);
