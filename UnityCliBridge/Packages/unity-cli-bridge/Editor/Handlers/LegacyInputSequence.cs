@@ -32,6 +32,7 @@ namespace UnityCliBridge.Handlers
             var sequenceId = Guid.NewGuid().ToString("N");
             bool running = false;
             int pendingStarts = 0;
+            bool applied = false;
 
             void Finish(object response)
             {
@@ -59,7 +60,8 @@ namespace UnityCliBridge.Handlers
 
             void AfterInput()
             {
-                if (!isForcingPlayerUpdate && InputState.currentUpdateType == InputUpdateType.Dynamic) CompleteIfReady();
+                if (!isForcingPlayerUpdate && InputState.currentUpdateType == InputUpdateType.Dynamic)
+                    applied = results.Count == steps.Count && pendingStarts == 0;
             }
 
             void Advance()
@@ -110,7 +112,12 @@ namespace UnityCliBridge.Handlers
 
             void EditorTick()
             {
-                if (playing && InputSystem.settings.updateMode == InputSettings.UpdateMode.ProcessEventsInDynamicUpdate) return;
+                if (playing && InputSystem.settings.updateMode == InputSettings.UpdateMode.ProcessEventsInDynamicUpdate)
+                {
+                    // Respond after the game has had its Update and the trace has sampled LateUpdate.
+                    if (applied) CompleteIfReady();
+                    return;
+                }
                 Advance();
                 CompleteIfReady();
             }

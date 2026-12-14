@@ -76,7 +76,6 @@ namespace UnityCliBridge
             internal Action Press, Release;
             internal Action<float> Move;
             internal double? Duration;
-            internal Func<bool> Confirm;
         }
 
         private sealed class Change
@@ -85,7 +84,6 @@ namespace UnityCliBridge
             internal string Reason, Control, Error;
             internal int Index, Requested;
             internal int? Applied, Consumed;
-            internal Func<bool> Confirm;
 
             internal JObject Describe() => new JObject
             {
@@ -130,7 +128,6 @@ namespace UnityCliBridge
         private static readonly Dictionary<string, Hold> Held = new Dictionary<string, Hold>();
         private static readonly Dictionary<long, Change> ById = new Dictionary<long, Change>();
         private static readonly List<Hold> Updating = new List<Hold>();
-        private static readonly List<Change> Pending = new List<Change>();
         private static int lastFrame = -1;
         private static bool subscribed;
 
@@ -139,7 +136,6 @@ namespace UnityCliBridge
             if (subscribed) return;
             subscribed = true;
             InputSystem.onBeforeUpdate += Before;
-            InputSystem.onAfterUpdate += After;
             InputObservation.Consume = (id, frame) =>
             {
                 if (ById.TryGetValue(id, out var change) && !change.Consumed.HasValue) change.Consumed = frame;
@@ -161,7 +157,6 @@ namespace UnityCliBridge
         {
             if (!subscribed) return;
             InputSystem.onBeforeUpdate -= Before;
-            InputSystem.onAfterUpdate -= After;
 #if UNITY_EDITOR
             UnityEditor.EditorApplication.playModeStateChanged -= OnMode;
 #endif
@@ -169,7 +164,6 @@ namespace UnityCliBridge
             Jobs.Clear();
             Held.Clear();
             ById.Clear();
-            Pending.Clear();
             Updating.Clear();
             VirtualInput.Reset();
             lastFrame = -1;
@@ -236,12 +230,7 @@ namespace UnityCliBridge
             try
             {
                 apply();
-                if (step.Confirm == null) change.Applied = frame;
-                else
-                {
-                    change.Confirm = step.Confirm;
-                    Pending.Add(change);
-                }
+                change.Applied = frame;
                 return true;
             }
             catch (Exception ex)
@@ -253,24 +242,6 @@ namespace UnityCliBridge
             finally { InputObservation.End(change.Id, change.Applied.HasValue); }
         }
 
-        private static void After()
-        {
-            if (InputState.currentUpdateType != InputUpdateType.Dynamic) return;
-            foreach (var change in Pending)
-            {
-                if (change.Confirm())
-                {
-                    change.Applied = Time.frameCount;
-                    InputObservation.End(change.Id, true);
-                }
-                else
-                {
-                    change.Error = "Touch state was not applied";
-                    Jobs.Find(x => x.Changes.Contains(change)).Failed = true;
-                }
-            }
-            Pending.Clear();
-        }
 #endif
     }
 }

@@ -181,25 +181,34 @@ namespace UnityCliBridge
                         : new Vector2(Number(args, "x"), Number(args, "y"));
                     var end = new Vector2(Number(args, "endX"), Number(args, "endY"));
                     var position = start;
-                    var phase = Phase.None;
                     void Send(Phase next, Vector2 point)
                     {
-                        position = point;
-                        phase = next;
                         screen.MakeCurrent();
-                        InputSystem.QueueStateEvent(screen, new TouchState { touchId = index + 1, position = point, phase = next });
+                        var contact = screen.touches[index];
+                        var state = contact.ReadValue();
+                        if (next == Phase.Began)
+                        {
+                            state = new TouchState
+                            {
+                                touchId = index + 1, startPosition = point, startTime = InputState.currentTime,
+                                isPrimaryTouch = !screen.primaryTouch.press.isPressed ||
+                                    screen.primaryTouch.touchId.ReadValue() == index + 1
+                            };
+                        }
+                        state.delta = point - position;
+                        state.position = position = point;
+                        state.phase = next;
+                        // Use the same state controls that Touchscreen updates for native contacts.
+                        // A queued event may be deferred to a later update by the runtime.
+                        if (state.isPrimaryTouch) InputState.Change(screen.primaryTouch, ref state, InputUpdateType.Dynamic);
+                        InputState.Change(contact, ref state, InputUpdateType.Dynamic);
+                        if (contact.phase.ReadValue() != next) throw new InvalidOperationException("Touch state was not applied");
                     }
                     step.Press = () => Send(Phase.Began, start);
                     step.Release = () => Send(Phase.Ended, position);
                     step.Duration = action == "swipe" ? Number(args, "duration", 500) / 1000d : hold;
                     if (step.Duration < 0) throw new ArgumentException("Negative swipe duration");
                     if (action == "swipe") step.Move = t => Send(Phase.Moved, Vector2.Lerp(start, end, t));
-                    step.Confirm = () =>
-                    {
-                        foreach (var touch in screen.touches)
-                            if (touch.touchId.ReadValue() == index + 1 && touch.phase.ReadValue() == phase) return true;
-                        return false;
-                    };
                     break;
                 }
                 default: throw new ArgumentException($"Unsupported frame input: {type}/{action}");
