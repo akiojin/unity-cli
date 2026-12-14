@@ -82,7 +82,7 @@ pub struct Metadata {
 
 // The credential is only read for the selected record. Never flatten
 // arbitrary build JSON into a device entry or candidate.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Build {
     pub metadata: Metadata,
     pub file: PathBuf,
@@ -239,9 +239,167 @@ impl Entry {
     }
 }
 
+use super::editor_discovery::normalize;
+use serde_json::{json, Value};
+
+#[derive(Debug, thiserror::Error)]
+#[error("{message}")]
+pub struct DeviceTargetError {
+    pub code: &'static str,
+    pub message: &'static str,
+    pub candidates: Value,
+}
+
+impl DeviceTargetError {
+    pub fn new(code: &'static str, message: &'static str) -> Self {
+        Self {
+            code,
+            message,
+            candidates: json!([]),
+        }
+    }
+}
+
+pub fn select_phone<'a>(
+    phones: &'a [Phone],
+    serial: Option<&str>,
+) -> std::result::Result<&'a Phone, DeviceTargetError> {
+    let mut matches = phones
+        .iter()
+        .filter(|p| serial.is_none_or(|s| normalized(s) == normalized(&p.serial)));
+    let first = matches.next();
+    if let (Some(p), None) = (first, matches.next()) {
+        return Ok(p);
+    }
+    let (code, message) = if first.is_none() {
+        ("DEVICE_NOT_FOUND", Reason::Disconnected.guidance())
+    } else {
+        (
+            "AMBIGUOUS_DEVICE",
+            "Multiple USB devices. Select one with --device <UDID>.",
+        )
+    };
+    Err(DeviceTargetError {
+        code,
+        message,
+        candidates: Value::Array(
+            phones
+                .iter()
+                .map(|p| json!({"serial":p.serial,"pairing":p.pairing}))
+                .collect(),
+        ),
+    })
+}
+
+pub fn select_build<'a>(
+    builds: &'a [Build],
+    project: Option<&Path>,
+    cwd: Option<&Path>,
+) -> std::result::Result<&'a Build, DeviceTargetError> {
+    let mut options: Vec<_> = builds.iter().collect();
+    if let Some(path) = project {
+        let root = normalize(path);
+        options.retain(|b| normalize(&b.metadata.project_path) == root);
+    } else if let Some(path) = cwd {
+        let cwd = normalize(path);
+        let deepest = options
+            .iter()
+            .map(|b| normalize(&b.metadata.project_path))
+            .filter(|p| cwd.starts_with(p))
+            .max_by_key(|p| p.components().count());
+        if let Some(root) = deepest {
+            options.retain(|b| normalize(&b.metadata.project_path) == root)
+        }
+    }
+    match options.as_slice(){
+        [one]=>Ok(*one),
+        []=>Err(DeviceTargetError::new("BUILD_NOT_FOUND","No matching iOS development build. Check --project-path or build the app.")),
+        _=>Err(DeviceTargetError{code:"AMBIGUOUS_BUILD",message:"Multiple iOS builds. Select the project with --project-path.",candidates:Value::Array(options.iter().map(|b|json!({"projectPath":b.metadata.project_path,"builtAt":b.metadata.built_at})).collect())})
+    }
+}
+
+impl Build {
+    pub fn credential(&self) -> Result<String> {
+        let f = fs::File::open(&self.file)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            ensure!(
+                f.metadata()?.permissions().mode() & 0o077 == 0,
+                "Build record must be private (0600)"
+            );
+        }
+        #[derive(Deserialize)]
+        struct Record {
+            #[serde(flatten)]
+            metadata: Metadata,
+            #[serde(rename = "authToken")]
+            token: String,
+        }
+        let record: Record = serde_json::from_reader(f)
+            .ok()
+            .context("Invalid iOS build credential")?;
+        ensure!(
+            record.metadata == self.metadata && !record.token.is_empty(),
+            "Build changed during selection. Retry the command."
+        );
+        Ok(record.token)
+    }
+}
+
+pub fn resolve(serial: Option<&str>, project: Option<&Path>) -> Result<(Phone, Build)> {
+    let phones = super::usbmux::list()?;
+    let device_env = crate::config::read_env(&["UNITY_CLI_DEVICE"]);
+    let phone = select_phone(&phones, serial.or(device_env.as_deref()))?;
+    if phone.pairing == Pairing::Unpaired {
+        return Err(DeviceTargetError::new("DEVICE_UNPAIRED", Reason::Unpaired.guidance()).into());
+    }
+    let records = read_builds(&directory("builds")?)?;
+    let root = crate::config::read_env(&["UNITY_PROJECT_ROOT"]).map(PathBuf::from);
+    let cwd = std::env::current_dir().ok();
+    let build = select_build(&records, project.or(root.as_deref()), cwd.as_deref())?;
+    Ok((phone.clone(), build.clone()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn device_and_project_selection_is_fail_closed() {
+        let phones = ["abc-1", "def"].map(|s| Phone {
+            id: 1,
+            serial: s.into(),
+            pairing: Pairing::Unknown,
+        });
+        assert_eq!(
+            select_phone(&[], None).unwrap_err().code,
+            "DEVICE_NOT_FOUND"
+        );
+        assert_eq!(
+            select_phone(&phones, None).unwrap_err().code,
+            "AMBIGUOUS_DEVICE"
+        );
+        assert_eq!(select_phone(&phones, Some("ABC1")).unwrap().serial, "abc-1");
+        assert!(select_phone(&phones, Some("wrong")).is_err());
+        assert_eq!(select_phone(&phones[..1], None).unwrap().serial, "abc-1");
+        let builds=["/game","/game/nested"].map(|s|Build{file:PathBuf::from("hidden"),metadata:serde_json::from_value(serde_json::json!({"package":"same.id","projectPath":s,"configuredPort":6400,"builtAt":"today"})).unwrap()});
+        let found = select_build(&builds, None, Some(Path::new("/game/nested/Assets"))).unwrap();
+        assert_eq!(found.metadata.project_path, Path::new("/game/nested"));
+        assert!(
+            select_build(&builds, Some(Path::new("/wrong")), Some(Path::new("/game"))).is_err()
+        );
+        assert_eq!(
+            select_build(&builds, Some(Path::new("/game")), None)
+                .unwrap()
+                .metadata
+                .project_path,
+            Path::new("/game")
+        );
+        let err = select_build(&builds, None, None).unwrap_err();
+        assert_eq!(err.code, "AMBIGUOUS_BUILD");
+        assert!(!err.candidates.to_string().contains("same.id"));
+        assert!(!err.candidates.to_string().contains("hidden"));
+    }
     #[test]
     fn registry_does_not_copy_secrets_or_forget_last_seen() {
         let tmp = tempfile::tempdir().unwrap();
@@ -251,6 +409,10 @@ mod tests {
         serde_json::to_writer(&mut f,&serde_json::json!({"package":"a.b","projectPath":"/game","configuredPort":6400,"authToken":"do-not-print","builtAt":"yesterday"})).unwrap();
         f.persist(builds.join("game.json")).unwrap();
         let b = read_builds(&builds).unwrap().pop().unwrap();
+        assert_eq!(b.credential().unwrap(), "do-not-print");
+        let mut mismatch = b.clone();
+        mismatch.metadata.package = "other".to_owned();
+        assert!(mismatch.credential().is_err());
         assert!(!format!("{b:?}").contains("do-not-print"));
         let dir = tmp.path().join("devices");
         let mut entry = Entry::new("ABC-123", &b.metadata);
