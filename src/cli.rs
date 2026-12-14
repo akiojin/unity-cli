@@ -122,7 +122,7 @@ pub struct Cli {
     #[arg(long, global = true, value_enum)]
     pub target: Option<TargetKind>,
 
-    /// Select an iOS device by UDID. Implies --target device (UNITY_CLI_DEVICE).
+    /// Select an Android USB serial or iOS UDID. Implies --target device (UNITY_CLI_DEVICE).
     #[arg(long, global = true, value_name = "SERIAL", value_parser = clap::builder::NonEmptyStringValueParser::new())]
     pub device: Option<String>,
 

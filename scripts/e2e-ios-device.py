@@ -11,7 +11,7 @@ import time
 
 
 def select(rows, serial):
-    phones = [r for r in rows if r["connected"] and r["transport"] == "usb"
+    phones = [r for r in rows if r["connected"] and r["transport"] == "usb" and r.get("platform", "ios") == "ios"
               and (not serial or r["serial"] == serial)]
     if not phones:
         return None

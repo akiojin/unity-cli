@@ -20,24 +20,25 @@ namespace UnityCliBridge
 
         public int callbackOrder => 0;
 
-        // Only the signed build pipeline subscribes during its synchronous Unity export.
-        internal static event Action<JObject> IosStampCreated;
+        // The device build pipeline subscribes only during its synchronous build.
+        internal static event Action<JObject> DeviceStampCreated;
 
         internal static string CreateCredential(BuildTarget platform)
         {
-            if (platform != BuildTarget.iOS) return null;
+            if (platform != BuildTarget.iOS && platform != BuildTarget.Android) return null;
             var bytes = new byte[32];
             using (var rng = RandomNumberGenerator.Create()) rng.GetBytes(bytes);
             return Convert.ToBase64String(bytes);
         }
 
-        internal static void PublishSignedBuild(JObject record)
+        internal static void PublishDeviceBuild(JObject record)
         {
             if (record == null) return;
             var directory = Environment.GetEnvironmentVariable("UNITY_CLI_BUILDS_DIR");
             if (string.IsNullOrWhiteSpace(directory))
                 directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".unity-cli", "builds");
             var key = (string)record["package"] + "\n" + (string)record["projectPath"];
+            if ((string)record["platform"] == "android") key = "android\n" + key;
             using (var hash = SHA256.Create())
             {
                 var name = BitConverter.ToString(hash.ComputeHash(Encoding.UTF8.GetBytes(key))).Replace("-", "");
@@ -51,8 +52,8 @@ namespace UnityCliBridge
         // references to the bridge. Package link.xml files need explicit registration.
         public string GenerateAdditionalLinkXmlFile(BuildReport report, UnityLinkerBuildPipelineData data)
         {
-            if (report.summary.platform != BuildTarget.iOS ||
-                !IncludesRuntime(PlayerSettings.GetScriptingDefineSymbols(NamedBuildTarget.iOS), report.summary.options))
+            if ((report.summary.platform != BuildTarget.iOS && report.summary.platform != BuildTarget.Android) ||
+                !IncludesRuntime(PlayerSettings.GetScriptingDefineSymbols(NamedBuildTarget.FromBuildTargetGroup(report.summary.platformGroup)), report.summary.options))
                 return null;
             var package = UnityEditor.PackageManager.PackageInfo.FindForAssembly(typeof(RuntimeBuildStamp).Assembly);
             return Path.Combine(package.resolvedPath, "RuntimeBridge", "link.xml");
@@ -89,11 +90,12 @@ namespace UnityCliBridge
                 stamp["authToken"] = credential;
                 stamp["configuredPort"] = 6400;
                 var record = (JObject)stamp.DeepClone();
+                record["platform"] = summary.platform == BuildTarget.Android ? "android" : "ios";
                 record["package"] = PlayerSettings.GetApplicationIdentifier(target);
                 record["unityVersion"] = Application.unityVersion;
                 record["applicationVersion"] = PlayerSettings.bundleVersion ?? "";
                 record["productName"] = PlayerSettings.productName ?? "";
-                IosStampCreated?.Invoke(record);
+                DeviceStampCreated?.Invoke(record);
             }
             Directory.CreateDirectory(Path.GetDirectoryName(StampPath));
             EditorLockfile.WritePrivateFile(StampPath, stamp.ToString());

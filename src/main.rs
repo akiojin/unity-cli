@@ -11,6 +11,7 @@ mod test_env;
 mod tooling;
 mod unity;
 
+pub use crate::core::adb;
 pub use crate::core::config;
 pub use crate::core::device;
 pub use crate::core::failure;

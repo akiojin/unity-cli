@@ -62,6 +62,16 @@ namespace UnityCliBridge.Tests
             Assert.Throws<InvalidOperationException>(() => PlayerBuildHandler.SignIos(folder, app, ""));
         }
 
+        [TestCase(".apk")]
+        [TestCase(".aab")]
+        public void AndroidRequiresPackageOutput(string extension)
+        {
+            var folder = Path.Combine(Path.GetFullPath(Application.dataPath + "/.."), Guid.NewGuid().ToString("N"));
+            var output = Path.Combine(folder, "Game" + extension);
+            Assert.AreEqual(output, PlayerBuildHandler.ValidateOutput(output, BuildTarget.Android));
+            Assert.Throws<ArgumentException>(() => PlayerBuildHandler.ValidateOutput(output + ".app", BuildTarget.Android));
+        }
+
         [TestCase("{}")]
         [TestCase("{\"target\":\"StandaloneOSX\",\"scenes\":[],\"outputPath\":\"/build/Game.app\"}")]
         [TestCase("{\"target\":\"Android\",\"scenes\":[\"Assets/X.unity\"],\"outputPath\":\"/build/Game.app\"}")]

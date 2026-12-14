@@ -1,3 +1,4 @@
+pub mod adb;
 pub mod bridge;
 pub mod command_stats;
 pub mod config;

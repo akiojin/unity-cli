@@ -107,7 +107,9 @@ namespace UnityCliBridge.RuntimeBridge
             shutdownStarted = true;
             Application.quitting -= OnQuitting;
             StopTcpListener();
+#if !UNITY_ANDROID || UNITY_EDITOR
             PlayerLockfile.Delete();
+#endif
             RuntimeLogCapture.StopCapture();
         }
 
@@ -228,7 +230,10 @@ namespace UnityCliBridge.RuntimeBridge
                 Debug.Log($"[unity-cli] Runtime bridge listening on {bindAddress}:{boundPort} (host={currentHost})");
                 WarnIfNonLoopback(bindAddress);
 
+#if !UNITY_ANDROID || UNITY_EDITOR
+                // Android discovery uses the host build record. Its user profile may be read-only.
                 PlayerLockfile.Publish(PlayerLockfile.ConnectHostFor(bindAddress), boundPort, configuredPort);
+#endif
                 listenerTask = Task.Run(() => AcceptConnectionsAsync(cancellationTokenSource.Token));
             }
             catch (Exception ex)
