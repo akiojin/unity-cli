@@ -3,9 +3,9 @@ id: runtime-player
 title: Development Player の接続とランタイム操作
 area: player
 version: 1
-revision: 1
+revision: 2
 status: current
-depends_on: []
+depends_on: [architecture]
 issues: [155, 440, 441, 446, 577, 581, 673]
 supersedes_issues: []
 ---
@@ -94,8 +94,9 @@ Mono は managed DLL と型情報、IL2CPP は入力アセンブリ、生成 C++
 
 ## 依存仕様
 
-移行済みの前提仕様はなし。既存の[接続設計](../../docs/architecture.md)と[設定](../../docs/configuration.md)を参照する。
+[architecture](../core/architecture.md) の通信フレームを共有する。Player の起動条件と認証情報の受け渡しは本仕様に従う。[設定](../../README.md#configuration)も参照。
 
 ## 変更履歴
 
+- v1 r2（2026-12-14、[#673](https://github.com/akiojin/unity-cli/issues/673)）FR-007 が共有する通信仕様の参照先を移行。基準の意味と ID に変更なし。
 - v1 r1（2026-12-14、[#673](https://github.com/akiojin/unity-cli/issues/673)）旧設計8項目を AC-001〜008 に対応付け、FR-001〜007 と NF-001〜003 を整理。[#577 の設計](https://github.com/akiojin/unity-cli/issues/577#issuecomment-7318378230)、[12月3日のオーナー決定](https://github.com/akiojin/unity-cli/issues/577#issuecomment-7356882003)、[12月6日の #581 除外決定](https://github.com/akiojin/unity-cli/issues/581)を反映。

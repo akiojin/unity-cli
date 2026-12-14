@@ -89,6 +89,8 @@ jobs:
           docs/configuration.md
           docs/development.md
           docs/tools.md
+          docs/architecture.md
+          docs/constitution.md
           docs/design/runtime-player.md
           docs/ios-device.md
           specs/README.md

@@ -6,10 +6,12 @@
 
 | 領域 | 仕様 ID | 範囲 |
 | --- | --- | --- |
+| core | [constitution](core/constitution.md) | 開発原則、テスト、配布、ライセンス、ガバナンス |
+| core | [architecture](core/architecture.md) | CLI、Unity Editor Bridge、C# LSP の責務と通信 |
 | player | [runtime-player](player/runtime-player.md) | Development Player 共通の起動、認証、ツール、配布時の除外 |
 | player | [ios-device](player/ios-device.md) | iOS 固有の署名、認証情報、USB 転送と状態判定 |
 
-後続の移行先は、アーキテクチャ・開発原則を `core/`、ツール契約をカテゴリ別に `tools/` とする。未移行の文書は従来の場所で管理する。[ベンチマーク](../docs/benchmarks/)と[検証記録](../docs/verification/)は証跡として残し、該当仕様から参照する。
+ツール契約は後続スライスでカテゴリ別に `tools/` へ移す。未移行の文書は従来の場所で管理する。[ベンチマーク](../docs/benchmarks/)と[検証記録](../docs/verification/)は証跡として残し、該当仕様から参照する。
 
 ## ファイルと不変 ID
 

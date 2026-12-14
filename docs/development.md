@@ -10,7 +10,7 @@ This document covers internal development workflow for `unity-cli`.
 - Unity bridge package: `UnityCliBridge/Packages/unity-cli-bridge`
 - Unity test project: `UnityCliBridge`
 - C# LSP: `lsp/`
-- Spec workflow: GitHub Issue-first (`gwt-spec`) only
+- Follow the [development principles](../specs/core/constitution.md). Change [migrated specifications](../specs/README.md) by PR. Use `gwt-spec` Issues for areas awaiting migration.
 
 ## Prerequisites
 
@@ -945,15 +945,15 @@ Detailed steps: `RELEASE.md`.
 
 ## Documentation Consistency Checks
 
-Periodically verify that docs and issue-first workflow references match the current implementation.
+Periodically verify that documentation and specification references match the current implementation.
 
 ### Check Targets
 
 | Directory / File                                        | Contents                           |
 | ------------------------------------------------------- | ---------------------------------- |
-| `docs/architecture.md`                                  | Architecture overview              |
+| `specs/core/architecture.md`                            | Architecture overview              |
 | `docs/migration-notes.md`                               | Migration and deprecation notes    |
-| `docs/`                                                 | Development guide and constitution |
+| `specs/core/constitution.md`                            | Development principles             |
 | `README.md`                                             | Project overview                   |
 | `UnityCliBridge/Packages/unity-cli-bridge/README.md`    | UPM package docs (EN)              |
 | `UnityCliBridge/Packages/unity-cli-bridge/README.ja.md` | UPM package docs (JA)              |
@@ -975,7 +975,7 @@ Periodically verify that docs and issue-first workflow references match the curr
    grep -oE 'UNITY_CLI_[A-Z_]+' docs/development.md | sort -u
    ```
 
-3. **Source file structure**: Verify `docs/architecture.md` file list matches actual sources.
+3. **Source file structure**: Verify `specs/core/architecture.md` file list matches actual sources.
 
    ```bash
    ls src/*.rs
@@ -1005,7 +1005,7 @@ The Unity-side codebase uses `unity-mcp-server` as its base copy. Differences ar
 - Unity連携パッケージ: `UnityCliBridge/Packages/unity-cli-bridge`
 - Unityテストプロジェクト: `UnityCliBridge`
 - C# LSP: `lsp/`
-- Specワークフロー: GitHub Issue-first（`gwt-spec`）のみ
+- [開発憲章](../specs/core/constitution.md) に従い、[移行済みの仕様](../specs/README.md) は PR で変更する。未移行領域では `gwt-spec` Issue を使う。
 
 ## 前提条件
 
@@ -1562,15 +1562,15 @@ cargo run -- skills lint --severity error
 
 ## ドキュメント整合チェック
 
-ドキュメントと Issue-first 運用が現行の実装と矛盾していないことを定期的に確認します。
+ドキュメントと仕様への参照が現行の実装と矛盾していないことを定期的に確認します。
 
 ### チェック対象
 
 | ディレクトリ / ファイル                                 | 内容                                 |
 | ------------------------------------------------------- | ------------------------------------ |
-| `docs/architecture.md`                                  | アーキテクチャ概要                   |
+| `specs/core/architecture.md`                            | アーキテクチャ概要                   |
 | `docs/migration-notes.md`                               | 移行と廃止の記録                     |
-| `docs/`                                                 | 開発ガイドと憲章                     |
+| `specs/core/constitution.md`                            | 開発憲章                             |
 | `README.md`                                             | プロジェクト概要                     |
 | `UnityCliBridge/Packages/unity-cli-bridge/README.md`    | UPM パッケージドキュメント（英語）   |
 | `UnityCliBridge/Packages/unity-cli-bridge/README.ja.md` | UPM パッケージドキュメント（日本語） |
@@ -1590,7 +1590,7 @@ cargo run -- skills lint --severity error
    grep -oE 'UNITY_CLI_[A-Z_]+' docs/development.md | sort -u
    ```
 
-3. **ソースファイル構成の確認**: `docs/architecture.md` のソースファイル一覧と実際のファイルを比較します。
+3. **ソースファイル構成の確認**: `specs/core/architecture.md` のソースファイル一覧と実際のファイルを比較します。
 
    ```bash
    ls src/*.rs
