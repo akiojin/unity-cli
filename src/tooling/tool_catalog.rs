@@ -281,6 +281,55 @@ pub fn get_player_tool_spec(name: &str) -> Option<ToolSpec> {
             json!({"superSize":{"type":"integer"}}),
             json!([]),
         ),
+        "input_keyboard"
+        | "input_mouse"
+        | "input_touch"
+        | "input_gamepad"
+        | "create_input_sequence" => {
+            let mut spec = get_tool_spec(name)?;
+            spec.target = Some(EndpointKind::Player);
+            spec.mutating = true;
+            spec.params_schema = if name == "create_input_sequence" {
+                input_sequence_schema(true)
+            } else {
+                let mut properties = spec.params_schema["properties"].clone();
+                let fields = properties.as_object_mut()?;
+                let actions: &[&str] = match name {
+                    "input_keyboard" => &["press", "release"],
+                    "input_mouse" => &["move", "scroll", "button", "click"],
+                    "input_touch" => &["tap", "swipe"],
+                    _ => &["button", "stick", "trigger"],
+                };
+                fields.retain(|key, _| {
+                    matches!(
+                        key.as_str(),
+                        "action"
+                            | "holdSeconds"
+                            | "key"
+                            | "button"
+                            | "buttonAction"
+                            | "x"
+                            | "y"
+                            | "absolute"
+                            | "deltaX"
+                            | "deltaY"
+                            | "stick"
+                            | "trigger"
+                            | "value"
+                            | "touchId"
+                            | "startX"
+                            | "startY"
+                            | "endX"
+                            | "endY"
+                            | "duration"
+                    )
+                });
+                fields.insert("action".into(), enum_string_schema(actions));
+                fields.insert("mode".into(), string_schema());
+                json!({"type":"object","properties":properties,"required":["action"],"additionalProperties":false})
+            };
+            return Some(spec);
+        }
         "start_frame_trace" => (
             "start_frame_trace",
             "Record frames locally in a bounded buffer",
@@ -1227,21 +1276,7 @@ fn tool_params_schema(name: &str) -> Value {
                 ),
             ],
         ),
-        "create_input_sequence" => object_schema(
-            &[
-                (
-                    "sequence",
-                    array_of(object_schema(
-                        &[("type", string_schema()), ("params", any_object_schema())],
-                        &["type", "params"],
-                        false,
-                    )),
-                ),
-                ("delayBetween", integer_schema()),
-            ],
-            &["sequence"],
-            false,
-        ),
+        "create_input_sequence" => input_sequence_schema(false),
         "get_current_input_state" => object_schema(&[], &[], false),
         "find_ui_elements" => object_schema(
             &[
@@ -3256,6 +3291,54 @@ fn vector3_schema() -> Value {
 fn with_one_of(mut schema: Value, variants: Vec<Value>) -> Value {
     schema["oneOf"] = Value::Array(variants);
     schema
+}
+
+fn input_sequence_schema(player: bool) -> Value {
+    let required = if player {
+        &["type", "params", "frameOffset"][..]
+    } else {
+        &["type", "params"][..]
+    };
+    let step = object_schema(
+        &[
+            ("type", string_schema()),
+            ("params", any_object_schema()),
+            ("frameOffset", integer_schema()),
+        ],
+        required,
+        false,
+    );
+    let mut fields = vec![
+        ("sequence", array_of(step)),
+        (
+            "operation",
+            enum_string_schema(&["schedule", "status", "cancel"]),
+        ),
+        ("sequenceId", string_schema()),
+        ("clock", enum_string_schema(&["render"])),
+        (
+            "mode",
+            enum_string_schema(&["Step", "Replay", "Realtime Agent", "Batch"]),
+        ),
+    ];
+    if !player {
+        fields.push(("delayBetween", integer_schema()));
+    }
+    with_any_of(
+        object_schema(&fields, &[], false),
+        vec![
+            object_schema(
+                &[("operation", enum_string_schema(&["schedule"]))],
+                &["sequence"],
+                true,
+            ),
+            object_schema(
+                &[("operation", enum_string_schema(&["status", "cancel"]))],
+                &["operation", "sequenceId"],
+                true,
+            ),
+        ],
+    )
 }
 
 fn with_any_of(mut schema: Value, variants: Vec<Value>) -> Value {

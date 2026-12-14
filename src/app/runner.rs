@@ -3004,6 +3004,38 @@ mod tests {
     }
 
     #[test]
+    fn validate_frame_input_contract() {
+        for value in [
+            json!({"sequence":[{"type":"keyboard","params":{"key":"J","action":"press"}}],"delayBetween":80}),
+            json!({"sequence":[{"frameOffset":0,"type":"keyboard","params":{"key":"J","action":"release"}}],"clock":"render"}),
+            json!({"operation":"status","sequenceId":"id"}),
+            json!({"operation":"cancel","sequenceId":"id"}),
+        ] {
+            validate_tool_params("create_input_sequence", &value).unwrap();
+        }
+        for value in [
+            json!({}),
+            json!({"operation":"cancel"}),
+            json!({"sequenceId":"id"}),
+        ] {
+            assert!(validate_tool_params("create_input_sequence", &value).is_err());
+        }
+        for name in [
+            "input_keyboard",
+            "input_touch",
+            "input_gamepad",
+            "input_mouse",
+            "create_input_sequence",
+        ] {
+            assert!(
+                crate::tool_catalog::get_player_tool_spec(name)
+                    .unwrap()
+                    .mutating
+            );
+        }
+    }
+
+    #[test]
     fn validate_tool_params_accepts_input_keyboard_batch_actions() {
         validate_tool_params(
             "input_keyboard",
