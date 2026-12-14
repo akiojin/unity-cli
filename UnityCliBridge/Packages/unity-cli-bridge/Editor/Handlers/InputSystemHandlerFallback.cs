@@ -46,14 +46,8 @@ namespace UnityCliBridge.Handlers
             };
         }
 
-        public static object CreateInputSequence(JObject parameters)
-        {
-            return new
-            {
-                error = "Unity Input System package is not installed. Please install it via Package Manager to use input simulation features.",
-                code = "INPUT_SYSTEM_NOT_AVAILABLE"
-            };
-        }
+        public static System.Threading.Tasks.Task<object> CreateInputSequence(JObject parameters) =>
+            throw new InvalidOperationException("Input sequences require the active Unity Input System.");
 
         public static object GetCurrentInputState(JObject parameters)
         {
