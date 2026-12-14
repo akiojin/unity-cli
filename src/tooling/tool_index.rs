@@ -218,6 +218,7 @@ fn index_entry(name: &str) -> Option<(&'static str, &'static str)> {
 pub(crate) fn player_tool_category(name: &str) -> Option<&'static str> {
     match name {
         "get_logs" | "clear_logs" | "quit_player" => Some("System"),
+        "start_frame_trace" | "stop_frame_trace" | "get_frame_trace" => Some("Profiler"),
         "take_screenshot" => Some("Screenshots & Video"),
         _ => index_entry(name).map(|(category, _)| category),
     }

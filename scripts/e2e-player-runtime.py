@@ -14,6 +14,7 @@ BUILTINS = {
     "ping", "list_tools", "get_logs", "clear_logs", "get_hierarchy",
     "find_gameobject", "get_gameobject_details", "get_component_values",
     "take_screenshot", "quit_player",
+    "start_frame_trace", "stop_frame_trace", "get_frame_trace",
 }
 
 
@@ -57,7 +58,14 @@ def main():
         if not isinstance(logs.get("logs"), list):
             raise RuntimeError("get_logs did not return a log array")
 
-        screenshot = invoke("tool", "call", "take_screenshot")
+        invoke("tool", "call", "start_frame_trace", "--json", '{"mode":"Replay"}')
+        try:
+            screenshot = invoke("tool", "call", "take_screenshot")
+        finally:
+            invoke("tool", "call", "stop_frame_trace")
+        trace = invoke("tool", "call", "get_frame_trace")
+        if not trace["capture"] or not trace["total"] or trace["missing"]:
+            raise RuntimeError("Screenshot was not captured in a continuous frame trace")
         png = base64.b64decode(screenshot["data"], validate=True)
         if screenshot.get("format") != "png" or not png.startswith(b"\x89PNG\r\n\x1a\n"):
             raise RuntimeError("take_screenshot did not return a PNG")
