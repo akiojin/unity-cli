@@ -281,6 +281,30 @@ pub fn get_player_tool_spec(name: &str) -> Option<ToolSpec> {
             json!({"superSize":{"type":"integer"}}),
             json!([]),
         ),
+        "start_frame_trace" => (
+            "start_frame_trace",
+            "Record frames locally in a bounded buffer",
+            true,
+            json!({"mode":{"type":"string"}, "capacity":{"type":"integer"}, "budgetMs":{"type":"number"}}),
+            json!(["mode"]),
+        ),
+        "stop_frame_trace" => (
+            "stop_frame_trace",
+            "Freeze the active frame trace",
+            true,
+            json!({}),
+            json!([]),
+        ),
+        "get_frame_trace" => (
+            "get_frame_trace",
+            "Read stopped frames and statistics over an inclusive range",
+            false,
+            json!({
+                "fromFrame":{"type":"integer"}, "toFrame":{"type":"integer"},
+                "offset":{"type":"integer"}, "limit":{"type":"integer"}
+            }),
+            json!([]),
+        ),
         "quit_player" => (
             "quit_player",
             "Quit the running Player",
@@ -3254,6 +3278,22 @@ mod tests {
     };
     use crate::core::endpoint::EndpointKind;
     use serde_json::{json, Value};
+
+    #[test]
+    fn player_frame_trace_requires_mode_only_for_start() {
+        for name in ["start_frame_trace", "stop_frame_trace", "get_frame_trace"] {
+            assert!(get_tool_spec(name).is_none());
+            let spec = get_player_tool_spec(name).unwrap();
+            assert_eq!(spec.target, Some(EndpointKind::Player));
+            assert_eq!(spec.mutating, name != "get_frame_trace");
+            let required = if name == "start_frame_trace" {
+                json!(["mode"])
+            } else {
+                json!([])
+            };
+            assert_eq!(spec.params_schema["required"], required);
+        }
+    }
 
     #[test]
     fn runtime_exclusive_builtins_have_player_targets_and_runtime_schemas() {

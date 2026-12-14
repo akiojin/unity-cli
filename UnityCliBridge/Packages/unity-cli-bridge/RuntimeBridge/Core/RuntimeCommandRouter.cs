@@ -20,6 +20,10 @@ namespace UnityCliBridge.RuntimeBridge
             var type = command?.Type ?? string.Empty;
             switch (type.ToLowerInvariant())
             {
+                case "start_frame_trace":
+                case "stop_frame_trace":
+                case "get_frame_trace":
+                    return FrameTrace.Handle(command);
                 case "ping":
                     return RuntimeResponse.SuccessResult(command.Id, new
                     {
