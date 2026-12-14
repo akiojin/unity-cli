@@ -12,6 +12,7 @@ mod tooling;
 mod unity;
 
 pub use crate::core::config;
+pub use crate::core::device;
 pub use crate::core::failure;
 pub use crate::core::instances;
 pub use crate::core::managed_binaries as lsp_manager;

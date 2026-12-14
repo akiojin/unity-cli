@@ -2,6 +2,7 @@ pub mod bridge;
 pub mod command_stats;
 pub mod config;
 pub mod contracts;
+pub mod device;
 pub mod doctor;
 pub mod editor_discovery;
 pub mod editor_prefs;
