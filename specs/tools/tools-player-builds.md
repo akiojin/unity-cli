@@ -26,7 +26,7 @@ buildId はビルドジョブの識別子。
 
 | Tool               | Description                                               |
 | ------------------ | --------------------------------------------------------- |
-| `build_player`     | Queue a standalone, Android or signed iOS Player build             |
+| `build_player`     | Queue a standalone, Android or signed iOS Player build    |
 | `get_build_status` | Read build status, report, and artifact paths by build ID |
 | `cancel_build`     | Cancel a queued or running player build by build ID       |
 

@@ -394,6 +394,50 @@ Use `--project-path` to select a project. If several Players from that project
 are running, close the extra instances or specify the listening port.
 Keep development builds private. For distribution, disable Development Build.
 
+## Android Development Player over USB
+
+Use a CLI and Bridge that support the Android device target. Check
+`unity-cli --help` for `--target device` and `unity-cli tool schema build_player`
+for `Android`. Install Android Build Support with SDK, NDK and OpenJDK.
+Use the same adb as Unity. Set `UNITY_CLI_ADB_PATH` to the executable, or
+use `ANDROID_HOME`, `ANDROID_SDK_ROOT` or your PATH.
+
+1. Connect the phone by USB, enable USB debugging and accept the RSA prompt.
+   Check for `device` in `adb devices -l`.
+2. Switch the Editor to Android, set a unique application ID, allow Internet
+   access for loopback sockets and add `UNITY_CLI_RUNTIME` to Android's
+   Scripting Define Symbols. Save the scene.
+3. Run these commands from the project directory. Supply your scene path
+   and a fresh absolute APK output directory on the Editor host.
+
+```sh
+unity-cli --target device doctor
+unity-cli raw build_player --json '{"target":"Android","development":true,"scenes":["Assets/Scenes/SampleScene.unity"],"outputPath":"/Users/me/Builds/android-001/Game.apk"}'
+unity-cli raw get_build_status --json '{"buildId":"REPLACE_WITH_JOB_ID"}'
+```
+
+Poll until the job succeeds. Install the APK using
+`adb -s SERIAL install /Users/me/Builds/android-001/Game.apk` and open the app.
+Keep the device unlocked and the app in the foreground.
+
+```sh
+unity-cli devices
+unity-cli --target device --device SERIAL system ping
+unity-cli --target device --device SERIAL tool list
+unity-cli --target device --device SERIAL raw get_hierarchy --json '{}'
+unity-cli devices forget SERIAL
+```
+
+Replace `SERIAL` with the adb serial. Use `--project-path` for ambiguous builds.
+The CLI forwards a local port to the Player's loopback listener, reuses it
+and recreates it if lost. The last command removes that forwarding and
+the saved device entry. The host keeps private build records in
+`~/.unity-cli/builds/`. Reinstall after rebuilding to match the new token.
+Keep these APKs private. Disable Development Build for distribution.
+
+For a repeatable test, run `python3 scripts/e2e-android-device.py --help`.
+See the [Android device contract](specs/player/android-device.md).
+
 ## iOS Development Player over USB
 
 Run `unity-cli --target device doctor` to check the host USB transport.
@@ -900,10 +944,11 @@ can further change readings and are not inverted by this command.
 
 ### Player Builds
 
-`build_player` requires `target` (`StandaloneWindows64`, `StandaloneOSX` or `iOS`),
+`build_player` requires `target` (`StandaloneWindows64`, `StandaloneOSX`, `Android` or `iOS`),
 `scenes` (a nonempty array of scene asset paths), and `outputPath` (the executable
 or app path, for example `C:/Builds/Player/Player.exe` or `/Users/me/Builds/Player/Player.app`).
 The optional `development` boolean defaults to `false`.
+For Android, use an absolute `.apk` or `.aab` path. Use an APK for direct installation.
 For iOS, use an absolute `.app` path on a Mac with Xcode and iOS Build Support.
 Configure the Apple Developer Team ID in Player Settings. Unity exports into a
 sibling `Xcode` directory. The build invokes xcodebuild with automatic signing
