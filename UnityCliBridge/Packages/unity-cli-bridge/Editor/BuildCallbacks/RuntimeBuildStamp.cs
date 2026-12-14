@@ -7,12 +7,13 @@ using Newtonsoft.Json.Linq;
 using UnityEditor;
 using UnityEditor.Build;
 using UnityEditor.Build.Reporting;
+using UnityEditor.UnityLinker;
 using UnityEditor.PackageManager;
 using UnityEngine;
 
 namespace UnityCliBridge
 {
-    internal sealed class RuntimeBuildStamp : IPreprocessBuildWithReport, IPostprocessBuildWithReport
+    internal sealed class RuntimeBuildStamp : IPreprocessBuildWithReport, IPostprocessBuildWithReport, IUnityLinkerProcessor
     {
         private const string StampPath = "Assets/Resources/UnityCliBridge/RuntimeStamp.json";
         private const string RuntimeDefine = "UNITY_CLI_RUNTIME";
@@ -44,6 +45,17 @@ namespace UnityCliBridge
                 record["builtAt"] = DateTime.UtcNow.ToString("O");
                 EditorLockfile.WritePrivateFile(Path.Combine(directory, name + ".json"), record.ToString());
             }
+        }
+
+        // A project without its own Player tools may have no direct managed
+        // references to the bridge. Package link.xml files need explicit registration.
+        public string GenerateAdditionalLinkXmlFile(BuildReport report, UnityLinkerBuildPipelineData data)
+        {
+            if (report.summary.platform != BuildTarget.iOS ||
+                !IncludesRuntime(PlayerSettings.GetScriptingDefineSymbols(NamedBuildTarget.iOS), report.summary.options))
+                return null;
+            var package = UnityEditor.PackageManager.PackageInfo.FindForAssembly(typeof(RuntimeBuildStamp).Assembly);
+            return Path.Combine(package.resolvedPath, "RuntimeBridge", "link.xml");
         }
 
         public void OnPreprocessBuild(BuildReport report)

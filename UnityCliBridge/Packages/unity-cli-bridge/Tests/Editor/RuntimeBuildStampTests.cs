@@ -26,6 +26,7 @@ namespace UnityCliBridge.Tests.Editor
 
             Assert.That(callback, Is.Not.Null);
             Assert.That(Activator.CreateInstance(callback), Is.InstanceOf<IPostprocessBuildWithReport>());
+            Assert.That(Activator.CreateInstance(callback), Is.InstanceOf<IUnityLinkerProcessor>());
         }
 
         [TestCase("UNITY_CLI_RUNTIME", BuildOptions.Development, true)]
