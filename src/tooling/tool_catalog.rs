@@ -367,7 +367,7 @@ fn tool_description(name: &str) -> &'static str {
         "find_symbol" => "Find symbol definitions",
         "find_refs" => "Find symbol references",
         "run_tests" => "Run EditMode/PlayMode tests",
-        "build_player" => "Queue a standalone player build on the Unity Editor host",
+        "build_player" => "Queue a standalone or signed iOS player build on the Unity Editor host",
         "get_build_status" => "Get player build status, report, and artifacts",
         "cancel_build" => "Cancel a queued or running player build",
         "hot_reload_status" => "Inspect optional FastScriptReload support, preview session and verified revision",
@@ -2846,7 +2846,7 @@ fn tool_params_schema(name: &str) -> Value {
             &[
                 (
                     "target",
-                    enum_string_schema(&["StandaloneWindows64", "StandaloneOSX"]),
+                    enum_string_schema(&["StandaloneWindows64", "StandaloneOSX", "iOS"]),
                 ),
                 (
                     "scenes",
@@ -3665,7 +3665,7 @@ mod tests {
         let properties = &spec.params_schema["properties"];
         assert_eq!(
             properties["target"]["enum"],
-            json!(["StandaloneWindows64", "StandaloneOSX"])
+            json!(["StandaloneWindows64", "StandaloneOSX", "iOS"])
         );
         assert_eq!(properties["scenes"]["type"], "array");
         assert_eq!(properties["scenes"]["items"]["type"], "string");

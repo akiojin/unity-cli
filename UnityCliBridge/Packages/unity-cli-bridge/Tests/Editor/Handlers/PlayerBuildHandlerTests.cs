@@ -16,6 +16,16 @@ namespace UnityCliBridge.Tests
 {
     public class PlayerBuildHandlerTests
     {
+        [Test]
+        public void IosRequiresAnAppAndValidXcodeExport()
+        {
+            var folder = Path.Combine(Path.GetFullPath(Application.dataPath + "/.."), Guid.NewGuid().ToString("N"));
+            var app = Path.Combine(folder, "Game.app");
+            Assert.AreEqual(app, PlayerBuildHandler.ValidateOutput(app, BuildTarget.iOS));
+            Assert.Throws<ArgumentException>(() => PlayerBuildHandler.ValidateOutput(folder, BuildTarget.iOS));
+            Assert.Throws<InvalidOperationException>(() => PlayerBuildHandler.SignIos(folder, app, ""));
+        }
+
         [TestCase("{}")]
         [TestCase("{\"target\":\"StandaloneOSX\",\"scenes\":[],\"outputPath\":\"/build/Game.app\"}")]
         [TestCase("{\"target\":\"Android\",\"scenes\":[\"Assets/X.unity\"],\"outputPath\":\"/build/Game.app\"}")]
