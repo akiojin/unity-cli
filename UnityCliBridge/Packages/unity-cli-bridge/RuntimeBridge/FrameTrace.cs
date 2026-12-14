@@ -17,6 +17,11 @@ namespace UnityCliBridge.RuntimeBridge
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         internal static void Reset()
         {
+            InputObservation.Inject = (id, sequence, reason, requested) =>
+            {
+                if (Recording) buffer.Mark(id, InputStage.Injected, Time.frameCount, Now, sequence, reason, requested);
+            };
+            InputObservation.Apply = Applied;
             Recording = false;
             buffer = null;
             readers = null;
@@ -38,7 +43,12 @@ namespace UnityCliBridge.RuntimeBridge
         public static void GameTick(long tick) { if (Recording) buffer.GameTick(tick); }
         public static void Injected(long id) => Mark(id, InputStage.Injected);
         public static void Applied(long id) => Mark(id, InputStage.Applied);
-        public static void Consumed(long id) => Mark(id, InputStage.Consumed);
+        public static long? CurrentInputId => InputObservation.Current;
+        public static void Consumed(long id)
+        {
+            InputObservation.Consume?.Invoke(id, Time.frameCount);
+            Mark(id, InputStage.Consumed);
+        }
         public static void Reacted(long id) => Mark(id, InputStage.Reacted);
         private static void Mark(long id, InputStage stage)
         {
