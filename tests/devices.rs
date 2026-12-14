@@ -9,6 +9,7 @@ fn offline_registry_and_forget() {
             .args(["--output", "json"])
             .args(args)
             .env("UNITY_CLI_NO_AUTO_UPDATE", "1")
+            .env("UNITY_CLI_ADB_PATH", dir.path().join("missing-adb"))
             .env("UNITY_CLI_DEVICES_DIR", dir.path())
             .output()
             .unwrap();
@@ -62,7 +63,8 @@ fn android_discovery_distinguishes_authorization_and_missing_adb() {
     )
     .unwrap();
     fs::set_permissions(&adb, fs::Permissions::from_mode(0o700)).unwrap();
-    let report = invoke(&doctor);
+    let report = invoke(&["--device", "TEST595", "doctor"]);
+    assert_eq!(report["data"]["transport"], "adb");
     assert_eq!(report["data"]["adb"]["available"], true);
     let rows = report["data"]["devices"].as_array().unwrap();
     let phone = rows.iter().find(|v| v["serial"] == "TEST595").unwrap();

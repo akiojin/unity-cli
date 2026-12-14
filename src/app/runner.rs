@@ -851,17 +851,39 @@ async fn run_doctor(cli: &Cli, args: &DoctorArgs) -> Result<Value> {
     use crate::core::doctor;
     if requested_route(cli).or_else(EndpointKind::from_env) == Some(EndpointKind::Device) {
         let devices = crate::usbmux::list();
-        let available = devices.is_ok();
         let android = crate::device::android_discovery();
         let adb = match &android {
             Ok((_, path)) => json!({"available":true,"path":path}),
             Err(err) => json!({"available":false,"diagnostic":err.to_string()}),
         };
-        return Ok(
-            json!({"adb":adb,"transport":"usbmuxd","available":available,
-            "diagnostic":devices.as_ref().err().map(|e|e.to_string()),
-            "devices":crate::device::inventory_with_android(&crate::device::directory("devices")?,devices,android)?}),
-        );
+        let usbmuxd = json!({"available":devices.is_ok(),
+            "diagnostic":devices.as_ref().err().map(|e|e.to_string())});
+        let rows = crate::device::inventory_with_android(
+            &crate::device::directory("devices")?,
+            devices,
+            android,
+        )?;
+        let selected = cli
+            .device
+            .clone()
+            .or_else(|| crate::config::read_env(&["UNITY_CLI_DEVICE"]));
+        let use_adb = rows.as_array().is_some_and(|items| {
+            items.iter().any(|row| {
+                row["platform"] == "android"
+                    && selected
+                        .as_ref()
+                        .map_or_else(|| row["connected"] == true, |s| row["serial"] == s.as_str())
+            })
+        });
+        let (transport, info) = if use_adb {
+            ("adb", &adb)
+        } else {
+            ("usbmuxd", &usbmuxd)
+        };
+        return Ok(json!({
+            "transport":transport, "available":info["available"], "diagnostic":info["diagnostic"],
+            "adb":adb, "usbmuxd":usbmuxd, "devices":rows
+        }));
     }
 
     let project_path = doctor::resolve_project_path(args.project_path.as_deref());
