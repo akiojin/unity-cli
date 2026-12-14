@@ -887,8 +887,17 @@ async fn execute_raw(cli: &Cli, args: &RawArgs) -> Result<Value> {
     execute_tool(cli, &args.tool_name, params).await
 }
 
-async fn discover_for_cli(cli: &Cli) -> Result<Vec<DiscoveredTool>> {
+pub(crate) fn automatic_device(cli: &Cli) -> bool {
+    requested_route(cli).or_else(EndpointKind::from_env) == Some(EndpointKind::Device)
+        && crate::core::endpoint::explicit_endpoint(cli.host.clone(), cli.port).is_none()
+}
+
+pub(crate) async fn discover_for_cli(cli: &Cli) -> Result<Vec<DiscoveredTool>> {
     let kind = endpoint_kind(cli);
+    if automatic_device(cli) {
+        let mut conn = crate::core::device_transport::connect(cli).await?;
+        return discovery::discover_on_client(&mut conn.client, kind).await;
+    }
     let mut config = match RuntimeConfig::from_overrides(&runtime_overrides_from_cli(cli)) {
         Err(error)
             if kind == EndpointKind::Editor
@@ -945,6 +954,14 @@ async fn execute_discovered_tool(cli: &Cli, spec: &DiscoveredTool, params: Value
     if cli.dry_run && spec.mutating {
         return Ok(json!({"dryRun":true, "executed":false, "tool":name,
             "reason":"mutating_tool_blocked_by_dry_run", "params":params}));
+    }
+    if automatic_device(cli) {
+        let mut conn = crate::core::device_transport::connect(cli).await?;
+        let value = conn.client.call_tool(name, params).await?;
+        if name == "ping" {
+            discovery::check_player_ping(&value)?;
+        }
+        return Ok(value);
     }
     let config = RuntimeConfig::from_overrides(&runtime_overrides_from_cli(cli))?;
     // A lost response must never replay a remote method with side effects.

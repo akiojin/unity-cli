@@ -33,6 +33,12 @@ fn project_catalog(specs: &[DiscoveredTool]) -> Value {
 }
 
 async fn snapshot(cli: &Cli) -> (bool, Vec<DiscoveredTool>) {
+    if runner::automatic_device(cli) {
+        return match runner::discover_for_cli(cli).await {
+            Ok(specs) => (true, specs),
+            Err(_) => (false, Vec::new()),
+        };
+    }
     let kind = runner::endpoint_kind(cli);
     let offline = || match kind {
         EndpointKind::Editor => (false, builtin_tool_specs()),

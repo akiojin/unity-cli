@@ -288,7 +288,7 @@ fn resolve_endpoint_with(
 
 /// `--port` / `UNITY_CLI_PORT` (with an optional host), or a host alone on the
 /// default port.
-fn explicit_endpoint(
+pub(crate) fn explicit_endpoint(
     host_override: Option<String>,
     port_override: Option<u16>,
 ) -> Option<ResolvedEndpoint> {
