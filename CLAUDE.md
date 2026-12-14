@@ -28,6 +28,8 @@ Unity 操作は **Claude Code / Codex Skill** として提供する。
 
 ## 基本方針
 
+[開発憲章](specs/core/constitution.md) を優先する。例外は該当仕様に理由を明記し、承認を得る。
+
 - 実装は `unity-cli`（Rust CLI）を中心に行う
 - Unity 側実装は `UnityCliBridge/Packages/unity-cli-bridge` を更新する
 - C# のシンボル編集・検索は `lsp/` 前提で設計する

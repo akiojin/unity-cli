@@ -38,7 +38,9 @@ Claude Code
   -> Unity Editor (TCP bridge)
 ```
 
-Some code tools (`read`, `search`, `find_symbol`, `find_refs`, etc.) run locally without a Unity connection.
+The Rust CLI sends scene and asset operations to the Unity Editor Bridge over TCP.
+File operations such as `read` and `search` run locally. C# symbol tools such as
+`find_symbol` and `find_refs` can use the C# language server without a Unity connection.
 
 ## Getting Started
 
@@ -229,6 +231,14 @@ local checkout:
 git clone https://github.com/akiojin/unity-cli.git
 cd unity-cli
 cargo install --path .
+```
+
+To build the CLI and the C# language server from source, run these commands
+from the repository root with Rust and the .NET 10 SDK installed.
+
+```sh
+cargo build --release
+dotnet build lsp/Server.csproj
 ```
 
 #### Project setup
@@ -509,10 +519,36 @@ policy, required CI, and skill documentation changes.
 | `UNITY_CLI_TIMEOUT_MS` | Command timeout (ms) | `30000` |
 | `UNITY_CLI_LSP_MODE` | LSP mode (`off` / `auto` / `required`). `auto` prefers the C# LSP for symbol search and falls back to the local index (`backend: "index"`, `fallbackReason`). With `off`, `create_class` writes files directly; other C# write tools still require the LSP. | `auto` |
 | `UNITY_CLI_LSP_AUTO_TIMEOUT_MS` | Upper bound (ms) for an `auto` symbol search to wait for the LSP before falling back to the local index | `10000` |
+| `UNITY_CLI_LSPD_START_TIMEOUT_MS` | Time to wait for a live lspd to answer its startup ping (ms) | `60000` |
 | `UNITY_CLI_TOOLS_ROOT` | Downloaded tools root directory | OS default |
 | `UNITY_CLI_UNITYD_PORT` | Windows unityd loopback TCP port (client and daemon) | `6422` |
 | `UNITY_CLI_LSPD_PORT` | Windows LSP daemon loopback TCP port (client and daemon) | `6421` |
 | `UNITY_CLI_NO_AUTO_UPDATE` | Disable background auto-update (`1` to disable); overrides the EditorPrefs setting | *(unset)* |
+
+### Editor authentication
+
+The CLI reads the matching Editor's token from `~/.unity-cli/editors/<pid>.json`
+and sends it on each request. Keep this file private. After a domain reload,
+reconnect to pick up the new token. For a remote Editor, point
+`UNITY_CLI_AUTH_TOKEN_FILE` at a protected copy of the current lockfile.
+TCP traffic is unencrypted. Keep the default loopback binding or use a trusted
+network or encrypted tunnel. The temporary migration setting accepts missing
+tokens only when set to `1` on the Editor. Incorrect tokens are always rejected.
+
+### C# language server
+
+In `auto` mode, `get_symbols`, `find_symbol`, `find_refs` and `build_index`
+prefer the LSP. If it is missing, the CLI starts installation in the background.
+If the server is missing, fails to start or times out, inspect `backend: "index"`,
+`fallbackReason` and `fallbackDetail` in the result. Choose `required` to get
+an error instead, or `off` to use the local index for those operations.
+
+Leave `UNITY_CLI_LSP_MODE` unset for a direct LSP session on writes such as
+`write_csharp_file`. Explicit `auto` or `required` routes these writes through
+`lspd`. If the daemon exits during startup, check the reported `lspd.log` path.
+The startup timeout applies only while the process is alive.
+
+### Environment and daemon ports
 
 Legacy MCP-prefixed variables are not supported. Use `UNITY_CLI_*` only.
 Windows daemon ports accept integers from 1 to 65535; unset them to restore the
@@ -524,7 +560,8 @@ Authentication, Docker, and WSL2 are covered in the [configuration guide](docs/c
 - Full command and tool catalog: [docs/tools.md](docs/tools.md)
 - Skill contract and inventory: [docs/skills.md](docs/skills.md)
 - Configuration guide: [docs/configuration.md](docs/configuration.md)
-- Architecture: [docs/architecture.md](docs/architecture.md)
+- Architecture: [specs/core/architecture.md](specs/core/architecture.md)
+- Development principles: [specs/core/constitution.md](specs/core/constitution.md)
 - Hot reload: [docs/hot-reload.md](docs/hot-reload.md)
 - Migration notes: [docs/migration-notes.md](docs/migration-notes.md)
 - MCP thin adapter and client configuration: [docs/mcp.md](docs/mcp.md)
@@ -537,4 +574,6 @@ Authentication, Docker, and WSL2 are covered in the [configuration guide](docs/c
 
 ## License
 
-MIT. See [ATTRIBUTION.md](ATTRIBUTION.md) for redistribution attribution templates.
+Keep the copyright and permission notices in the [MIT license](LICENSE) when redistributing.
+We recommend crediting unity-cli in your application's README, credits or About
+screen. See [ATTRIBUTION.md](ATTRIBUTION.md) for templates.

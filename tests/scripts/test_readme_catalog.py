@@ -25,7 +25,8 @@ SKILL_ROOT = ROOT / '.claude-plugin' / 'plugins' / 'unity-cli' / 'skills'
 DOC_LINKS = [
     'docs/skills.md',
     'docs/configuration.md',
-    'docs/architecture.md',
+    'specs/core/architecture.md',
+    'specs/core/constitution.md',
     'docs/hot-reload.md',
     'docs/migration-notes.md',
 ]

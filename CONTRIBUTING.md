@@ -129,6 +129,8 @@ Add/adjust tests in the same change set as implementation.
 
 ## Spec-Driven Development
 
+Follow the [development principles](specs/core/constitution.md). Document the reason for any exception in the affected specification and obtain approval.
+
 For areas in the [specification index](specs/README.md), propose specification
 changes in a PR against `develop`. Use stable specification and criterion IDs
 in Issues for discussion, requests, tasks, bugs and verification.
@@ -275,6 +277,8 @@ Conventional Commits を使用してください（`feat:`, `fix:`, `chore:`, `d
 RED -> GREEN -> REFACTOR を前提に進めてください。実装変更には対応テストを含めます。
 
 ## Spec駆動開発
+
+[開発憲章](specs/core/constitution.md) に従い、例外は該当する仕様に理由を記載して承認を得てください。
 
 [移行済み領域](specs/README.md) の仕様変更は `develop` 向けの仕様 PR で提案します。
 議論・変更要求・作業・バグ・検証結果を扱う Issue では、不変の仕様 ID と基準 ID を参照します。
