@@ -29,12 +29,14 @@ namespace UnityCliBridge
             var operation = args.Value<string>("operation") ?? "schedule";
             if (operation == "status" || operation == "cancel")
             {
+                if (args["sequence"] != null || args["delayBetween"] != null)
+                    throw new ArgumentException("Do not include steps in a status or cancel request");
                 var job = Jobs.Find(x => x.Id == args.Value<string>("sequenceId"));
                 if (job == null) throw new ArgumentException("Unknown sequenceId");
                 if (operation == "cancel") job.Cancelled = true;
                 return job.Describe();
             }
-            if (operation != "schedule" || !(args["sequence"] is JArray steps) || steps.Count < 1 || steps.Count > 1024 ||
+            if (operation != "schedule" || args["sequenceId"] != null || !(args["sequence"] is JArray steps) || steps.Count < 1 || steps.Count > 1024 ||
                 args["delayBetween"] != null)
                 throw new ArgumentException("Specify 1–1024 frame steps without delayBetween");
             var mode = args.Value<string>("mode") ?? "Replay";
@@ -45,7 +47,7 @@ namespace UnityCliBridge
             foreach (var item in steps)
             {
                 if (!(item is JObject step) || !(step["params"] is JObject parameters) ||
-                    step["frameOffset"]?.Type != JTokenType.Integer ||
+                    step["clock"] != null || step["tick"] != null || step["frameOffset"]?.Type != JTokenType.Integer ||
                     !int.TryParse(step["frameOffset"].ToString(), out int offset) || offset < previous ||
                     offset > int.MaxValue - Time.frameCount - 1)
                     throw new ArgumentException("Each step needs params and a nonnegative, nondecreasing frameOffset");
@@ -98,6 +100,7 @@ namespace UnityCliBridge
             internal readonly string Id = Guid.NewGuid().ToString("N");
             internal readonly List<Step> Steps = new List<Step>();
             internal readonly List<Change> Changes = new List<Change>();
+            internal int DroppedMovements;
             internal readonly string Mode;
             internal int? Origin;
             internal int Next;
@@ -110,6 +113,7 @@ namespace UnityCliBridge
                 ["sequenceId"] = Id, ["mode"] = Mode, ["baseFrame"] = Origin,
                 ["status"] = Failed ? "failed" : Cancelled ? "cancelled" : Finished ? "completed" : Origin.HasValue ? "running" : "accepted",
                 ["totalSteps"] = Steps.Count, ["unexecuted"] = Steps.Count - Next,
+                ["droppedMovements"] = DroppedMovements,
                 ["held"] = new JArray(Held.Where(x => x.Value.Job == this).Select(x => x.Key)),
                 ["changes"] = new JArray(Changes.Select(x => x.Describe()))
             };
@@ -224,8 +228,14 @@ namespace UnityCliBridge
         {
             var step = job.Steps[index];
             var change = new Change { Index = index, Control = step.Control, Reason = reason, Requested = requested };
-            job.Changes.Add(change);
-            ById.Add(change.Id, change);
+            // Long swipes can outlive the status history. Keep steps and releases queryable
+            // and continue emitting every movement to the independent trace ring.
+            if (reason == "gesture" && job.Changes.Count >= 4096) job.DroppedMovements++;
+            else
+            {
+                job.Changes.Add(change);
+                ById.Add(change.Id, change);
+            }
             InputObservation.Begin(change.Id, job.Id, reason, requested);
             try
             {
