@@ -8,3 +8,4 @@ using System.Runtime.CompilerServices;
 [assembly: InternalsVisibleTo("UnityCliBridge.Editor")]
 [assembly: InternalsVisibleTo("UnityCliBridge.RuntimeBridge")]
 [assembly: InternalsVisibleTo("UnityCliBridge.Tests")]
+[assembly: InternalsVisibleTo("UnityCliBridge.PlayModeTests")]
