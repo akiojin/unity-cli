@@ -348,6 +348,17 @@ async fn run_command_named(cli: Cli, command: &str) -> Result<()> {
                 print_value(&value, cli.output)?;
             }
         },
+        Command::Devices { command } => {
+            use crate::core::device;
+            let dir = device::directory("devices")?;
+            let value = match command {
+                None => device::inventory(&dir, crate::usbmux::list())?,
+                Some(crate::cli::DevicesCommand::Forget { serial }) => {
+                    json!({"serial":serial,"dryRun":cli.dry_run,"removed":!cli.dry_run && device::forget(&dir,serial)?})
+                }
+            };
+            print_value(&value, cli.output)?;
+        }
         Command::Instances { command } => match command {
             InstancesCommand::List {
                 ports,
@@ -838,6 +849,13 @@ fn build_reference_call(command: &ReferenceCommand) -> (&'static str, Value) {
 
 async fn run_doctor(cli: &Cli, args: &DoctorArgs) -> Result<Value> {
     use crate::core::doctor;
+    if requested_route(cli).or_else(EndpointKind::from_env) == Some(EndpointKind::Device) {
+        let devices = crate::usbmux::list();
+        let available = devices.is_ok();
+        return Ok(json!({"transport":"usbmuxd","available":available,
+            "diagnostic":devices.as_ref().err().map(|e|e.to_string()),
+            "devices":crate::device::inventory(&crate::device::directory("devices")?,devices)?}));
+    }
 
     let project_path = doctor::resolve_project_path(args.project_path.as_deref());
     let explicit_port = cli

@@ -175,6 +175,11 @@ pub enum Command {
         #[command(subcommand)]
         command: PackageCommand,
     },
+    /// List USB phones and last observations, or forget a device.
+    Devices {
+        #[command(subcommand)]
+        command: Option<DevicesCommand>,
+    },
     Instances {
         #[command(subcommand)]
         command: InstancesCommand,
@@ -458,6 +463,12 @@ pub enum SceneCommand {
         #[arg(long, default_value_t = false)]
         add_to_build_settings: bool,
     },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum DevicesCommand {
+    /// Remove only the local observation. Retain build credentials.
+    Forget { serial: String },
 }
 
 #[derive(Debug, Subcommand)]

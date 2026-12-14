@@ -361,6 +361,42 @@ pub fn resolve(serial: Option<&str>, project: Option<&Path>) -> Result<(Phone, B
     Ok((phone.clone(), build.clone()))
 }
 
+pub fn inventory(dir: &Path, discovery: Result<Vec<Phone>>) -> Result<Value> {
+    let mut entries = read_entries(dir)?;
+    let available = discovery.is_ok();
+    let phones = discovery.unwrap_or_default();
+    let mut items = vec![];
+    for e in &mut entries {
+        let p = phones
+            .iter()
+            .find(|p| normalized(&p.serial) == normalized(&e.serial));
+        if available {
+            e.refresh_presence(&phones)
+        } else {
+            e.observe(Reason::Transport)
+        }
+        let mut row = serde_json::to_value(&*e)?;
+        row["connected"] = json!(p.is_some());
+        row["pairing"] = json!(p.map_or(Pairing::Unknown, |p| p.pairing));
+        row["guidance"] = json!(e.reason.guidance());
+        row["cached"] = json!(true);
+        items.push(row);
+    }
+    for p in phones {
+        if entries
+            .iter()
+            .any(|e| normalized(&e.serial) == normalized(&p.serial))
+        {
+            continue;
+        }
+        let reason = blocked(Some(p.pairing));
+        items.push(json!({"serial":p.serial,"platform":"ios","transport":"usb","connected":true,
+            "cached":false,"pairing":p.pairing,"state":reason.map(Reason::state),"reason":reason,
+            "guidance":reason.map_or("Run system ping to check the foreground Player.",Reason::guidance)}));
+    }
+    Ok(Value::Array(items))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
