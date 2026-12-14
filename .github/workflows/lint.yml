@@ -89,6 +89,10 @@ jobs:
           docs/configuration.md
           docs/development.md
           docs/tools.md
+          docs/design/runtime-player.md
+          docs/ios-device.md
+          specs/README.md
+          "specs/*/*.md"
           docs/benchmark-results.md
           docs/benchmark-results.ja.md
           docs/troubleshooting/README.md

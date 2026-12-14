@@ -516,12 +516,8 @@ a build is queued or running (every other command gets `BUILD_BUSY`).
 
 ### iOS Player over USB
 
-Follow the [signing, installation and troubleshooting guide](ios-device.md).
-Use `unity-cli devices` to inspect USB presence and cached observations.
-`unity-cli --target device doctor` checks the host transport.
-`unity-cli --device <UDID> system ping` tests authenticated access.
-Keep the signed Development Player in the foreground. Each invocation opens a
-new USB connection. Use `--project-path` to select the matching build record.
+See the [iOS build, installation and troubleshooting guide](../README.md#ios-development-player-over-usb)
+and the [USB device specification](../specs/player/ios-device.md).
 
 ### Profiler
 

@@ -342,8 +342,8 @@ unity-cli tool call run_tests --json '{"mode":"editmode"}'
 
 ## Flujo GWT Spec
 
-Las especificaciones de funciones se gestionan en GitHub Issues con la etiqueta `gwt-spec`.
-El cuerpo del Issue es la fuente de `Spec`, `Plan`, `Tasks` y `TDD`.
+Las especificaciones de las [áreas migradas](specs/README.md) se mantienen en `specs/` mediante pull requests.
+Las demás áreas siguen usando las incidencias `gwt-spec`.
 
 ## Contribuir
 

@@ -346,8 +346,8 @@ unity-cli tool call run_tests --json '{"mode":"editmode"}'
 
 ## GWT Spec Workflow
 
-Funktionsspezifikationen liegen in GitHub Issues mit dem Label `gwt-spec`.
-Der Issue Text ist die Quelle fur `Spec`, `Plan`, `Tasks` und `TDD`.
+Für [migrierte Bereiche](specs/README.md) gelten die Spezifikationen in `specs/`. Änderungen erfolgen per Pull Request.
+Für andere Bereiche gelten weiterhin die Issues mit dem Label `gwt-spec`.
 
 ## Beitragen
 

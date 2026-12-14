@@ -348,8 +348,8 @@ unity-cli tool call run_tests --json '{"mode":"editmode"}'
 
 ## GWT Spec ワークフロー
 
-機能仕様は `gwt-spec` ラベルの付いた GitHub Issue で管理します。
-`Spec`、`Plan`、`Tasks`、`TDD` の正本は Issue 本文です。
+[移行済み領域](specs/README.md) の仕様正本は `specs/` に置き、PR で更新します。
+未移行領域は従来の `gwt-spec` Issue で管理します。
 
 ## 貢献
 

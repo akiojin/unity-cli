@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Build real Players and check that the runtime bridge ships only in
-Development Builds (Issue #581, docs/design/runtime-player.md section 6).
+Development Builds (Issue #581, specs/player/runtime-player.md AC-006).
 
 For every Editor and scripting backend this builds the same throwaway project
 three times with UNITY_CLI_RUNTIME defined:

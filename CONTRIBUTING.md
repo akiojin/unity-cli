@@ -129,7 +129,11 @@ Add/adjust tests in the same change set as implementation.
 
 ## Spec-Driven Development
 
-For feature work, use Issue-first spec management:
+For areas in the [specification index](specs/README.md), propose specification
+changes in a PR against `develop`. Use stable specification and criterion IDs
+in Issues for discussion, requests, tasks, bugs and verification.
+
+For areas awaiting migration, continue the existing workflow.
 
 1. Create or update a GitHub Issue with label `gwt-spec`
 2. Keep `## Spec`, `## Plan`, `## Tasks`, and `## TDD` sections current
@@ -272,7 +276,10 @@ RED -> GREEN -> REFACTOR を前提に進めてください。実装変更には�
 
 ## Spec駆動開発
 
-機能開発は Issue-first で管理してください。
+[移行済み領域](specs/README.md) の仕様変更は `develop` 向けの仕様 PR で提案します。
+議論・変更要求・作業・バグ・検証結果を扱う Issue では、不変の仕様 ID と基準 ID を参照します。
+
+未移行の領域では従来の手順を続けます。
 
 1. `gwt-spec` ラベル付き GitHub Issue を作成または更新する
 2. Issue 本文の `## Spec` / `## Plan` / `## Tasks` / `## TDD` を更新する
