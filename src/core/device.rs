@@ -442,7 +442,14 @@ mod tests {
         let builds = tmp.path().join("builds");
         std::fs::create_dir(&builds).unwrap();
         let mut f = tempfile::NamedTempFile::new_in(&builds).unwrap();
-        serde_json::to_writer(&mut f,&serde_json::json!({"package":"a.b","projectPath":"/game","configuredPort":6400,"authToken":"do-not-print","builtAt":"yesterday"})).unwrap();
+        serde_json::to_writer(
+            &mut f,
+            &serde_json::json!({
+                "package": "a.b", "projectPath": tmp.path().join("game"),
+                "configuredPort": 6400, "authToken": "do-not-print", "builtAt": "yesterday"
+            }),
+        )
+        .unwrap();
         f.persist(builds.join("game.json")).unwrap();
         let b = read_builds(&builds).unwrap().pop().unwrap();
         assert_eq!(b.credential().unwrap(), "do-not-print");
