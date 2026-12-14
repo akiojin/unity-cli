@@ -435,6 +435,63 @@ set `UnityCliBridge.RuntimeBridge.UnityCliRuntime.DisableStartup = true`
 before the first scene loads. Compare with a separate build that omits
 `UNITY_CLI_RUNTIME` to assess the cost of including the bridge.
 
+### Frame-scheduled input
+
+Use matching CLI and Bridge builds that expose frame scheduling. The
+installed 0.22.0 CLI predates this schema. In Play Mode or a Development
+Player, enable the Input System and select **Process Events In Dynamic
+Update**. Legacy Input Manager games cannot receive these inputs.
+Use the Player setup above, or omit `--target player` to address the Editor.
+
+```sh
+unity-cli --target player raw create_input_sequence --json '{
+  "clock":"render","mode":"Replay","sequence":[
+    {"frameOffset":0,"type":"keyboard","params":{"action":"press","key":"J"}},
+    {"frameOffset":1,"type":"keyboard","params":{"action":"release","key":"J"}},
+    {"frameOffset":2,"type":"keyboard","params":{"action":"press","key":"J","holdSeconds":0.1}}
+  ]}'
+# Replace ID with the returned sequenceId.
+unity-cli --target player raw create_input_sequence --json '{"operation":"status","sequenceId":"ID"}'
+unity-cli --target player raw create_input_sequence --json '{"operation":"cancel","sequenceId":"ID"}'
+```
+
+The receipt is immediate. Supply 1–1024 steps in nondecreasing offset
+order. Zero means the first available Dynamic update after acceptance.
+Equal offsets share one frame. If an update is missed, later groups stay
+separate and `late` identifies delayed changes. Physics ticks, custom ticks
+and manual updates cannot be scheduled. The default mode is Replay.
+
+The Player also accepts individual commands for the next Dynamic update.
+Use the same action parameters inside each sequence step.
+
+| Player tool | Step type | Actions |
+| --- | --- | --- |
+| `input_keyboard` | keyboard | press, release |
+| `input_mouse` | mouse | move, scroll, button, click |
+| `input_touch` | touch | tap, swipe |
+| `input_gamepad` | gamepad | button, stick, trigger |
+
+For buttons set `buttonAction` to `press` or `release`. Touch IDs start at
+zero. Swipe duration uses milliseconds and `holdSeconds` uses real seconds.
+Use virtual device bindings in the game. Status reports `requestedFrame`,
+`appliedFrame` and an optional `consumedFrame` for each change. Subscribe to
+`FrameTrace.ScheduledInputApplied` to retain IDs and call `FrameTrace.Consumed(id)`
+when game code reads the state. Use negative IDs for bridge-generated
+changes and positive IDs for game-generated markers.
+
+Completion means the last step's starting state was applied. Gestures and
+timed releases continue after completion. Cancellation discards pending
+steps, then releases only controls still owned by that sequence at the next
+Dynamic update. Query again to see `cancelRelease` entries and the remaining
+`held` controls. Join changes to the frame trace by input ID. The scheduler
+keeps up to 128 sequences, evicting finished entries without held controls
+first. Check `droppedMovements` for omitted long-swipe history in status.
+
+For existing Editor calls, omit frame offsets and clock. `delayBetween`
+still defaults to 100 ms. The Editor keeps updating, then returns
+`results`, `totalSteps`, `delayBetween` and `totalDurationMs` after the last
+step starts. Do not mix millisecond delays and frame offsets.
+
 ## Android Development Player over USB
 
 Use a CLI and Bridge that support the Android device target. Check
