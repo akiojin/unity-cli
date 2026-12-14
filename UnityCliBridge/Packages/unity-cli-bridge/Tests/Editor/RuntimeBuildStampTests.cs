@@ -9,6 +9,15 @@ namespace UnityCliBridge.Tests.Editor
     public class RuntimeBuildStampTests
     {
         [Test]
+        public void OnlyIosGeneratesRotatingCredentials()
+        {
+            Assert.IsNull(RuntimeBuildStamp.CreateCredential(BuildTarget.StandaloneOSX));
+            var first = RuntimeBuildStamp.CreateCredential(BuildTarget.iOS);
+            Assert.AreEqual(32, Convert.FromBase64String(first).Length);
+            Assert.AreNotEqual(first, RuntimeBuildStamp.CreateCredential(BuildTarget.iOS));
+        }
+
+        [Test]
         public void RuntimeBuildStamp_IsDiscoverableAndConstructible()
         {
             var callback = TypeCache.GetTypesDerivedFrom<IPreprocessBuildWithReport>()

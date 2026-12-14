@@ -15,6 +15,15 @@ namespace UnityCliBridge.Tests.RuntimeBridge
     public class RuntimeToolRegistryTests
     {
         [Test]
+        public void AuthenticationPrefersStampAndOtherwiseGeneratesProcessToken()
+        {
+            var token = RuntimeAuthentication.ResolveToken(null);
+            Assert.AreNotEqual(token, RuntimeAuthentication.ResolveToken(""));
+            Assert.IsTrue(RuntimeAuthentication.IsAuthorized(token, null, RuntimeAuthentication.ResolveToken(token)));
+            Assert.IsFalse(RuntimeAuthentication.IsAuthorized("other", "1", token));
+        }
+
+        [Test]
         public void PlayerDetailsOnlyExposeRequestedSharedMaterials()
         {
             var cube = UnityEngine.GameObject.CreatePrimitive(UnityEngine.PrimitiveType.Cube);

@@ -122,7 +122,7 @@ namespace UnityCliBridge.RuntimeBridge
             {
                 var resolved = ResolveHostAndPort(
                     UnityCliRuntime.BindHost,
-                    UnityCliRuntime.Port,
+                    UnityCliRuntime.Port == 0 ? RuntimeStamp.ConfiguredPort : UnityCliRuntime.Port,
                     Environment.GetEnvironmentVariable("UNITY_CLI_HOST"),
                     Environment.GetEnvironmentVariable("UNITY_CLI_PORT"),
                     Environment.GetEnvironmentVariable("UNITY_CLI_PORT_OVERRIDE"));

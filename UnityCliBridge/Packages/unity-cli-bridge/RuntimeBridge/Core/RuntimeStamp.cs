@@ -19,6 +19,10 @@ namespace UnityCliBridge.RuntimeBridge
         private static bool resolved;
         private static string bridgeVersion;
         private static string projectPath;
+        internal static string AuthToken { get { Resolve(); return authToken; } }
+        internal static int ConfiguredPort { get { Resolve(); return configuredPort; } }
+        private static string authToken;
+        private static int configuredPort;
 
         internal static string BridgeVersion { get { Resolve(); return bridgeVersion; } }
         internal static string ProjectPath { get { Resolve(); return projectPath; } }
@@ -34,10 +38,12 @@ namespace UnityCliBridge.RuntimeBridge
                 var json = JObject.Parse(asset.text);
                 bridgeVersion = json.Value<string>("bridgeVersion");
                 projectPath = json.Value<string>("projectPath");
+                authToken = json.Value<string>("authToken");
+                configuredPort = json.Value<int?>("configuredPort") ?? 0;
             }
             catch (Exception ex)
             {
-                Debug.LogWarning($"[unity-cli] Failed to read runtime build stamp: {ex.Message}");
+                Debug.LogWarning($"[unity-cli] Failed to read runtime build stamp: {ex.GetType().Name}");
             }
         }
     }
