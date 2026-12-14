@@ -394,6 +394,47 @@ Use `--project-path` to select a project. If several Players from that project
 are running, close the extra instances or specify the listening port.
 Keep development builds private. For distribution, disable Development Build.
 
+### Frame traces
+
+Use a CLI and Bridge that both include the three frame trace tools. CLI
+0.22.0 rejects the expanded Player catalog. For Play Mode, define
+`UNITY_CLI_RUNTIME` for the active platform and select the runtime host with
+`--target player`. Use the runtime host port if the Editor also listens.
+
+```sh
+unity-cli --target player raw start_frame_trace --json '{"mode":"Replay","capacity":36000,"budgetMs":16.667}'
+# Run the scenario before stopping.
+unity-cli --target player raw stop_frame_trace --json '{}'
+unity-cli --target player raw get_frame_trace --json '{"offset":0,"limit":256}'
+```
+
+Choose the actual mode from `Step`, `Replay`, `Realtime Agent` and `Batch`.
+Starting a new trace replaces the previous stopped trace. Capacity is
+1–100000 frames. Fetch pages of 1–1000 rows using `nextOffset` until null.
+Optional `fromFrame` and `toFrame` are inclusive. Statistics cover the whole
+selected range, including elapsed intervals ending in it. Frame times and
+bridge costs use milliseconds. Unity's `deltaTime` uses seconds.
+`recording` describes the measurement condition and `active` the current
+recorder state. Check `overwritten`, `missing`, `droppedInputMarkers` and
+`metricErrors` for run-wide loss. A frame without a consecutive predecessor
+has no duration. A missing input stage has no latency.
+
+In game code guarded by `UNITY_CLI_RUNTIME && (UNITY_EDITOR || DEVELOPMENT_BUILD)`,
+use `UnityCliBridge.RuntimeBridge.FrameTrace` on the main thread.
+Register up to 16 allocation-free readers before starting, for example
+`FrameTrace.Register("hp", () => health)`. Pass null to unregister for
+subsequent runs. Call `GameTick(tick)` as the game advances. Use one unique
+numeric ID per input change in `Injected(id)`, `Applied(id)`, `Consumed(id)`
+and `Reacted(id)` at the corresponding observation points. Report application
+when the device state actually changes. Call the latter two from game logic.
+Each page returns all retained stages for IDs touching that page, so join
+pages by ID. Physical touch-to-display latency requires external measurement.
+
+To measure the same Development binary without starting the runtime host,
+set `UnityCliBridge.RuntimeBridge.UnityCliRuntime.DisableStartup = true`
+before the first scene loads. Compare with a separate build that omits
+`UNITY_CLI_RUNTIME` to assess the cost of including the bridge.
+
 ## Android Development Player over USB
 
 Use a CLI and Bridge that support the Android device target. Check
