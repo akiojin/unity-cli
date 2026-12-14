@@ -152,14 +152,16 @@ namespace UnityCliBridge.Handlers
                 (p["development"] != null && p["development"].Type != JTokenType.Boolean))
                 return Error(command.Id, "INVALID_BUILD_PARAMETERS", "Explicit target, nonempty scenes, outputPath and optional boolean development are required.");
             if (!Enum.TryParse((string)p["target"], out BuildTarget target) ||
-                (target != BuildTarget.StandaloneWindows64 && target != BuildTarget.StandaloneOSX))
-                return Error(command.Id, "INVALID_BUILD_PARAMETERS", "Supported targets: StandaloneWindows64, StandaloneOSX.");
+                (target != BuildTarget.StandaloneWindows64 && target != BuildTarget.StandaloneOSX && target != BuildTarget.iOS))
+                return Error(command.Id, "INVALID_BUILD_PARAMETERS", "Supported targets: StandaloneWindows64, StandaloneOSX, iOS.");
             if (TryHandleBackground(command, out var busy)) return busy;
             if (EditorApplication.isCompiling || EditorUtility.scriptCompilationFailed)
                 return Error(command.Id, "BUILD_COMPILATION_ERROR", "Scripts are compiling or have compilation errors.");
             if (EditorApplication.isPlayingOrWillChangePlaymode || EditorApplication.isUpdating || BuildPipeline.isBuildingPlayer)
                 return Error(command.Id, "BUILD_EDITOR_BUSY", "Exit Play Mode and wait for imports/builds before building.");
-            if (!BuildPipeline.IsBuildTargetSupported(BuildTargetGroup.Standalone, target))
+            if (target == BuildTarget.iOS && Application.platform != RuntimePlatform.OSXEditor)
+                return Error(command.Id, "BUILD_MODULE_MISSING", "Signed iOS builds require macOS, Xcode and iOS Build Support.");
+            if (!BuildPipeline.IsBuildTargetSupported(BuildPipeline.GetBuildTargetGroup(target), target))
                 return Error(command.Id, "BUILD_MODULE_MISSING", "Install the selected platform build module for this Editor.");
             if (EditorUserBuildSettings.activeBuildTarget != target)
                 return Error(command.Id, "BUILD_TARGET_MISMATCH", "Select the requested active build target explicitly before building; this tool does not switch targets.");
@@ -246,6 +248,71 @@ namespace UnityCliBridge.Handlers
             return output;
         }
 
+        private static void RunAppleTool(string directory, string executable, string arguments)
+        {
+            var info = new System.Diagnostics.ProcessStartInfo(executable, arguments)
+            {
+                WorkingDirectory = directory, UseShellExecute = false,
+                RedirectStandardOutput = true, RedirectStandardError = true
+            };
+            using (var process = System.Diagnostics.Process.Start(info))
+            {
+                process.BeginOutputReadLine();
+                process.BeginErrorReadLine();
+                while (!process.WaitForExit(500))
+                {
+                    if (!IsCancelRequested) continue;
+                    process.Kill();
+                    process.WaitForExit();
+                    throw new OperationCanceledException();
+                }
+                if (process.ExitCode != 0)
+                    throw new InvalidOperationException($"{executable} exited with {process.ExitCode}. Check Xcode, the Team ID, signing and provisioning in {directory}.");
+            }
+        }
+
+        internal static void VerifyIosRuntime(string export)
+        {
+            var manifest = Path.Combine(export, "Data", "ScriptingAssemblies.json");
+            if (!File.Exists(manifest) ||
+                !(JObject.Parse(File.ReadAllText(manifest))["names"] is JArray names) ||
+                !names.Values<string>().Contains("UnityCliBridge.RuntimeBridge.dll"))
+                throw new InvalidOperationException("The iOS export lacks the runtime bridge assembly. Check UNITY_CLI_RUNTIME and DEVELOPMENT_BUILD in the Player compilation.");
+        }
+
+        internal static string IosScheme(string export)
+        {
+            // Unity 6 exports Unity-iPhone. Unity 7 uses the product name.
+            var projects = Directory.Exists(export)
+                ? Directory.GetDirectories(export, "*.xcodeproj")
+                : Array.Empty<string>();
+            if (projects.Length != 1 || !File.Exists(Path.Combine(projects[0], "project.pbxproj")))
+                throw new InvalidOperationException("Expected one exported Xcode project.");
+            var name = Path.GetFileNameWithoutExtension(projects[0]);
+            if (string.IsNullOrWhiteSpace(name) || name.IndexOfAny(new[] { '"', '\\', '\n', '\r' }) >= 0 ||
+                !File.Exists(Path.Combine(projects[0], "xcshareddata/xcschemes", name + ".xcscheme")))
+                throw new InvalidOperationException("Expected a matching shared Xcode scheme.");
+            return name;
+        }
+
+        internal static void SignIos(string export, string output, string team)
+        {
+            var scheme = IosScheme(export);
+            if (string.IsNullOrEmpty(team) || !System.Text.RegularExpressions.Regex.IsMatch(team, @"\A[A-Za-z0-9]+\z"))
+                throw new InvalidOperationException("Set the Apple Developer Team ID in iOS Player Settings.");
+            RunAppleTool(export, "/usr/bin/xcodebuild",
+                $"-project \"./{scheme}.xcodeproj\" -scheme \"{scheme}\" -configuration Release -sdk iphoneos " +
+                "-destination generic/platform=iOS -derivedDataPath Derived -allowProvisioningUpdates " +
+                "DEVELOPMENT_TEAM=" + team + " CODE_SIGN_STYLE=Automatic build");
+            var products = Path.Combine(export, "Derived/Build/Products/Release-iphoneos");
+            var app = Directory.GetDirectories(products, "*.app").Single();
+            if (!File.Exists(Path.Combine(app, "embedded.mobileprovision")) ||
+                !File.Exists(Path.Combine(app, "Info.plist")))
+                throw new InvalidOperationException("The iOS app is missing its provisioning profile or Info.plist.");
+            RunAppleTool(app, "/usr/bin/codesign", "--verify --deep --strict .");
+            Directory.Move(app, output);
+        }
+
         internal static void Run(string id, BuildPlayerOptions options)
         {
             JObject job;
@@ -270,14 +337,32 @@ namespace UnityCliBridge.Handlers
                 var probe = Path.Combine(Path.GetDirectoryName(options.locationPathName), ".unity-cli-write-" + id);
                 using (File.Create(probe)) { }
                 File.Delete(probe);
-                var report = BuildPipeline.BuildPlayer(options);
+                var ios = options.target == BuildTarget.iOS;
+                var output = options.locationPathName;
+                JObject record = null;
+                void Capture(JObject stamp) => record = stamp;
+                if (ios)
+                {
+                    options.locationPathName = Path.Combine(Path.GetDirectoryName(output), "Xcode");
+                    RuntimeBuildStamp.IosStampCreated += Capture;
+                }
+                BuildReport report;
+                try { report = BuildPipeline.BuildPlayer(options); }
+                finally
+                {
+                    if (ios)
+                    {
+                        RuntimeBuildStamp.IosStampCreated -= Capture;
+                        RuntimeBuildStamp.DeleteStamp();
+                    }
+                }
                 if (report == null) throw new InvalidOperationException("Unity returned no BuildReport.");
                 job = (JObject)job.DeepClone();
                 job["reportResult"] = report.summary.result.ToString();
                 job["totalErrors"] = report.summary.totalErrors;
                 job["totalWarnings"] = report.summary.totalWarnings;
                 job["durationSeconds"] = report.summary.totalTime.TotalSeconds;
-                job["outputPath"] = report.summary.outputPath;
+                job["outputPath"] = ios ? output : report.summary.outputPath;
                 job["errors"] = new JArray(report.steps.SelectMany(s => s.messages)
                     .Where(m => m.type == LogType.Error || m.type == LogType.Exception || m.type == LogType.Assert).Select(m => m.content));
                 job["warnings"] = new JArray(report.steps.SelectMany(s => s.messages).Where(m => m.type == LogType.Warning).Select(m => m.content));
@@ -288,7 +373,19 @@ namespace UnityCliBridge.Handlers
                     : Directory.Exists(Path.Combine(options.locationPathName, "Contents/Resources/Data"));
                 if (report.summary.result != BuildResult.Succeeded || report.summary.totalErrors != 0)
                     throw new InvalidOperationException("BuildReport result: " + report.summary.result);
-                if (!exists || artifacts.Length == 0 || artifacts.Any(f => !File.Exists(f)))
+                if (ios)
+                {
+                    if (IsCancelRequested) throw new OperationCanceledException();
+                    if (record == null && RuntimeBuildStamp.IncludesRuntime(
+                        PlayerSettings.GetScriptingDefineSymbols(UnityEditor.Build.NamedBuildTarget.iOS), options.options))
+                        throw new InvalidOperationException("Missing iOS runtime build stamp.");
+                    if (record != null) VerifyIosRuntime(options.locationPathName);
+                    SignIos(options.locationPathName, output, PlayerSettings.iOS.appleDeveloperTeamID);
+                    job["artifacts"] = new JArray(Path.Combine(output, "Info.plist"), Path.Combine(output, "embedded.mobileprovision"));
+                    job["durationSeconds"] = (DateTime.UtcNow - start).TotalSeconds;
+                    RuntimeBuildStamp.PublishSignedBuild(record);
+                }
+                else if (!exists || artifacts.Length == 0 || artifacts.Any(f => !File.Exists(f)))
                     throw new InvalidOperationException("BuildReport succeeded but required artifacts are missing.");
                 job["state"] = "succeeded";
             }

@@ -211,10 +211,10 @@ namespace UnityCliBridge.Tests.PlayMode
         {
             get
             {
-                var field = FindBridgeType("UnityCliBridge.Core.UnityCliBridge").GetField("isProcessingCommand",
+                var processingFlag = FindBridgeType("UnityCliBridge.Core.UnityCliBridge").GetField("isProcessingCommand",
                     System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
-                Assert.IsNotNull(field, "UnityCliBridge.isProcessingCommand not found");
-                return field;
+                Assert.IsNotNull(processingFlag, "UnityCliBridge.isProcessingCommand not found");
+                return processingFlag;
             }
         }
 

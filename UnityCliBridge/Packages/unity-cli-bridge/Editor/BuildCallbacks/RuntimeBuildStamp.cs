@@ -1,20 +1,62 @@
 using System;
 using System.IO;
+using System.Security.Cryptography;
+using System.Text;
+using UnityCliBridge.Core;
 using Newtonsoft.Json.Linq;
 using UnityEditor;
 using UnityEditor.Build;
 using UnityEditor.Build.Reporting;
+using UnityEditor.UnityLinker;
 using UnityEditor.PackageManager;
 using UnityEngine;
 
 namespace UnityCliBridge
 {
-    internal sealed class RuntimeBuildStamp : IPreprocessBuildWithReport, IPostprocessBuildWithReport
+    internal sealed class RuntimeBuildStamp : IPreprocessBuildWithReport, IPostprocessBuildWithReport, IUnityLinkerProcessor
     {
         private const string StampPath = "Assets/Resources/UnityCliBridge/RuntimeStamp.json";
         private const string RuntimeDefine = "UNITY_CLI_RUNTIME";
 
         public int callbackOrder => 0;
+
+        // Only the signed build pipeline subscribes during its synchronous Unity export.
+        internal static event Action<JObject> IosStampCreated;
+
+        internal static string CreateCredential(BuildTarget platform)
+        {
+            if (platform != BuildTarget.iOS) return null;
+            var bytes = new byte[32];
+            using (var rng = RandomNumberGenerator.Create()) rng.GetBytes(bytes);
+            return Convert.ToBase64String(bytes);
+        }
+
+        internal static void PublishSignedBuild(JObject record)
+        {
+            if (record == null) return;
+            var directory = Environment.GetEnvironmentVariable("UNITY_CLI_BUILDS_DIR");
+            if (string.IsNullOrWhiteSpace(directory))
+                directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".unity-cli", "builds");
+            var key = (string)record["package"] + "\n" + (string)record["projectPath"];
+            using (var hash = SHA256.Create())
+            {
+                var name = BitConverter.ToString(hash.ComputeHash(Encoding.UTF8.GetBytes(key))).Replace("-", "");
+                Directory.CreateDirectory(directory);
+                record["builtAt"] = DateTime.UtcNow.ToString("O");
+                EditorLockfile.WritePrivateFile(Path.Combine(directory, name + ".json"), record.ToString());
+            }
+        }
+
+        // A project without its own Player tools may have no direct managed
+        // references to the bridge. Package link.xml files need explicit registration.
+        public string GenerateAdditionalLinkXmlFile(BuildReport report, UnityLinkerBuildPipelineData data)
+        {
+            if (report.summary.platform != BuildTarget.iOS ||
+                !IncludesRuntime(PlayerSettings.GetScriptingDefineSymbols(NamedBuildTarget.iOS), report.summary.options))
+                return null;
+            var package = UnityEditor.PackageManager.PackageInfo.FindForAssembly(typeof(RuntimeBuildStamp).Assembly);
+            return Path.Combine(package.resolvedPath, "RuntimeBridge", "link.xml");
+        }
 
         public void OnPreprocessBuild(BuildReport report)
         {
@@ -37,12 +79,24 @@ namespace UnityCliBridge
             var package = UnityEditor.PackageManager.PackageInfo.FindForAssembly(typeof(RuntimeBuildStamp).Assembly);
             var stamp = new JObject
             {
-                ["bridgeVersion"] = package?.version,
+                ["bridgeVersion"] = package?.version ?? "",
                 ["projectPath"] = Path.GetDirectoryName(Application.dataPath)
             };
 
+            var credential = CreateCredential(summary.platform);
+            if (credential != null)
+            {
+                stamp["authToken"] = credential;
+                stamp["configuredPort"] = 6400;
+                var record = (JObject)stamp.DeepClone();
+                record["package"] = PlayerSettings.GetApplicationIdentifier(target);
+                record["unityVersion"] = Application.unityVersion;
+                record["applicationVersion"] = PlayerSettings.bundleVersion ?? "";
+                record["productName"] = PlayerSettings.productName ?? "";
+                IosStampCreated?.Invoke(record);
+            }
             Directory.CreateDirectory(Path.GetDirectoryName(StampPath));
-            File.WriteAllText(StampPath, stamp.ToString());
+            EditorLockfile.WritePrivateFile(StampPath, stamp.ToString());
             AssetDatabase.ImportAsset(StampPath, ImportAssetOptions.ForceSynchronousImport);
             Debug.Log($"[unity-cli] Runtime bridge INCLUDED in this build ({summary.platform}).");
         }
@@ -61,7 +115,7 @@ namespace UnityCliBridge
                 Array.Exists((defines ?? string.Empty).Split(';'), define => define.Trim() == RuntimeDefine);
         }
 
-        private static void DeleteStamp()
+        internal static void DeleteStamp()
         {
             if (File.Exists(StampPath))
             {

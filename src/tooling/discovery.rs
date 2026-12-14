@@ -65,6 +65,13 @@ pub async fn discover_tool_specs_for_kind(
     kind: EndpointKind,
 ) -> Result<Vec<DiscoveredTool>> {
     let mut client = UnityClient::connect(config).await?;
+    discover_on_client(&mut client, kind).await
+}
+
+pub(crate) async fn discover_on_client(
+    client: &mut UnityClient,
+    kind: EndpointKind,
+) -> Result<Vec<DiscoveredTool>> {
     if kind == EndpointKind::Player {
         check_player_ping(&client.call_tool("ping", json!({})).await?)?;
     }

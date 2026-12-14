@@ -79,6 +79,7 @@ mod test_command_tests {
 pub enum TargetKind {
     Editor,
     Player,
+    Device,
 }
 
 impl TargetKind {
@@ -86,6 +87,7 @@ impl TargetKind {
         match self {
             Self::Editor => crate::core::endpoint::EndpointKind::Editor,
             Self::Player => crate::core::endpoint::EndpointKind::Player,
+            Self::Device => crate::core::endpoint::EndpointKind::Device,
         }
     }
 }
@@ -114,12 +116,15 @@ pub struct Cli {
     #[arg(long, global = true)]
     pub port: Option<u16>,
 
-    /// Target a running Editor (default) or a built Player with the runtime
-    /// bridge (Issue #577). Also read from UNITY_CLI_TARGET.
+    /// Target an Editor (default), local Player, or USB device (UNITY_CLI_TARGET).
     // clap's `env` feature is not enabled in this crate, so UNITY_CLI_TARGET
     // is honoured by EndpointKind::from_env during endpoint resolution.
     #[arg(long, global = true, value_enum)]
     pub target: Option<TargetKind>,
+
+    /// Select an iOS device by UDID. Implies --target device (UNITY_CLI_DEVICE).
+    #[arg(long, global = true, value_name = "SERIAL", value_parser = clap::builder::NonEmptyStringValueParser::new())]
+    pub device: Option<String>,
 
     /// Target the Unity Editor that has this project open (default: the
     /// project containing the current directory). Also read from UNITY_PROJECT_ROOT.
@@ -169,6 +174,11 @@ pub enum Command {
     Package {
         #[command(subcommand)]
         command: PackageCommand,
+    },
+    /// List USB phones and last observations, or forget a device.
+    Devices {
+        #[command(subcommand)]
+        command: Option<DevicesCommand>,
     },
     Instances {
         #[command(subcommand)]
@@ -453,6 +463,12 @@ pub enum SceneCommand {
         #[arg(long, default_value_t = false)]
         add_to_build_settings: bool,
     },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum DevicesCommand {
+    /// Remove only the local observation. Retain build credentials.
+    Forget { serial: String },
 }
 
 #[derive(Debug, Subcommand)]

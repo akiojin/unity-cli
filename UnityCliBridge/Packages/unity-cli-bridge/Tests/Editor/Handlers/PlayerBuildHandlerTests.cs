@@ -16,6 +16,52 @@ namespace UnityCliBridge.Tests
 {
     public class PlayerBuildHandlerTests
     {
+        [Test]
+        public void IosStampRequiresTheRuntimeAssemblyInTheExport()
+        {
+            var root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+            var data = Path.Combine(root, "Data");
+            Directory.CreateDirectory(data);
+            try
+            {
+                var manifest = Path.Combine(data, "ScriptingAssemblies.json");
+                File.WriteAllText(manifest, "{\"names\":[\"UnityCliBridge.Runtime.dll\"]}");
+                Assert.Throws<InvalidOperationException>(() => PlayerBuildHandler.VerifyIosRuntime(root));
+                File.WriteAllText(manifest, "{\"names\":[\"UnityCliBridge.RuntimeBridge.dll\"]}");
+                Assert.DoesNotThrow(() => PlayerBuildHandler.VerifyIosRuntime(root));
+            }
+            finally { Directory.Delete(root, true); }
+        }
+
+        [TestCase("Unity-iPhone")]
+        [TestCase("2D_URP")]
+        [TestCase("Sample Game")]
+        public void RecognizesExportedAppScheme(string name)
+        {
+            var root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+            var project = Path.Combine(root, name + ".xcodeproj");
+            var schemes = Path.Combine(project, "xcshareddata/xcschemes");
+            Directory.CreateDirectory(schemes);
+            try
+            {
+                File.WriteAllText(Path.Combine(project, "project.pbxproj"), "");
+                Assert.Throws<InvalidOperationException>(() => PlayerBuildHandler.IosScheme(root));
+                File.WriteAllText(Path.Combine(schemes, name + ".xcscheme"), "");
+                Assert.AreEqual(name, PlayerBuildHandler.IosScheme(root));
+            }
+            finally { Directory.Delete(root, true); }
+        }
+
+        [Test]
+        public void IosRequiresAnAppAndValidXcodeExport()
+        {
+            var folder = Path.Combine(Path.GetFullPath(Application.dataPath + "/.."), Guid.NewGuid().ToString("N"));
+            var app = Path.Combine(folder, "Game.app");
+            Assert.AreEqual(app, PlayerBuildHandler.ValidateOutput(app, BuildTarget.iOS));
+            Assert.Throws<ArgumentException>(() => PlayerBuildHandler.ValidateOutput(folder, BuildTarget.iOS));
+            Assert.Throws<InvalidOperationException>(() => PlayerBuildHandler.SignIos(folder, app, ""));
+        }
+
         [TestCase("{}")]
         [TestCase("{\"target\":\"StandaloneOSX\",\"scenes\":[],\"outputPath\":\"/build/Game.app\"}")]
         [TestCase("{\"target\":\"Android\",\"scenes\":[\"Assets/X.unity\"],\"outputPath\":\"/build/Game.app\"}")]

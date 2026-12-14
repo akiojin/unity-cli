@@ -105,6 +105,15 @@ async fn run_command(cli: Cli) -> Result<()> {
 async fn run_command_named(cli: Cli, command: &str) -> Result<()> {
     let print_value = |value: &Value, format| output::print_result(command, value, format);
     init_tracing(cli.verbose)?;
+    if cli.device.is_some()
+        && cli
+            .target
+            .is_some_and(|t| t != crate::cli::TargetKind::Device)
+    {
+        return Err(
+            anyhow::anyhow!("--device requires --target device").context(FailureKind::Usage)
+        );
+    }
 
     // `--project-path` and UNITY_PROJECT_ROOT are the same setting; local
     // tools (script read/search, index) read the project root from the env.
@@ -339,6 +348,17 @@ async fn run_command_named(cli: Cli, command: &str) -> Result<()> {
                 print_value(&value, cli.output)?;
             }
         },
+        Command::Devices { command } => {
+            use crate::core::device;
+            let dir = device::directory("devices")?;
+            let value = match command {
+                None => device::inventory(&dir, crate::usbmux::list())?,
+                Some(crate::cli::DevicesCommand::Forget { serial }) => {
+                    json!({"serial":serial,"dryRun":cli.dry_run,"removed":!cli.dry_run && device::forget(&dir,serial)?})
+                }
+            };
+            print_value(&value, cli.output)?;
+        }
         Command::Instances { command } => match command {
             InstancesCommand::List {
                 ports,
@@ -829,6 +849,13 @@ fn build_reference_call(command: &ReferenceCommand) -> (&'static str, Value) {
 
 async fn run_doctor(cli: &Cli, args: &DoctorArgs) -> Result<Value> {
     use crate::core::doctor;
+    if requested_route(cli).or_else(EndpointKind::from_env) == Some(EndpointKind::Device) {
+        let devices = crate::usbmux::list();
+        let available = devices.is_ok();
+        return Ok(json!({"transport":"usbmuxd","available":available,
+            "diagnostic":devices.as_ref().err().map(|e|e.to_string()),
+            "devices":crate::device::inventory(&crate::device::directory("devices")?,devices)?}));
+    }
 
     let project_path = doctor::resolve_project_path(args.project_path.as_deref());
     let explicit_port = cli
@@ -878,8 +905,17 @@ async fn execute_raw(cli: &Cli, args: &RawArgs) -> Result<Value> {
     execute_tool(cli, &args.tool_name, params).await
 }
 
-async fn discover_for_cli(cli: &Cli) -> Result<Vec<DiscoveredTool>> {
+pub(crate) fn automatic_device(cli: &Cli) -> bool {
+    requested_route(cli).or_else(EndpointKind::from_env) == Some(EndpointKind::Device)
+        && crate::core::endpoint::explicit_endpoint(cli.host.clone(), cli.port).is_none()
+}
+
+pub(crate) async fn discover_for_cli(cli: &Cli) -> Result<Vec<DiscoveredTool>> {
     let kind = endpoint_kind(cli);
+    if automatic_device(cli) {
+        let mut conn = crate::core::device_transport::connect(cli).await?;
+        return discovery::discover_on_client(&mut conn.client, kind).await;
+    }
     let mut config = match RuntimeConfig::from_overrides(&runtime_overrides_from_cli(cli)) {
         Err(error)
             if kind == EndpointKind::Editor
@@ -937,6 +973,14 @@ async fn execute_discovered_tool(cli: &Cli, spec: &DiscoveredTool, params: Value
         return Ok(json!({"dryRun":true, "executed":false, "tool":name,
             "reason":"mutating_tool_blocked_by_dry_run", "params":params}));
     }
+    if automatic_device(cli) {
+        let mut conn = crate::core::device_transport::connect(cli).await?;
+        let value = conn.client.call_tool(name, params).await?;
+        if name == "ping" {
+            discovery::check_player_ping(&value)?;
+        }
+        return Ok(value);
+    }
     let config = RuntimeConfig::from_overrides(&runtime_overrides_from_cli(cli))?;
     // A lost response must never replay a remote method with side effects.
     let (value, timing) = call_remote_tool_direct(&config, name, params).await?;
@@ -949,11 +993,20 @@ async fn execute_discovered_tool(cli: &Cli, spec: &DiscoveredTool, params: Value
     Ok(value)
 }
 
-pub(crate) fn endpoint_kind(cli: &Cli) -> EndpointKind {
+fn requested_route(cli: &Cli) -> Option<EndpointKind> {
     cli.target
         .map(|target| target.endpoint_kind())
+        .or_else(|| cli.device.as_ref().map(|_| EndpointKind::Device))
+}
+
+pub(crate) fn endpoint_kind(cli: &Cli) -> EndpointKind {
+    match requested_route(cli)
         .or_else(EndpointKind::from_env)
         .unwrap_or_default()
+    {
+        EndpointKind::Device => EndpointKind::Player,
+        kind => kind,
+    }
 }
 
 pub(crate) async fn execute_tool(cli: &Cli, tool_name: &str, mut params: Value) -> Result<Value> {
@@ -1316,7 +1369,7 @@ pub(crate) fn runtime_overrides_from_cli(cli: &Cli) -> RuntimeOverrides {
         timeout_ms: cli.timeout_ms,
         dry_run: cli.dry_run,
         project_root: cli.project_path.clone(),
-        target: cli.target.map(|target| target.endpoint_kind()),
+        target: requested_route(cli),
     }
 }
 
@@ -2037,6 +2090,7 @@ mod tests {
             port: Some(9),
             project_path: None,
             target: None,
+            device: None,
             timeout_ms: Some(20),
             verbose: 0,
             dry_run: false,
@@ -2218,6 +2272,37 @@ mod tests {
             Some("before")
         );
         std::env::remove_var("UNITY_CLI_TEST_GUARD");
+    }
+
+    #[test]
+    fn usb_device_environment_and_help() {
+        let guard = crate::test_env::env_lock().lock().unwrap();
+        let _env = crate::test_env::TestEnvironment::new(&guard);
+        let cli = Cli::try_parse_from(["unity-cli", "system", "ping"]).unwrap();
+        std::env::set_var("UNITY_CLI_DEVICE", "phone");
+        assert_eq!(super::endpoint_kind(&cli), super::EndpointKind::Player);
+        std::env::set_var("UNITY_CLI_TARGET", "device");
+        assert_eq!(
+            super::EndpointKind::from_env(),
+            Some(super::EndpointKind::Device)
+        );
+        let help = Cli::try_parse_from(["unity-cli", "--help"])
+            .unwrap_err()
+            .to_string();
+        assert!(help.contains("--device") && help.contains("UDID"));
+    }
+
+    #[test]
+    fn usb_device_selects_player_execution() {
+        for flags in [vec!["--target", "device"], vec!["--device", "test-phone"]] {
+            let cli = Cli::try_parse_from(["unity-cli", "system", "ping"].into_iter().chain(flags))
+                .unwrap();
+            assert_eq!(super::endpoint_kind(&cli), super::EndpointKind::Player);
+            assert_eq!(
+                runtime_overrides_from_cli(&cli).target.unwrap().as_str(),
+                "device"
+            );
+        }
     }
 
     #[test]

@@ -81,7 +81,9 @@ pub fn code_exit(code: &str) -> i32 {
         "PRECONDITION_FAILED" | "TEST_RUNNER_DOMAIN_RELOAD_REQUIRED" | "VFX_API_UNSUPPORTED" => {
             exit_code::PRECONDITION_FAILED
         }
-        "EDITOR_UNREACHABLE" | "EDITOR_NOT_FOUND" => exit_code::EDITOR_UNREACHABLE,
+        "EDITOR_UNREACHABLE" | "EDITOR_NOT_FOUND" | "DEVICE_NOT_FOUND" | "USBMUXD_UNAVAILABLE" => {
+            exit_code::EDITOR_UNREACHABLE
+        }
         "TEST_FAILED" => exit_code::TEST_FAILED,
         "GENERAL_ERROR" => exit_code::GENERAL_ERROR,
         _ => exit_code::OPERATION_FAILED,
@@ -125,6 +127,13 @@ pub fn classify(error: &Error) -> Failure {
                 .unwrap_or("OPERATION_FAILED")
         };
         (code.to_owned(), data)
+    } else if let Some(target) = error.downcast_ref::<super::device::DeviceTargetError>() {
+        (
+            target.code.to_owned(),
+            serde_json::json!({"candidates":target.candidates}),
+        )
+    } else if error.is::<super::usbmux::Unavailable>() {
+        ("USBMUXD_UNAVAILABLE".to_owned(), Value::Null)
     } else if let Some(target) = error.downcast_ref::<TargetError>() {
         (target.code().to_owned(), target.to_json()["data"].clone())
     } else if let Some(target) =

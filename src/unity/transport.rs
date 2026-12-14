@@ -30,6 +30,19 @@ pub struct ToolCallResult {
 pub use crate::core::failure::UnityCommandError;
 
 impl UnityClient {
+    pub(crate) fn for_device(
+        stream: TcpStream,
+        timeout: std::time::Duration,
+        token: String,
+    ) -> Self {
+        Self {
+            stream,
+            timeout,
+            next_id: 1,
+            auth_token: Some(token),
+        }
+    }
+
     pub(crate) fn set_timeout(&mut self, timeout: std::time::Duration) {
         self.timeout = timeout;
     }

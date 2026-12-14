@@ -462,14 +462,20 @@ can further change readings and are not inverted by this command.
 
 | Tool               | Description                                               |
 | ------------------ | --------------------------------------------------------- |
-| `build_player`     | Queue a standalone player build on the Unity Editor host  |
+| `build_player`     | Queue a standalone or signed iOS Player build             |
 | `get_build_status` | Read build status, report, and artifact paths by build ID |
 | `cancel_build`     | Cancel a queued or running player build by build ID       |
 
-`build_player` requires `target` (`StandaloneWindows64` or `StandaloneOSX`),
+`build_player` requires `target` (`StandaloneWindows64`, `StandaloneOSX` or `iOS`),
 `scenes` (a nonempty array of scene asset paths), and `outputPath` (the executable
 or app path, for example `C:/Builds/Player/Player.exe` or `/Users/me/Builds/Player/Player.app`).
 The optional `development` boolean defaults to `false`.
+For iOS, use an absolute `.app` path on a Mac with Xcode and iOS Build Support.
+Configure the Apple Developer Team ID in Player Settings. Unity exports into a
+sibling `Xcode` directory. The build invokes xcodebuild with automatic signing
+and provisioning updates, then verifies the signed device app with codesign.
+Installation and launch are separate steps. Enable `UNITY_CLI_RUNTIME` for iOS
+and set `development` to true to include the device bridge.
 Invoke these tools through `raw` or `tool call`; no dedicated subcommand is required.
 
 The target must already be active in the Editor and its build support module must
@@ -507,6 +513,15 @@ a build is queued or running (every other command gets `BUILD_BUSY`).
 - A cancelled build reports `BUILD_CANCELLED` from `get_build_status`. Partial output
   may remain in the output directory; use a new directory for the next build.
 - Cancelling a build that already finished changes nothing and returns its snapshot.
+
+### iOS Player over USB
+
+Follow the [signing, installation and troubleshooting guide](ios-device.md).
+Use `unity-cli devices` to inspect USB presence and cached observations.
+`unity-cli --target device doctor` checks the host transport.
+`unity-cli --device <UDID> system ping` tests authenticated access.
+Keep the signed Development Player in the foreground. Each invocation opens a
+new USB connection. Use `--project-path` to select the matching build record.
 
 ### Profiler
 
