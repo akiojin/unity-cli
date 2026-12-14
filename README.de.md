@@ -13,7 +13,7 @@ Es ist der Nachfolger von [`unity-mcp-server`](https://github.com/akiojin/unity-
 
 ## Funktionen seit v0.13
 
-Die [ausfuhrbaren Tool Beispiele](docs/tools.md#v013v015-executable-examples) umfassen:
+Die [ausfuhrbaren Tool Beispiele](README.md#v013v015-executable-examples) umfassen:
 
 - PlayMode Testergebnisse uber Domain Reload; Tastatur/Gamepad Halten, Maus/Touch Simulation, Input Sequenzen und InputAction Benachrichtigungsprufungen.
 - MP4, WebM und PNG Frame Sequenz Aufzeichnung sowie Method Hot Reload Vorschauen.
@@ -319,7 +319,7 @@ unity-cli package asset-store-import 12345 --download-timeout-ms 600000 --output
 ```
 
 `--cache-path` oder `UNITY_CLI_ASSET_STORE_CACHE_PATH` setzen einen eigenen Cache.
-Auswahl IDs, Timeouts und Wiederherstellung stehen unter [package import commands](docs/tools.md#unitypackage-and-asset-store-cache). `package asset-store-open [name-or-id]` und `package asset-store-wait <name-or-id>` fuhren Anzeige und Warten getrennt aus. Download, Login und Besitzprufung bleiben manuell in Unity; die CLI druckt nie Download und liest keine Unity Konto Tokens.
+Auswahl IDs, Timeouts und Wiederherstellung stehen unter [package import commands](README.md#unitypackage-and-asset-store-cache). `package asset-store-open [name-or-id]` und `package asset-store-wait <name-or-id>` fuhren Anzeige und Warten getrennt aus. Download, Login und Besitzprufung bleiben manuell in Unity; die CLI druckt nie Download und liest keine Unity Konto Tokens.
 
 ```bash
 # Verbindung
@@ -377,7 +377,7 @@ Authentifizierung, Docker und WSL2 stehen im [Konfigurationsleitfaden](docs/conf
 
 ## Dokumentation
 
-- Vollstandiger Command und Tool Katalog: [docs/tools.md](docs/tools.md)
+- Vollstandiger Command und Tool Katalog: [README.md](README.md#tool-guide) · [specs/README.md](specs/README.md)
 - Skill Vertrag und Inventar: [docs/skills.md](docs/skills.md)
 - Konfigurationsleitfaden: [docs/configuration.md](docs/configuration.md)
 - Architektur: [specs/core/architecture.md](specs/core/architecture.md)

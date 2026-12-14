@@ -13,7 +13,7 @@ Es el sucesor de [`unity-mcp-server`](https://github.com/akiojin/unity-mcp-serve
 
 ## Funciones anadidas desde v0.13
 
-Los [ejemplos ejecutables de herramientas](docs/tools.md#v013v015-executable-examples) cubren:
+Los [ejemplos ejecutables de herramientas](README.md#v013v015-executable-examples) cubren:
 
 - Resultados de pruebas PlayMode a traves de Domain Reload; mantener teclado/gamepad, simular raton/toque, secuencias de entrada y comprobaciones de notificacion InputAction.
 - Grabacion MP4, WebM y secuencia de fotogramas PNG, mas vistas previas de hot reload de metodos.
@@ -315,7 +315,7 @@ unity-cli package asset-store-import 12345 --download-timeout-ms 600000 --output
 ```
 
 Use `--cache-path` o `UNITY_CLI_ASSET_STORE_CACHE_PATH` para una cache propia.
-Los ID de seleccion, los tiempos de espera y la recuperacion estan en [package import commands](docs/tools.md#unitypackage-and-asset-store-cache). `package asset-store-open [name-or-id]` y `package asset-store-wait <name-or-id>` separan la visualizacion y la espera. La descarga, el inicio de sesion y la comprobacion de propiedad siguen siendo manuales en Unity; el CLI nunca pulsa Download ni lee tokens de la cuenta de Unity.
+Los ID de seleccion, los tiempos de espera y la recuperacion estan en [package import commands](README.md#unitypackage-and-asset-store-cache). `package asset-store-open [name-or-id]` y `package asset-store-wait <name-or-id>` separan la visualizacion y la espera. La descarga, el inicio de sesion y la comprobacion de propiedad siguen siendo manuales en Unity; el CLI nunca pulsa Download ni lee tokens de la cuenta de Unity.
 
 ```bash
 # Conectividad
@@ -373,7 +373,7 @@ Autenticacion, Docker y WSL2 estan en la [guia de configuracion](docs/configurat
 
 ## Documentacion
 
-- Catalogo completo de comandos y herramientas: [docs/tools.md](docs/tools.md)
+- Catalogo completo de comandos y herramientas: [README.md](README.md#tool-guide) · [specs/README.md](specs/README.md)
 - Contrato e inventario de skills: [docs/skills.md](docs/skills.md)
 - Guia de configuracion: [docs/configuration.md](docs/configuration.md)
 - Arquitectura: [specs/core/architecture.md](specs/core/architecture.md)

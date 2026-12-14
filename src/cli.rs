@@ -365,7 +365,7 @@ pub struct ToolListArgs {
     #[arg(long, value_name = "TEXT")]
     pub query: Option<String>,
 
-    /// docs/tools.md category heading or slug (e.g. `scenes`, `playback-testing`).
+    /// Tool category name or slug (e.g. `scenes`, `playback-testing`).
     #[arg(long, value_name = "NAME")]
     pub category: Option<String>,
 

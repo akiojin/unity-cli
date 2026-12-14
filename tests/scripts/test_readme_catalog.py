@@ -2,7 +2,7 @@
 
 The bundled skill inventory, tool counts, install path, configuration, and
 translation sync are checked against the plugin directory, docs/skills.md,
-docs/tools.md, and Cargo.toml. Acceptance is the source of truth named by
+specs/tools/, and Cargo.toml. Acceptance is the source of truth named by
 the issue: the plugin directories and docs/skills.md, whose count is 23.
 """
 
@@ -23,6 +23,7 @@ READMES = [
 ]
 SKILL_ROOT = ROOT / '.claude-plugin' / 'plugins' / 'unity-cli' / 'skills'
 DOC_LINKS = [
+    'specs/README.md',
     'docs/skills.md',
     'docs/configuration.md',
     'specs/core/architecture.md',
@@ -31,7 +32,7 @@ DOC_LINKS = [
     'docs/migration-notes.md',
 ]
 SYNC_MARKERS = [
-    'docs/tools.md#v013v015-executable-examples',
+    'README.md#v013v015-executable-examples',
     'unity-cli package asset-store-import',
     'UNITY_CLI_ASSET_STORE_CACHE_PATH',
     'unity-cli tool schema create_scene',
@@ -140,10 +141,24 @@ class ReadmeCatalogTest(unittest.TestCase):
                 self.assertNotIn('| Maintenance |', section)
                 self.assertNotIn('| メンテナンス |', section)
 
-    def test_tool_counts_follow_tools_doc(self):
-        tools = (ROOT / 'docs' / 'tools.md').read_text(encoding='utf-8')
-        self.assertIn('## Runtime Tool APIs (144 tools)', tools)
-        self.assertIn('## Reference Cache (11 tools)', tools)
+    def test_tool_counts_follow_specs(self):
+        index = readme_text('specs/README.md')
+        tools = []
+        for path in (ROOT / 'specs/tools').glob('*.md'):
+            text = path.read_text(encoding='utf-8')
+            self.assertIn(f'id: {path.stem}\n', text)
+            for kind in ('FR', 'AC', 'NF'):
+                ids = re.findall(rf'^- \*\*({kind}-[0-9]{{3}})\*\*:', text, re.MULTILINE)
+                self.assertTrue(ids, path)
+                self.assertEqual(len(ids), len(set(ids)), path)
+            table = text.split('## 振る舞い', 1)[1].split('## 機能要件', 1)[0]
+            names = re.findall(r'^\| `(\w+)`', table, re.MULTILINE)
+            category = re.search(r'^title: (.+)$', text, re.MULTILINE).group(1).strip('"')
+            self.assertIn(f'[{path.stem}](tools/{path.name}) | {category} | {len(names)} |', index)
+            tools.extend(names)
+        self.assertEqual(len(tools), len(set(tools)))
+        self.assertEqual(len(tools), 155)
+        self.assertEqual(sum(name.startswith('reference_') for name in tools), 11)
         for name in READMES:
             with self.subTest(readme=name):
                 text = readme_text(name)

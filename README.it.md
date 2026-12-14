@@ -13,7 +13,7 @@ E il successore di [`unity-mcp-server`](https://github.com/akiojin/unity-mcp-ser
 
 ## Funzioni aggiunte da v0.13
 
-Gli [esempi eseguibili degli strumenti](docs/tools.md#v013v015-executable-examples) coprono:
+Gli [esempi eseguibili degli strumenti](README.md#v013v015-executable-examples) coprono:
 
 - Risultati dei test PlayMode attraverso Domain Reload; pressione prolungata di tastiera/gamepad, simulazione mouse/tocco, sequenze di input e controlli di notifica InputAction.
 - Registrazione MP4, WebM e sequenza di frame PNG, piu anteprime di hot reload dei metodi.
@@ -315,7 +315,7 @@ unity-cli package asset-store-import 12345 --download-timeout-ms 600000 --output
 ```
 
 Usa `--cache-path` o `UNITY_CLI_ASSET_STORE_CACHE_PATH` per una cache personalizzata.
-ID di selezione, timeout e recupero sono in [package import commands](docs/tools.md#unitypackage-and-asset-store-cache). `package asset-store-open [name-or-id]` e `package asset-store-wait <name-or-id>` separano visualizzazione e attesa. Download, login e controllo di proprieta restano manuali in Unity; la CLI non preme mai Download e non legge i token dell account Unity.
+ID di selezione, timeout e recupero sono in [package import commands](README.md#unitypackage-and-asset-store-cache). `package asset-store-open [name-or-id]` e `package asset-store-wait <name-or-id>` separano visualizzazione e attesa. Download, login e controllo di proprieta restano manuali in Unity; la CLI non preme mai Download e non legge i token dell account Unity.
 
 ```bash
 # Connettivita
@@ -373,7 +373,7 @@ Autenticazione, Docker e WSL2 sono nella [guida di configurazione](docs/configur
 
 ## Documentazione
 
-- Catalogo completo di comandi e tool: [docs/tools.md](docs/tools.md)
+- Catalogo completo di comandi e tool: [README.md](README.md#tool-guide) · [specs/README.md](specs/README.md)
 - Contratto e inventario degli skill: [docs/skills.md](docs/skills.md)
 - Guida di configurazione: [docs/configuration.md](docs/configuration.md)
 - Architettura: [specs/core/architecture.md](specs/core/architecture.md)
