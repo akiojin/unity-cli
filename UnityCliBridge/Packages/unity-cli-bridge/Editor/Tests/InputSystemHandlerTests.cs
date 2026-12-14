@@ -523,8 +523,8 @@ namespace UnityCliBridge.Tests
 
         #region Sequence and State Tests
 
-        [Test]
-        public void CreateInputSequence_Success()
+        [UnityTest]
+        public IEnumerator CreateInputSequence_Success()
         {
             // Arrange
             var parameters = new JObject
@@ -556,7 +556,11 @@ namespace UnityCliBridge.Tests
             };
 
             // Act
-            var result = InputSystemHandler.CreateInputSequence(parameters);
+            var pending = (object)InputSystemHandler.CreateInputSequence(parameters) as System.Threading.Tasks.Task<object>;
+            Assert.IsNotNull(pending, "The sequence must yield to the main loop.");
+            Assert.IsFalse(pending.IsCompleted);
+            while (!pending.IsCompleted) yield return null;
+            var result = pending.GetAwaiter().GetResult();
 
             // Assert
             Assert.NotNull(result);
@@ -597,7 +601,11 @@ namespace UnityCliBridge.Tests
                 ["delayBetween"] = 80
             };
 
-            var result = InputSystemHandler.CreateInputSequence(parameters);
+            var pending = (object)InputSystemHandler.CreateInputSequence(parameters) as System.Threading.Tasks.Task<object>;
+            Assert.IsNotNull(pending, "The sequence must yield to the main loop.");
+            Assert.IsFalse(pending.IsCompleted);
+            while (!pending.IsCompleted) yield return null;
+            var result = pending.GetAwaiter().GetResult();
             InputSystem.Update();
 
             var resultJson = JObject.FromObject(result);
