@@ -25,7 +25,9 @@ without automatically resending through the daemon fallback path.
   reaching the end returns JSON `null`.
 - C# 9 syntax is compiled using the pinned Editor-only Roslyn bundle. The
   implicit namespaces are `System`, `UnityEngine`, and `UnityEditor`.
-  Use fully qualified names for other namespaces.
+  `Object` and `Random` mean `UnityEngine.Object` and `UnityEngine.Random`,
+  as in a script with `using UnityEngine;`; write `object` or `System.Random`
+  for the others. Use fully qualified names for other namespaces.
 - References come from loaded, file-backed assemblies in the Editor domain,
   including Unity and compiled project assemblies. There is no NuGet restore,
   `#r`, persistent REPL state, or replacement of existing compiled types.

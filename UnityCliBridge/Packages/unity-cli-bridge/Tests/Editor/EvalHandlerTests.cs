@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Reflection;
 using Newtonsoft.Json.Linq;
 using NUnit.Framework;
@@ -95,6 +96,33 @@ namespace UnityCliBridge.Tests
             var result = Call("Evaluate", new JObject { ["code"] = "missingSymbol" });
             Assert.That((string)result["state"], Is.EqualTo("compile_error"));
             Assert.That((int)result["diagnostics"][0]["line"], Is.EqualTo(1));
+        }
+
+        [Test]
+        public void StatementsEndingInReturnReportNoWrapperWarning()
+        {
+            var result = Call("Evaluate", new JObject { ["code"] = Unique("return 1;"), ["mode"] = "statements" });
+            Assert.That((string)result["state"], Is.EqualTo("completed"), result.ToString());
+            Assert.That((JArray)result["diagnostics"], Is.Empty, result.ToString());
+        }
+
+        [Test]
+        public void UnreachableCodeInsideTheSnippetIsStillReported()
+        {
+            var result = Call("Evaluate", new JObject { ["code"] = Unique("return 1;\nDebug.Log(\"never\");"), ["mode"] = "statements" });
+            Assert.That((string)result["state"], Is.EqualTo("completed"), result.ToString());
+            var warning = (JObject)((JArray)result["diagnostics"]).Single(d => (string)d["id"] == "CS0162");
+            Assert.That((int)warning["line"], Is.EqualTo(2));
+        }
+
+        [TestCase("typeof(Object).FullName", "UnityEngine.Object")]
+        [TestCase("typeof(Random).FullName", "UnityEngine.Random")]
+        [TestCase("Object.FindObjectsByType<Camera>(FindObjectsSortMode.None).GetType().FullName", "UnityEngine.Camera[]")]
+        public void AmbiguousUnityNamesResolveToUnityEngine(string code, string expected)
+        {
+            var result = Call("Evaluate", new JObject { ["code"] = Unique(code) });
+            Assert.That((string)result["state"], Is.EqualTo("completed"), result.ToString());
+            Assert.That((string)result["value"], Is.EqualTo(expected));
         }
 
         [Test]

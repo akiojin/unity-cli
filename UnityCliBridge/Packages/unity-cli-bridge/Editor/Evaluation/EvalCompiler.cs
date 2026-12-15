@@ -107,10 +107,14 @@ namespace UnityCliBridge.Evaluation
             }
         }
 
+        // System and UnityEngine both define Object and Random; resolve them the way a script with `using UnityEngine;` does.
+        private const string Usings = "using System; using UnityEngine; using UnityEditor; using Object = UnityEngine.Object; using Random = UnityEngine.Random;";
+
         private static SyntaxTree Parse(string code, string mode)
         {
-            var body = mode == "expression" ? "return (object)(\n#line 1 \"eval.cs\"\n" + code + "\n#line default\n);" : "#line 1 \"eval.cs\"\n" + code + "\n#line default\nreturn null;";
-            return CSharpSyntaxTree.ParseText("using System; using UnityEngine; using UnityEditor;\npublic static class EvalSnippet { public static object Run() {\n" + body + "\n} }", new CSharpParseOptions(LanguageVersion.CSharp9));
+            // The trailing `return null;` is unreachable whenever the snippet ends in `return x;`; that CS0162 is about the wrapper, not the snippet.
+            var body = mode == "expression" ? "return (object)(\n#line 1 \"eval.cs\"\n" + code + "\n#line default\n);" : "#line 1 \"eval.cs\"\n" + code + "\n#line default\n#pragma warning disable CS0162\nreturn null;\n#pragma warning restore CS0162";
+            return CSharpSyntaxTree.ParseText(Usings + "\npublic static class EvalSnippet { public static object Run() {\n" + body + "\n} }", new CSharpParseOptions(LanguageVersion.CSharp9));
         }
 
         private static CSharpCompilation Compile(SyntaxTree tree, MetadataReference[] compilationReferences)
