@@ -41,6 +41,19 @@ namespace UnityCliBridge.Tests.Editor
             Assert.That(RuntimeBuildStamp.IncludesRuntime(defines, options), Is.EqualTo(expected));
         }
 
+        [TestCase(BuildOptions.Development, "UNITY_CLI_RUNTIME", true)]
+        [TestCase(BuildOptions.Development, "", false)]
+        [TestCase(BuildOptions.None, "UNITY_CLI_RUNTIME", false)]
+        [TestCase(BuildOptions.None, "", false)]
+        public void PlayerDefinesAreScopedToOneBuild(BuildOptions options, string defines, bool expected)
+        {
+            const string marker = "UNITY_CLI_DEVELOPMENT_PLAYER";
+            var previous = new[] { "GAME", marker };
+            var actual = RuntimeBuildStamp.PlayerDefines(defines, options, previous);
+            CollectionAssert.AreEqual(expected ? new[] { "GAME", marker } : new[] { "GAME" }, actual);
+            CollectionAssert.AreEqual(new[] { "GAME", marker }, previous);
+        }
+
         // Issue #581: a non-Development Player must not contain the runtime
         // bridge assembly, so its asmdef has to be constrained on the build kind.
         [Test]
@@ -54,7 +67,7 @@ namespace UnityCliBridge.Tests.Editor
             var constraints = asmdef["defineConstraints"].Select(token => (string)token).ToArray();
 
             Assert.That(constraints, Does.Contain("UNITY_CLI_RUNTIME"));
-            Assert.That(constraints, Does.Contain("DEVELOPMENT_BUILD || UNITY_EDITOR"));
+            Assert.That(constraints, Does.Contain("DEVELOPMENT_BUILD || UNITY_EDITOR || UNITY_CLI_DEVELOPMENT_PLAYER"));
         }
     }
 }

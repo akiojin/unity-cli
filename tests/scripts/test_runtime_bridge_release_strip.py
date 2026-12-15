@@ -18,7 +18,7 @@ class RuntimeBridgeReleaseStripTest(unittest.TestCase):
         )
         self.assertEqual(
             asmdef["defineConstraints"],
-            ["UNITY_CLI_RUNTIME", "DEVELOPMENT_BUILD || UNITY_EDITOR"],
+            ["UNITY_CLI_RUNTIME", "DEVELOPMENT_BUILD || UNITY_EDITOR || UNITY_CLI_DEVELOPMENT_PLAYER"],
         )
 
     def test_shared_runtime_assembly_does_not_reference_the_bridge(self):

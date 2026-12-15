@@ -7,7 +7,8 @@ namespace UnityCliBridge.RuntimeBridge
     /// are not enough. Environment variables UNITY_CLI_HOST / UNITY_CLI_PORT /
     /// UNITY_CLI_PORT_OVERRIDE take precedence, mirroring the Editor bridge.
     /// This type exists only in the Editor and in Development Builds; wrap
-    /// game code that uses it in <c>#if DEVELOPMENT_BUILD || UNITY_EDITOR</c>.
+    /// guard references with UNITY_CLI_RUNTIME and one of UNITY_EDITOR,
+    /// DEVELOPMENT_BUILD (Unity 6) or UNITY_CLI_DEVELOPMENT_PLAYER (Unity 7).
     /// </summary>
     public static class UnityCliRuntime
     {
@@ -16,7 +17,7 @@ namespace UnityCliBridge.RuntimeBridge
 
         /// <summary>
         /// No effect. This assembly is compiled only into Development Builds
-        /// (asmdef constraint <c>DEVELOPMENT_BUILD || UNITY_EDITOR</c>), so the
+        /// when explicitly enabled, so the
         /// bridge cannot be enabled in a non-Development build (Issue #581).
         /// </summary>
         [System.Obsolete("Has no effect: the runtime bridge is not compiled into non-Development builds.")]

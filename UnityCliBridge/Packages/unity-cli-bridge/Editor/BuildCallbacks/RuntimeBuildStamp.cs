@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using UnityCliBridge.Core;
@@ -13,12 +14,39 @@ using UnityEngine;
 
 namespace UnityCliBridge
 {
-    internal sealed class RuntimeBuildStamp : IPreprocessBuildWithReport, IPostprocessBuildWithReport, IUnityLinkerProcessor
+    internal sealed class RuntimeBuildStamp : BuildPlayerProcessor, IPreprocessBuildWithReport, IPostprocessBuildWithReport, IUnityLinkerProcessor
     {
         private const string StampPath = "Assets/Resources/UnityCliBridge/RuntimeStamp.json";
         private const string RuntimeDefine = "UNITY_CLI_RUNTIME";
+        private const string DevelopmentPlayer = "UNITY_CLI_DEVELOPMENT_PLAYER";
 
-        public int callbackOrder => 0;
+        // Unity 7 no longer emits DEVELOPMENT_BUILD. Supply the replacement
+        // before assembly selection, without changing the project's symbols.
+        internal static string[] PlayerDefines(string defines, BuildOptions options, string[] extra)
+        {
+            var result = (extra ?? Array.Empty<string>()).Where(d => d != DevelopmentPlayer).ToList();
+            if (IncludesRuntime(defines, options)) result.Add(DevelopmentPlayer);
+            return result.ToArray();
+        }
+
+        public override int callbackOrder => 0;
+
+        public override void PrepareForBuild(BuildPlayerContext context)
+        {
+            var build = context.BuildPlayerOptions;
+            var target = NamedBuildTarget.FromBuildTargetGroup(BuildPipeline.GetBuildTargetGroup(build.target));
+            if (target == NamedBuildTarget.Standalone && build.subtarget == (int)StandaloneBuildSubtarget.Server)
+                target = NamedBuildTarget.Server;
+            var defines = PlayerSettings.GetScriptingDefineSymbols(target);
+            var marked = (build.extraScriptingDefines ?? Array.Empty<string>()).Contains(DevelopmentPlayer);
+            if (Array.Exists(defines.Split(';'), d => d.Trim() == DevelopmentPlayer) ||
+                (marked && !IncludesRuntime(defines, build.options)))
+                throw new BuildFailedException($"{DevelopmentPlayer} is reserved for opted-in Development builds. Do not persist it in Player Settings.");
+#if UNITY_7000_0_OR_NEWER
+            if (!marked && IncludesRuntime(defines, build.options))
+                throw new BuildFailedException($"Unity 7 requires {DevelopmentPlayer} in extraScriptingDefines for this Development build. Use build_player or pass it for this build only.");
+#endif
+        }
 
         // The device build pipeline subscribes only during its synchronous build.
         internal static event Action<JObject> DeviceStampCreated;
