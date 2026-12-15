@@ -383,6 +383,11 @@ unity-cli tool call run_tests --json '{"mode":"editmode"}'
 Add `UNITY_CLI_RUNTIME` to the target's Scripting Define Symbols, enable
 Development Build and launch the built Player. Run these commands from the Unity project directory.
 
+On Unity 7, use `build_player` with `development: true`. For a custom build
+script, add `UNITY_CLI_DEVELOPMENT_PLAYER` to `BuildPlayerOptions.extraScriptingDefines`
+only when Development Build is enabled and the target defines `UNITY_CLI_RUNTIME`.
+Never save the per-build symbol in Player Settings.
+
 ```sh
 unity-cli --target player system ping
 unity-cli --target player tool list
@@ -419,7 +424,8 @@ recorder state. Check `overwritten`, `missing`, `droppedInputMarkers` and
 `metricErrors` for run-wide loss. A frame without a consecutive predecessor
 has no duration. A missing input stage has no latency.
 
-In game code guarded by `UNITY_CLI_RUNTIME && (UNITY_EDITOR || DEVELOPMENT_BUILD)`,
+In game code guarded by
+`UNITY_CLI_RUNTIME && (UNITY_EDITOR || DEVELOPMENT_BUILD || UNITY_CLI_DEVELOPMENT_PLAYER)`,
 use `UnityCliBridge.RuntimeBridge.FrameTrace` on the main thread.
 Register up to 16 allocation-free readers before starting, for example
 `FrameTrace.Register("hp", () => health)`. Pass null to unregister for

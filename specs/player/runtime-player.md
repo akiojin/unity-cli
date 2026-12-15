@@ -3,10 +3,10 @@ id: runtime-player
 title: Development Player の接続とランタイム操作
 area: player
 version: 2
-revision: 1
+revision: 2
 status: current
 depends_on: [architecture]
-issues: [155, 440, 441, 446, 577, 581, 673, 679, 680]
+issues: [155, 440, 441, 446, 577, 581, 673, 679, 680, 688]
 supersedes_issues: []
 ---
 
@@ -61,11 +61,11 @@ Release Player の遠隔操作、Editor のアセット編集・ベイク・任�
 
 `~/.unity-cli/players/<pid>.json` を Editor と別に管理し、`UNITY_CLI_PLAYERS_DIR` で変更できる。`kind: player`、PID、プロジェクトパス、製品名、アプリと Bridge の版、host、設定ポート、実ポート、heartbeat と資格情報を保持する。同じ OS ユーザーから秘密を隠せるとは想定しない。
 
-本体 asmdef は `UNITY_CLI_RUNTIME` と `DEVELOPMENT_BUILD || UNITY_EDITOR` をともに要求する。Editor 内でのテスト用コンパイルと、Player に出荷する成果物の判定を分ける。Editor 側のスタンプ生成にも同じ Player 条件を適用する。
+本体 asmdef は対象の `UNITY_CLI_RUNTIME` を要求する。Editor 内でのテスト用コンパイルには `UNITY_EDITOR`、Player には Unity 6 の `DEVELOPMENT_BUILD` または Unity 7 のビルド単位の `UNITY_CLI_DEVELOPMENT_PLAYER` を使う。Unity 7 の `build_player` は対象の明示設定と `BuildOptions.Development` が両方ある場合だけ、アセンブリ選択前に `BuildPlayerOptions.extraScriptingDefines` に後者を追加する。Player Settings には保存しない。入力処理、スタンプ生成、リンカーと配布前の検査でも同じ配布条件を守る。
 
 ### 除外検査
 
-同じコミット、シーン、Unity 版、バックエンドから、出力先を分けて3条件をクリーンビルドする。Development の DLL を再利用しない。Windows の再現例は次のとおり。
+同じコミット、シーン、Unity 版、バックエンドから、出力先を分けて Development と明示設定の有無を組み合わせた4条件をクリーンビルドする。明示設定ありの Development の直後に設定を残して Release を作り、本体とスタンプの混入がないことを確認する。Windows の再現例は次のとおり。
 
 ```sh
 python scripts/e2e-runtime-strip.py --editor "C:/Program Files/Unity/Hub/Editor/6000.3.30f1" --work E:/tmp/strip --run --cli target/release/unity-cli.exe
@@ -98,6 +98,7 @@ Mono は managed DLL と型情報、IL2CPP は入力アセンブリ、生成 C++
 
 ## 変更履歴
 
+- v2 r2（2026-12-15）[#688](https://github.com/akiojin/unity-cli/issues/688) により Unity 7 のビルド単位の条件と4条件の除外検査を明記。FR-001 の配布条件は維持。
 - v2 r1（2026-12-14）[#680](https://github.com/akiojin/unity-cli/issues/680) と [#679](https://github.com/akiojin/unity-cli/issues/679) により FR-005 に記録と入力を追加。入力注入を対象に含める。
 
 - v1 r2（2026-12-14、[#673](https://github.com/akiojin/unity-cli/issues/673)）FR-007 が共有する通信仕様の参照先を移行。基準の意味と ID に変更なし。
