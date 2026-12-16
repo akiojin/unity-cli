@@ -600,6 +600,8 @@ fn handle_find_refs(
     let response = session.request(
         "unitycli/referencesByName",
         json!({ "name": name, "scope": scope,
+            "path": path_filter, "startAfter": start_after,
+            "pageSize": page_size, "maxMatchesPerFile": max_matches_per_file,
             "snippetContext": params["snippetContext"].as_u64().unwrap_or(1).min(20) }),
     )?;
     let mut refs = response.as_array().cloned().unwrap_or_default();
@@ -643,9 +645,16 @@ fn handle_find_refs(
             }
         }
 
-        let ordinal = seen.entry(path.clone()).or_default();
-        *ordinal += 1;
-        if *ordinal <= offset || *ordinal > max_matches_per_file {
+        // Older servers ignore page parameters and return every match without ordinals.
+        let ordinal = item["ordinal"]
+            .as_u64()
+            .map(|n| n as usize)
+            .unwrap_or_else(|| {
+                let count = seen.entry(path.clone()).or_default();
+                *count += 1;
+                *count
+            });
+        if ordinal <= offset || ordinal > max_matches_per_file {
             continue;
         }
         if total >= page_size {
@@ -1835,6 +1844,8 @@ while True:
         ]})
     elif method == "unitycli/referencesByName":
         assert "scope" in message["params"], "reference query must forward its scope"
+        assert "pageSize" in message["params"] and "maxMatchesPerFile" in message["params"]
+        assert "startAfter" in message["params"] and "path" in message["params"]
         send_message({"jsonrpc":"2.0","id":message_id,"result":[
             {"path":PLAYER_URI,"line":3,"column":2,"snippet":"Player p;"},
             {"path":PLAYER_URI,"line":4,"column":8,"snippet":"var a = new Player();"},

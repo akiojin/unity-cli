@@ -13,7 +13,6 @@ use walkdir::{DirEntry, WalkDir};
 
 use crate::config::{RuntimeConfig, RuntimeOverrides};
 use crate::lsp::normalize_rel_or_abs_path;
-#[cfg(test)]
 use crate::lsp::normalize_rel_path;
 use crate::transport::UnityClient;
 
@@ -639,40 +638,32 @@ fn local_find_refs(params: &Value) -> Result<Value> {
             }));
         }
     };
-    drop(index);
-
     let name_regex = Regex::new(&format!(r"\b{}\b", regex::escape(name)))
         .with_context(|| format!("Invalid identifier for references search: {name}"))?;
 
-    let dirs = match scope.as_str() {
-        "assets" => vec![root.join("Assets")],
-        "packages" => vec![root.join("Packages"), root.join("Library/PackageCache")],
-        "embedded" => vec![root.join("Packages")],
-        "library" => vec![root.join("Library/PackageCache")],
-        _ => vec![
-            root.join("Assets"),
-            root.join("Packages"),
-            root.join("Library/PackageCache"),
-        ],
-    };
-
-    let files = collect_cs_files(&root, &dirs);
     let mut results = Vec::new();
     let mut total = 0usize;
     let mut bytes = 0usize;
     let mut truncated = false;
     let mut last_path: Option<String> = None;
 
-    for (path, abs) in files {
-        let Some(offset) = crate::local_tools::reference_offset(start_after, &path) else {
+    // The index defines membership and cursor order. Read current source for references.
+    for path in index.files.keys() {
+        let Some(offset) = reference_offset(start_after, path) else {
             continue;
         };
-        if let Some(filter) = path_filter {
-            if !path.contains(filter) {
-                continue;
-            }
+        if offset >= max_matches_per_file
+            || !path_matches_scope(path, &scope)
+            || path_filter.is_some_and(|filter| !path.contains(filter))
+            || !is_csharp_file(Path::new(path))
+            || normalize_rel_path(path).as_ref() != Some(path)
+        {
+            continue;
         }
 
+        let Ok(abs) = resolve_existing_project_path(&root, path) else {
+            continue;
+        };
         let text = match fs::read_to_string(&abs) {
             Ok(text) => text,
             Err(_) => continue,
@@ -2043,6 +2034,30 @@ mod tests {
         assert!(after["total"].as_u64().expect("total should be number") >= 1);
 
         std::env::remove_var("UNITY_PROJECT_ROOT");
+    }
+
+    #[test]
+    fn find_refs_reads_live_text_only_from_indexed_files() {
+        let _guard = env_lock().lock().unwrap_or_else(|p| p.into_inner());
+        let _off = ScopedEnv::set("UNITY_CLI_LSP_MODE", "off");
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let _root = ScopedEnv::set("UNITY_PROJECT_ROOT", root.to_str().unwrap());
+        let call = |name, args| maybe_execute_local_tool(name, &args).unwrap().unwrap();
+        let refs = || call("find_refs", json!({"name":"Target"}));
+        assert_eq!(refs()["error"], "index_not_ready");
+        write_file(&root.join("Assets/A.cs"), "class A {}");
+        write_file(&root.join("Packages/B.cs"), "class B { Target t; }");
+        call("build_index", json!({"scope":"assets"}));
+        write_file(&root.join("Assets/A.cs"), "class A { Target t; }");
+        write_file(&root.join("Assets/C.cs"), "class C { Target t; }");
+        let page = refs();
+        assert_eq!(page["total"], 1);
+        assert_eq!(page["results"][0]["path"], "Assets/A.cs");
+        call("update_index", json!({"paths":["Assets/C.cs"]}));
+        assert_eq!(refs()["total"], 2);
+        std::fs::remove_file(root.join("Assets/A.cs")).unwrap();
+        assert_eq!(refs()["results"][0]["path"], "Assets/C.cs");
     }
 
     #[test]

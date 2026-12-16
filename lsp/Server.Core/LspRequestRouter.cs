@@ -129,12 +129,17 @@ public sealed class LspRequestRouter
 
         if (method == "unitycli/referencesByName")
         {
-            var symName = root.GetProperty("params").GetProperty("name").GetString() ?? "";
-            var scope = root.GetProperty("params").TryGetProperty("scope", out var scopeValue)
+            var args = root.GetProperty("params");
+            var symName = args.GetProperty("name").GetString() ?? "";
+            var scope = args.TryGetProperty("scope", out var scopeValue)
                 ? scopeValue.GetString() ?? "all" : "all";
-            int context = root.GetProperty("params").TryGetProperty("snippetContext", out var contextValue)
+            int context = args.TryGetProperty("snippetContext", out var contextValue)
                 ? Math.Clamp(contextValue.GetInt32(), 0, 20) : 1;
-            var result = await WorkspaceSymbols.ReferencesByNameAsync(symName, scope, context);
+            var result = await WorkspaceSymbols.ReferencesByNameAsync(symName, scope, context,
+                args.TryGetProperty("path", out var path) ? path.GetString() : null,
+                args.TryGetProperty("startAfter", out var cursor) ? cursor.GetString() : null,
+                args.TryGetProperty("pageSize", out var size) ? Math.Clamp(size.GetInt32(), 1, 1000) : null,
+                args.TryGetProperty("maxMatchesPerFile", out var cap) ? Math.Clamp(cap.GetInt32(), 1, 100) : int.MaxValue);
             return Response(id, result);
         }
 
