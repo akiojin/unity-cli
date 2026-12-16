@@ -621,14 +621,6 @@ namespace UnityCliBridge.Handlers
             InputSystem.Update();
         }
 
-        private static void FlushQueuedEventsInEditMode()
-        {
-            if (!Application.isPlaying)
-            {
-                InputSystem.Update();
-            }
-        }
-
         private static T GetOrCreateDevice<T>(string deviceName) where T : InputDevice
         {
             if (activeDevices.TryGetValue(deviceName, out var cachedDevice))
@@ -1146,21 +1138,6 @@ namespace UnityCliBridge.Handlers
                 delta = new { x = deltaX, y = deltaY },
                 message = $"Mouse scrolled by ({deltaX}, {deltaY})"
             };
-        }
-
-        private static ButtonControl GetMouseButton(Mouse mouse, string button)
-        {
-            switch (button.ToLower())
-            {
-                case "left":
-                    return mouse.leftButton;
-                case "right":
-                    return mouse.rightButton;
-                case "middle":
-                    return mouse.middleButton;
-                default:
-                    return null;
-            }
         }
 
         private static bool TryParseMouseButton(string button, out MouseButton mouseButton)
@@ -1724,55 +1701,6 @@ namespace UnityCliBridge.Handlers
                 touches = results,
                 message = $"Multi-touch with {results.Count} touches"
             };
-        }
-
-        private static Key CharToKey(char c)
-        {
-            // Simple character to key mapping
-            if (char.IsLetter(c))
-            {
-                string keyName = char.ToUpper(c).ToString();
-                if (Enum.TryParse<Key>(keyName, out Key key))
-                {
-                    return key;
-                }
-            }
-            else if (char.IsDigit(c))
-            {
-                string keyName = "Digit" + c;
-                if (Enum.TryParse<Key>(keyName, out Key key))
-                {
-                    return key;
-                }
-            }
-            else
-            {
-                switch (c)
-                {
-                    case ' ':
-                        return Key.Space;
-                    case '.':
-                        return Key.Period;
-                    case ',':
-                        return Key.Comma;
-                    case ';':
-                        return Key.Semicolon;
-                    case '/':
-                        return Key.Slash;
-                    case '\\':
-                        return Key.Backslash;
-                    case '-':
-                        return Key.Minus;
-                    case '=':
-                        return Key.Equals;
-                    case '\n':
-                        return Key.Enter;
-                    case '\t':
-                        return Key.Tab;
-                }
-            }
-            
-            return Key.None;
         }
 
         private static object HandleBatchedActions(JObject parameters, Func<JObject, object> handler, string actionLabel)
