@@ -1,5 +1,3 @@
-#![allow(dead_code)]
-
 pub mod cache;
 pub mod diff;
 pub mod embed;
@@ -119,10 +117,7 @@ fn execute_fetch_from(params: &Value, source_url: &str) -> Result<Value> {
     let backup = parent.join(format!(".reference-backup-{}-{nonce}", std::process::id()));
     let result = (|| -> Result<()> {
         fetcher::fetch_selected(source_url, &selected, &staging, accept_license)?;
-        std::fs::write(
-            staging.join(".unity-cli-meta.json"),
-            serde_json::to_vec_pretty(&meta)?,
-        )?;
+        cache::write_staged_meta(&staging, &meta)?;
         std::fs::create_dir_all(dest.parent().context("cache destination has no parent")?)?;
         let replacing = dest.exists();
         if replacing {
