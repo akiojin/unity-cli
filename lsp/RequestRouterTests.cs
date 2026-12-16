@@ -52,6 +52,41 @@ public sealed class RequestRouterTests
     }
 
     [Fact]
+    public async Task ReferencePagesOnlyExtractRequestedMatchesAndOneLookahead()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var assets = root.CreateSubdirectory("Assets");
+            var source = "class C { int value; void M() {\r\n" +
+                string.Concat(Enumerable.Repeat("value++;\r\n", 2000)) + "} }\r\n";
+            await File.WriteAllTextAsync(Path.Combine(assets.FullName, "Skip.cs"), source);
+            await File.WriteAllTextAsync(Path.Combine(assets.FullName, "TestB.cs"), source);
+            await File.WriteAllTextAsync(Path.Combine(assets.FullName, "TestA.cs"), source);
+            var router = new LspRequestRouter();
+            await router.HandleAsync(JsonSerializer.SerializeToElement(new {
+                id = 1, method = "initialize", @params = new { rootUri = new Uri(root.FullName + "/").AbsoluteUri }
+            }));
+            var request = JsonSerializer.SerializeToElement(new {
+                id = 2, method = "unitycli/referencesByName",
+                @params = new {
+                    name = "value", path = "Test", pageSize = 1, maxMatchesPerFile = 3,
+                    startAfter = "Assets/TestA.cs#2", snippetContext = 1
+                }
+            });
+            var result = JsonSerializer.SerializeToElement((await router.HandleAsync(request)).Payload).GetProperty("result");
+            Assert.Equal(2, result.GetArrayLength());
+            Assert.Equal("Assets/TestA.cs", result[0].GetProperty("path").GetString());
+            Assert.Equal(3, result[0].GetProperty("line").GetInt32());
+            Assert.Equal(3, result[0].GetProperty("ordinal").GetInt32());
+            Assert.Equal("value++;\nvalue++;\nvalue++;", result[0].GetProperty("snippet").GetString());
+            Assert.Equal("Assets/TestB.cs", result[1].GetProperty("path").GetString());
+            Assert.Equal(1, result[1].GetProperty("ordinal").GetInt32());
+        }
+        finally { root.Delete(true); }
+    }
+
+    [Fact]
     public async Task StdioRepliesOnceToBadRequestsAndContinues()
     {
         var start = new System.Diagnostics.ProcessStartInfo("dotnet")

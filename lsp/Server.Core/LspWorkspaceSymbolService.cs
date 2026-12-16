@@ -83,36 +83,60 @@ public sealed class LspWorkspaceSymbolService
         return results;
     }
 
-    public async Task<object> ReferencesByNameAsync(string name, string scope = "all", int context = 1)
+    public async Task<object> ReferencesByNameAsync(string name, string scope = "all", int context = 1,
+        string? pathFilter = null, string? startAfter = null, int? pageSize = null,
+        int maxMatchesPerFile = int.MaxValue)
     {
         if (string.IsNullOrWhiteSpace(name))
         {
             return Array.Empty<object>();
         }
 
-        var list = new List<object>();
-        foreach (var file in LspWorkspaceUtilities.EnumerateUnityCsFiles(_rootDir, scope))
+        // Match Rust's UTF-8 path order, including non-BMP filenames and '#' in paths.
+        var offset = int.MaxValue;
+        var split = startAfter?.LastIndexOf('#') ?? -1;
+        if (startAfter != null && split >= 0 && uint.TryParse(startAfter.AsSpan(split + 1), out var count))
         {
+            offset = (int)Math.Min(count, int.MaxValue);
+            startAfter = startAfter[..split];
+        }
+        var cursor = Encoding.UTF8.GetBytes(startAfter ?? "");
+        var files = LspWorkspaceUtilities.EnumerateUnityCsFiles(_rootDir, scope)
+            .Select(file => (file, path: LspPathUtilities.ToRel(file, _rootDir)))
+            .Where(f => pathFilter == null || f.path.Contains(pathFilter, StringComparison.Ordinal))
+            .Select(f => (f.file, f.path, key: Encoding.UTF8.GetBytes(f.path)))
+            .OrderBy(f => f.key, Comparer<byte[]>.Create((a, b) => a.AsSpan().SequenceCompareTo(b)));
+        var list = new List<object>();
+        foreach (var (file, path, key) in files)
+        {
+            var order = key.AsSpan().SequenceCompareTo(cursor);
+            if (order < 0 || (order == 0 && offset >= maxMatchesPerFile)) continue;
+            var skip = order == 0 ? offset : 0;
             try
             {
                 using var handle = await _fileLocks.AcquireAsync(file);
                 var text = await File.ReadAllTextAsync(file);
                 var tree = CSharpSyntaxTree.ParseText(text);
                 var root = await tree.GetRootAsync();
-                var normalized = text.Replace("\r\n", "\n");
-                var lines = (normalized.EndsWith('\n') ? normalized[..^1] : normalized).Split('\n');
+                var lines = tree.GetText().Lines;
+                var lastLine = lines.Count - 1;
+                if (lines[lastLine].Start == text.Length) lastLine--;
+                var ordinal = 0;
                 foreach (var id in root.DescendantTokens().Where(token => token.IsKind(SyntaxKind.IdentifierToken) && token.ValueText == name))
                 {
-                    var span = id.GetLocation().GetLineSpan();
-                    var lineIdx = span.StartLinePosition.Line;
-                    var col = span.StartLinePosition.Character + 1;
-                    var start = Math.Max(0, lineIdx - context);
-                    var end = Math.Min(lines.Length, lineIdx + context + 1);
-                    var snippet = string.Join("\n", lines, start, end - start);
+                    if (++ordinal <= skip) continue;
+                    var position = lines.GetLinePosition(id.SpanStart);
+                    var lineIdx = position.Line;
+                    var start = lines[Math.Max(0, lineIdx - context)].Start;
+                    var end = lines[Math.Min(lastLine, lineIdx + context)].End;
+                    var snippet = text[start..end].ReplaceLineEndings("\n");
                     var snippetTruncated = snippet.EnumerateRunes().Take(401).Count() > 400;
                     if (snippetTruncated)
                         snippet = string.Concat(snippet.EnumerateRunes().Take(400)) + "...";
-                    list.Add(new { path = LspPathUtilities.ToRel(file, _rootDir), line = lineIdx + 1, column = col, snippet, snippetTruncated });
+                    list.Add(new { path, line = lineIdx + 1, column = position.Character + 1, snippet, snippetTruncated, ordinal });
+                    // The client needs one more match to distinguish a full page from the last page.
+                    if (list.Count > pageSize) return list;
+                    if (ordinal >= maxMatchesPerFile) break;
                 }
             }
             catch
