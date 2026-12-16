@@ -1768,7 +1768,6 @@ fn run_skills_lint_output(
     let outcome = lint(&LintOptions {
         root: skills_root,
         repo_root,
-        severity: sev,
     })?;
 
     if matches!(output_format, OutputFormat::Json) {

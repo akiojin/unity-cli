@@ -148,17 +148,6 @@ namespace UnityCliBridge.Handlers
             return list;
         }
 
-        /// <summary>
-        /// Helper method to capitalize first letter
-        /// </summary>
-        private static string CapitalizeFirst(string input)
-        {
-            if (string.IsNullOrEmpty(input))
-                return input;
-            
-            return char.ToUpper(input[0]) + input.Substring(1).ToLower();
-        }
-
         private static (int compilationErrors, int compilationWarnings,
                     int consoleErrors, int consoleWarnings) GetErrorCounts()
         {

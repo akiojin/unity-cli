@@ -3,6 +3,7 @@ using System.Collections.Generic;
 
 namespace UnityCliBridge.Helpers
 {
+    [Obsolete("Legacy text filter. unity-cli performs code searches outside the bridge.")]
     public static class CSharpTextFilter
     {
         // Removes comments (// and /* */) and string literals from lines to reduce false positives in text-based matching.
