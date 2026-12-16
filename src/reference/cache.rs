@@ -50,9 +50,7 @@ pub fn read_meta(version: &str) -> Result<CacheMeta> {
     Ok(meta)
 }
 
-pub fn write_meta(meta: &CacheMeta) -> Result<()> {
-    let dir = version_dir(&meta.version)?;
-    fs::create_dir_all(&dir).with_context(|| format!("failed to create {}", dir.display()))?;
+pub fn write_staged_meta(dir: &std::path::Path, meta: &CacheMeta) -> Result<()> {
     let path = dir.join(META_FILE_NAME);
     let contents = serde_json::to_string_pretty(meta)
         .with_context(|| format!("failed to serialize meta for {}", meta.version))?;
@@ -203,7 +201,13 @@ mod tests {
             fetched_at: "2026-05-11T11:00:00Z".to_string(),
             source_url: "https://github.com/Unity-Technologies/UnityCsReference.git".to_string(),
         };
-        write_meta(&meta).expect("write meta");
+        let staging = root.join("staging");
+        fs::create_dir_all(&staging).unwrap();
+        write_staged_meta(&staging, &meta).expect("write meta");
+        let dest = version_dir(&meta.version).unwrap();
+        assert!(!dest.exists());
+        fs::create_dir_all(dest.parent().unwrap()).unwrap();
+        fs::rename(staging, dest).unwrap();
         let loaded = read_meta(&meta.version).expect("read meta");
         assert_eq!(loaded, meta);
         let _ = fs::remove_dir_all(&root);
