@@ -100,9 +100,6 @@ pub struct Frontmatter {
     pub allowed_tools: Option<String>,
     pub user_invocable: Option<bool>,
     pub metadata: Metadata,
-    /// Raw YAML for fields linter doesn't model.
-    #[allow(dead_code)]
-    pub raw_yaml: String,
 }
 
 #[derive(Debug, Clone, Default)]
