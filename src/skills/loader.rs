@@ -100,10 +100,7 @@ fn split_frontmatter(raw: &str) -> (&str, &str) {
 }
 
 fn parse_frontmatter(raw_yaml: &str) -> Result<Frontmatter> {
-    let mut fm = Frontmatter {
-        raw_yaml: raw_yaml.to_string(),
-        ..Default::default()
-    };
+    let mut fm = Frontmatter::default();
     if raw_yaml.trim().is_empty() {
         return Ok(fm);
     }

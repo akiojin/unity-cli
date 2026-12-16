@@ -646,7 +646,6 @@ fn report_and_runner_cover_text_json_discovery_and_error_paths() {
     let clean = lint(&LintOptions {
         root: discovered.0.clone(),
         repo_root: discovered.1.clone(),
-        severity: Severity::Error,
     })
     .unwrap();
     assert!(clean.violations.is_empty());
@@ -678,7 +677,6 @@ fn report_and_runner_cover_text_json_discovery_and_error_paths() {
     let err = lint(&LintOptions {
         root: empty_root,
         repo_root: tmp.path().to_path_buf(),
-        severity: Severity::Error,
     })
     .unwrap_err()
     .to_string();
@@ -706,7 +704,6 @@ fn report_and_runner_cover_text_json_discovery_and_error_paths() {
     let invalid = lint(&LintOptions {
         root: invalid_root,
         repo_root: tmp.path().to_path_buf(),
-        severity: Severity::Error,
     })
     .unwrap();
     assert_eq!(invalid.violations[0].skill, "unity-alpha");
