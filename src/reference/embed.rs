@@ -9,7 +9,6 @@ use crate::reference::search;
 
 pub const EMBEDDING_INDEX_REL_PATH: &str = ".unity-cli-index/embeddings.bin";
 pub const EMBEDDING_INDEX_VERSION: u32 = 1;
-pub const DEFAULT_MODEL_ID: &str = "BAAI/bge-small-en-v1.5";
 pub const DEFAULT_VIEW_LINES: u32 = 20;
 pub const DEFAULT_TOP_K: usize = 10;
 
