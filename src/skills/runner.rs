@@ -9,8 +9,6 @@ use super::rules::{run_all, RuleContext};
 pub struct LintOptions {
     pub root: PathBuf,
     pub repo_root: PathBuf,
-    #[allow(dead_code)]
-    pub severity: Severity,
 }
 
 #[derive(Debug, Clone)]

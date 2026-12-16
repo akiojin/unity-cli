@@ -91,21 +91,15 @@ public sealed class LspRequestRouter
             return Response(id, result);
         }
 
-        if (method == "textDocument/implementation")
+        if (method is "textDocument/implementation" or "textDocument/formatting")
         {
-            var p = root.GetProperty("params");
-            var uri = p.GetProperty("textDocument").GetProperty("uri").GetString() ?? "";
-            var pos = p.GetProperty("position");
-            var result = await DefinitionAsync(Uri2Path(uri), pos.GetProperty("line").GetInt32(), pos.GetProperty("character").GetInt32());
-            return Response(id, result);
-        }
-
-        if (method == "textDocument/formatting")
-        {
-            var p = root.GetProperty("params");
-            var uri = p.GetProperty("textDocument").GetProperty("uri").GetString() ?? "";
-            var result = await FormattingAsync(Uri2Path(uri));
-            return Response(id, result);
+            if (id.ValueKind == JsonValueKind.Undefined) return LspRouterResult.NoResponse();
+            return LspRouterResult.Response(new
+            {
+                jsonrpc = "2.0",
+                id = IdValue(id),
+                error = new { code = -32601, message = "Method not found" }
+            });
         }
 
         if (method == "workspace/symbol")
@@ -312,30 +306,6 @@ public sealed class LspRequestRouter
             var start = new { line = span.StartLinePosition.Line, character = span.StartLinePosition.Character };
             var end = new { line = span.EndLinePosition.Line, character = span.EndLinePosition.Character };
             return new[] { new { uri = Path2Uri(path), range = new { start, end } } };
-        }
-        catch
-        {
-            return Array.Empty<object>();
-        }
-    }
-
-    private async Task<object> FormattingAsync(string path)
-    {
-        try
-        {
-            using var handle = await _fileLocks.AcquireAsync(path);
-            var text = await File.ReadAllTextAsync(path);
-            var tree = CSharpSyntaxTree.ParseText(text);
-            var root = await tree.GetRootAsync();
-            var newText = root.ToFullString();
-            if (newText == text)
-            {
-                return Array.Empty<object>();
-            }
-
-            var start = new { line = 0, character = 0 };
-            var end = new { line = text.Split('\n').Length, character = 0 };
-            return new[] { new { range = new { start, end }, newText } };
         }
         catch
         {
