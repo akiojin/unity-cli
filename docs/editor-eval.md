@@ -27,7 +27,10 @@ without automatically resending through the daemon fallback path.
   implicit namespaces are `System`, `UnityEngine`, and `UnityEditor`.
   `Object` and `Random` mean `UnityEngine.Object` and `UnityEngine.Random`,
   as in a script with `using UnityEngine;`; write `object` or `System.Random`
-  for the others. Use fully qualified names for other namespaces.
+  for the others. If the project (or any loaded assembly) declares its own
+  global `Object` or `Random`, that type keeps the name, as it does in project
+  scripts; write `UnityEngine.Random` to reach Unity's. Use fully qualified
+  names for other namespaces.
 - References come from loaded, file-backed assemblies in the Editor domain,
   including Unity and compiled project assemblies. There is no NuGet restore,
   `#r`, persistent REPL state, or replacement of existing compiled types.

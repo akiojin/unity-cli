@@ -125,6 +125,53 @@ namespace UnityCliBridge.Tests
             Assert.That((string)result["value"], Is.EqualTo(expected));
         }
 
+        // Builds a fixture assembly on disk with Roslyn (through eval, as the test assembly does not reference Roslyn).
+        // It is only ever passed to EvalCompiler.CompileOnly as a reference, never loaded, so its global types stay out of the domain.
+        private static string BuildFixture(string source)
+        {
+            var name = "EvalFixture" + Guid.NewGuid().ToString("N");
+            var path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), name + ".dll");
+            var build = Call("Evaluate", new JObject { ["mode"] = "statements", ["code"] =
+                "var tree = Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(@\"" + source.Replace("\"", "\"\"") + "\");" +
+                "var refs = new[] { Microsoft.CodeAnalysis.MetadataReference.CreateFromFile(typeof(object).Assembly.Location) };" +
+                "var options = new Microsoft.CodeAnalysis.CSharp.CSharpCompilationOptions(Microsoft.CodeAnalysis.OutputKind.DynamicallyLinkedLibrary);" +
+                "using (var file = System.IO.File.Create(@\"" + path + "\")) {" +
+                "var emit = Microsoft.CodeAnalysis.CSharp.CSharpCompilation.Create(\"" + name + "\", new[] { tree }, refs, options).Emit(file);" +
+                "return emit.Success; }" });
+            Assert.That((bool)build["value"], Is.True, build.ToString());
+            return path;
+        }
+
+        private static JObject CompileOnly(string code, string mode, params string[] references) =>
+            UnityCliBridge.Evaluation.EvalCompiler.CompileOnly(code, mode, references);
+
+        [TestCase("Random", "public static class Random { public static int Roll() => 3; }", "Random.Roll()", "UnityEngine.Random.Range(0, 10)", "Object")]
+        [TestCase("Object", "public static class Object { public static int Tag => 7; }", "Object.Tag", "UnityEngine.Object.FindObjectsByType<Camera>(FindObjectsSortMode.None)", "Random")]
+        public void ProjectGlobalTypeKeepsPrecedenceOverUnityAlias(string name, string fixture, string projectCall, string explicitUnityCall, string otherAlias)
+        {
+            var path = BuildFixture(fixture);
+            try
+            {
+                foreach (var (code, mode) in new[] { (projectCall, "expression"), ("return " + projectCall + ";", "statements"), ("global::" + projectCall, "expression"), (explicitUnityCall, "expression") })
+                {
+                    var result = CompileOnly(code, mode, path);
+                    Assert.That((bool)result["success"], Is.True, code + " / " + mode + ": " + result);
+                    Assert.That((string)result["usings"], Does.Not.Contain("using " + name + " ="), result.ToString());
+                    Assert.That((string)result["usings"], Does.Contain("using " + otherAlias + " = UnityEngine." + otherAlias + ";"), result.ToString());
+                }
+            }
+            finally { try { System.IO.File.Delete(path); } catch (System.IO.IOException) { } catch (UnauthorizedAccessException) { } }
+        }
+
+        [TestCase("Random.Range(0, 10)")]
+        [TestCase("Object.FindObjectsByType<Camera>(FindObjectsSortMode.None)")]
+        public void WithoutAConflictingGlobalTypeTheAliasApplies(string code)
+        {
+            var result = CompileOnly(code, "expression");
+            Assert.That((bool)result["success"], Is.True, result.ToString());
+            Assert.That((string)result["usings"], Does.Contain("using Object = UnityEngine.Object; using Random = UnityEngine.Random;"));
+        }
+
         [Test]
         public void BoundsTotalResultSize()
         {

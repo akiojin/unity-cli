@@ -26,6 +26,7 @@ namespace UnityCliBridge.Evaluation
         private static readonly Dictionary<string, MetadataReference> ReferencesByPath = new Dictionary<string, MetadataReference>(StringComparer.Ordinal);
         private static readonly Dictionary<string, Compiled> CompiledBySource = new Dictionary<string, Compiled>(StringComparer.Ordinal);
         private static MetadataReference[] references;
+        private static string usings;
         private static int referencesVersion = -1;
         private static int loadVersion;
         private static int referenceBuilds;
@@ -68,7 +69,8 @@ namespace UnityCliBridge.Evaluation
             {
                 try
                 {
-                    using (var stream = new MemoryStream()) Compile(Parse("1+2", "expression"), CurrentReferences(out _)).Emit(stream);
+                    var warmUpReferences = CurrentReferences(out _, out var warmUpUsings);
+                    using (var stream = new MemoryStream()) Compile(Parse("1+2", "expression", warmUpUsings), warmUpReferences).Emit(stream);
                     warmedUp = true;
                 }
                 catch (Exception) { /* Warm-up is an optimization; evaluation reports real failures. */ }
@@ -81,12 +83,12 @@ namespace UnityCliBridge.Evaluation
             catch (NotSupportedException) { return null; }
         }
 
-        private static MetadataReference[] CurrentReferences(out int version)
+        private static MetadataReference[] CurrentReferences(out int version, out string header)
         {
             lock (Gate)
             {
                 version = Volatile.Read(ref loadVersion);
-                if (references != null && version == referencesVersion) return references;
+                if (references != null && version == referencesVersion) { header = usings; return references; }
                 var byName = new Dictionary<string, MetadataReference>(StringComparer.OrdinalIgnoreCase);
                 foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
                 {
@@ -99,6 +101,8 @@ namespace UnityCliBridge.Evaluation
                     byName.Add(name, reference);
                 }
                 references = byName.Values.ToArray();
+                usings = UsingsFor(references);
+                header = usings;
                 referencesVersion = version;
                 // A snippet compiled against the previous set may bind differently now.
                 CompiledBySource.Clear();
@@ -107,14 +111,40 @@ namespace UnityCliBridge.Evaluation
             }
         }
 
-        // System and UnityEngine both define Object and Random; resolve them the way a script with `using UnityEngine;` does.
-        private const string Usings = "using System; using UnityEngine; using UnityEditor; using Object = UnityEngine.Object; using Random = UnityEngine.Random;";
+        private const string ImplicitUsings = "using System; using UnityEngine; using UnityEditor;";
+        private static readonly string[] UnityAliases = { "Object", "Random" };
 
-        private static SyntaxTree Parse(string code, string mode)
+        // System and UnityEngine both define Object and Random, which makes both names ambiguous. Resolve them to UnityEngine,
+        // as in a script with `using UnityEngine;`, unless the references already declare that name in the global namespace:
+        // a project's own global type takes precedence over the imports, and an alias would turn that into CS0576.
+        private static string UsingsFor(MetadataReference[] compilationReferences)
+        {
+            var global = CSharpCompilation.Create("UnityCliEvalUsings", null, compilationReferences).GlobalNamespace;
+            var header = ImplicitUsings;
+            foreach (var name in UnityAliases)
+                if (!global.GetMembers(name).Any()) header += " using " + name + " = UnityEngine." + name + ";";
+            return header;
+        }
+
+        // Compiles without loading or running anything, against the current references plus extra assemblies. Lets tests
+        // check name binding against a fixture assembly without adding its types to the Editor domain.
+        internal static JObject CompileOnly(string code, string mode, params string[] extraReferencePaths)
+        {
+            var compilationReferences = CurrentReferences(out _, out _).Concat(extraReferencePaths.Select(path => (MetadataReference)MetadataReference.CreateFromFile(path))).ToArray();
+            var header = UsingsFor(compilationReferences);
+            using (var stream = new MemoryStream())
+            {
+                var emit = Compile(Parse(code, mode, header), compilationReferences).Emit(stream);
+                var ids = new JArray(emit.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error || d.Severity == DiagnosticSeverity.Warning).Select(d => d.Id));
+                return new JObject { ["success"] = emit.Success, ["usings"] = header, ["diagnostics"] = ids };
+            }
+        }
+
+        private static SyntaxTree Parse(string code, string mode, string header)
         {
             // The trailing `return null;` is unreachable whenever the snippet ends in `return x;`; that CS0162 is about the wrapper, not the snippet.
             var body = mode == "expression" ? "return (object)(\n#line 1 \"eval.cs\"\n" + code + "\n#line default\n);" : "#line 1 \"eval.cs\"\n" + code + "\n#line default\n#pragma warning disable CS0162\nreturn null;\n#pragma warning restore CS0162";
-            return CSharpSyntaxTree.ParseText(Usings + "\npublic static class EvalSnippet { public static object Run() {\n" + body + "\n} }", new CSharpParseOptions(LanguageVersion.CSharp9));
+            return CSharpSyntaxTree.ParseText(header + "\npublic static class EvalSnippet { public static object Run() {\n" + body + "\n} }", new CSharpParseOptions(LanguageVersion.CSharp9));
         }
 
         private static CSharpCompilation Compile(SyntaxTree tree, MetadataReference[] compilationReferences)
@@ -126,13 +156,13 @@ namespace UnityCliBridge.Evaluation
         internal static void Run(string code, string mode, JObject result, Action emitted)
         {
             var key = mode + "\n" + code;
-            var compilationReferences = CurrentReferences(out var version);
+            var compilationReferences = CurrentReferences(out var version, out var header);
             Compiled compiled;
             lock (Gate) CompiledBySource.TryGetValue(key, out compiled);
             if (compiled != null) Interlocked.Increment(ref cacheHits);
             else
             {
-                var tree = Parse(code, mode);
+                var tree = Parse(code, mode, header);
                 if (tree.GetRoot().DescendantNodes().Any(n => n is AwaitExpressionSyntax
                     || n is AnonymousFunctionExpressionSyntax function && function.AsyncKeyword.IsKind(SyntaxKind.AsyncKeyword)
                     || n is LocalFunctionStatementSyntax local && local.Modifiers.Any(SyntaxKind.AsyncKeyword)))
