@@ -3,11 +3,12 @@
 Development Builds (Issue #581, specs/player/runtime-player.md AC-006).
 
 For every Editor and scripting backend this builds the same throwaway project
-three times with UNITY_CLI_RUNTIME defined:
+four times, including a Release immediately after the positive control:
 
-  release   non-Development                     -> no bridge, no stamp
   dev       Development (positive control)      -> bridge and stamp present
+  release   non-Development                     -> no bridge, no stamp
   nodefine  Development without the define      -> no bridge, no stamp
+  neither   non-Development without the define  -> no bridge, no stamp
 
 The project copies the package's link.xml into Assets/ and strips at High, so
 the `ignoreIfMissing` entry is exercised too. Evidence is the build output
@@ -37,15 +38,16 @@ PACKAGE = ROOT / "UnityCliBridge/Packages/unity-cli-bridge"
 BRIDGE_MARKERS = [b"UnityCliBridge.RuntimeBridge", b"UnityCliRuntime", b"RuntimeBridgeHost", b"PlayerLockfile"]
 # The build stamp: a Resources TextAsset and one of its JSON keys.
 STAMP_MARKERS = [b"RuntimeStamp", b"bridgeVersion"]
-# User code guarded by `#if UNITY_CLI_RUNTIME && (DEVELOPMENT_BUILD || UNITY_EDITOR)`.
+# User code guarded by the same opt-in and build symbols as the bridge.
 GUARDED_MARKER = b"StripProbeDevOnlyConfig"
 # Unguarded user code: must survive in every build (the scan can see strings).
 ALWAYS_MARKER = b"StripProbeAlwaysPresent"
 
 VARIANTS = {
-    "release": {"development": False, "define": True, "bridge": False},
     "dev": {"development": True, "define": True, "bridge": True},
+    "release": {"development": False, "define": True, "bridge": False},
     "nodefine": {"development": True, "define": False, "bridge": False},
+    "neither": {"development": False, "define": False, "bridge": False},
 }
 
 TARGETS = {
@@ -112,7 +114,10 @@ public static class StripProbeBuild
                 target = target,
                 targetGroup = BuildTargetGroup.Standalone,
                 locationPathName = output,
-                options = (development ? BuildOptions.Development : BuildOptions.None) | BuildOptions.StrictMode,
+                options = (development ? BuildOptions.Development : BuildOptions.None) | BuildOptions.StrictMode | BuildOptions.CleanBuildCache,
+#if UNITY_7000_0_OR_NEWER
+                extraScriptingDefines = development && define ? new[] { "UNITY_CLI_DEVELOPMENT_PLAYER" } : Array.Empty<string>(),
+#endif
             };
             var report = BuildPipeline.BuildPlayer(options);
             var summary = report.summary;
@@ -150,7 +155,7 @@ public static class StripProbeTools
     public static string Echo(string text) => "echo:" + text;
 }
 
-#if UNITY_CLI_RUNTIME && (DEVELOPMENT_BUILD || UNITY_EDITOR)
+#if UNITY_CLI_RUNTIME && (DEVELOPMENT_BUILD || UNITY_EDITOR || UNITY_CLI_DEVELOPMENT_PLAYER)
 // The documented way to touch UnityCliRuntime from game code.
 public static class StripProbeDevOnlyConfig
 {
@@ -199,6 +204,8 @@ def editor_version(editor):
 def installed_modules(editor):
     _, data = editor_paths(editor)
     engines = data / "PlaybackEngines"
+    if sys.platform == "darwin" and not engines.is_dir():
+        engines = data.parents[1] / "PlaybackEngines"
     return {p.name.lower() for p in engines.iterdir()} if engines.is_dir() else set()
 
 

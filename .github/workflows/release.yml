@@ -2,13 +2,7 @@ name: Release
 
 on:
   push:
-    branches: [main]
-  workflow_dispatch:
-    inputs:
-      dry_run:
-        description: Build every release asset (binaries, manifests, SHA256SUMS, Homebrew formula) without tagging, publishing, or releasing
-        type: boolean
-        default: false
+    tags: ['v*', '!v*-rc.*']
 
 permissions:
   contents: write
@@ -17,108 +11,60 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  create-tag:
-    name: Create Tag & Release
+  release:
+    name: Verify tag and create GitHub Release
+    if: github.event.created && !github.event.deleted
     runs-on: ubuntu-latest
-    if: contains(github.event.head_commit.message, 'chore(release):') || github.event_name == 'workflow_dispatch'
     outputs:
       version: ${{ steps.version.outputs.version }}
       tag: ${{ steps.version.outputs.tag }}
-      created: ${{ steps.check-tag.outputs.created }}
-      dry_run: ${{ steps.mode.outputs.dry_run }}
-      build: ${{ steps.mode.outputs.build }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          ref: ${{ github.sha }}
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Verify Cargo, workspace and OpenUPM bridge versions
+        id: version
+        run: |
+          set -euo pipefail
+          version=$(node scripts/release/update-versions.mjs --check-tag "$GITHUB_REF_NAME")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
       - name: Run skill contract lint
-        run: cargo run --quiet -- skills lint --severity error --format text
-
-      - name: Configure Git identity
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
-      - name: Extract version from Cargo.toml
-        id: version
-        run: |
-          VERSION="$(grep '^version' Cargo.toml | head -1 | sed 's/.*"\(.*\)".*/\1/')"
-          TAG="v${VERSION}"
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          echo "Version: $VERSION, Tag: $TAG"
-
-      - name: Check if tag already exists
-        id: check-tag
-        env:
-          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
-        run: |
-          if [ "$DRY_RUN" = "true" ]; then
-            echo "Dry run: no tag is created."
-            echo "created=false" >> "$GITHUB_OUTPUT"
-          elif git rev-parse "${{ steps.version.outputs.tag }}" >/dev/null 2>&1; then
-            echo "Tag ${{ steps.version.outputs.tag }} already exists, skipping."
-            echo "created=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "created=true" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Resolve release mode
-        id: mode
-        env:
-          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
-          CREATED: ${{ steps.check-tag.outputs.created }}
-        run: |
-          if [ "$DRY_RUN" = "true" ]; then
-            echo "dry_run=true" >> "$GITHUB_OUTPUT"
-            echo "build=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "dry_run=false" >> "$GITHUB_OUTPUT"
-            echo "build=${CREATED}" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Create and push tag
-        if: steps.check-tag.outputs.created == 'true'
-        run: |
-          git tag -a "${{ steps.version.outputs.tag }}" -m "${{ steps.version.outputs.tag }}"
-          git push origin "${{ steps.version.outputs.tag }}"
+        run: cargo run --locked --quiet -- skills lint --severity error --format text
 
       - name: Install git-cliff
-        if: steps.check-tag.outputs.created == 'true'
         uses: kenji-miyake/setup-git-cliff@v2
 
       - name: Generate release notes
-        if: steps.check-tag.outputs.created == 'true'
-        id: release-notes
         run: |
-          NOTES=$(git-cliff --latest --strip header 2>/dev/null || echo "Release ${{ steps.version.outputs.tag }}")
-          {
-            echo "notes<<EOF"
-            echo "$NOTES"
-            echo "EOF"
-          } >> "$GITHUB_OUTPUT"
+          git-cliff --current --strip header > "$RUNNER_TEMP/notes.md" || echo "Release $GITHUB_REF_NAME" > "$RUNNER_TEMP/notes.md"
 
       - name: Create GitHub Release
-        if: steps.check-tag.outputs.created == 'true'
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.version.outputs.tag }}
           name: ${{ steps.version.outputs.tag }}
-          body: ${{ steps.release-notes.outputs.notes }}
+          body_path: ${{ runner.temp }}/notes.md
 
   publish-crate:
     name: Publish to crates.io
-    needs: create-tag
-    if: needs.create-tag.outputs.created == 'true' && needs.create-tag.outputs.dry_run != 'true'
+    needs: release
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ needs.create-tag.outputs.tag }}
+          ref: ${{ github.sha }}
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -130,8 +76,7 @@ jobs:
 
   build:
     name: Build (${{ matrix.target }})
-    needs: create-tag
-    if: needs.create-tag.outputs.build == 'true'
+    needs: release
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -162,7 +107,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ needs.create-tag.outputs.dry_run == 'true' && github.sha || needs.create-tag.outputs.tag }}
+          ref: ${{ github.sha }}
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -203,8 +148,7 @@ jobs:
 
   build-lsp:
     name: Build LSP (${{ matrix.rid }})
-    needs: create-tag
-    if: needs.create-tag.outputs.build == 'true'
+    needs: release
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -228,7 +172,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ needs.create-tag.outputs.dry_run == 'true' && github.sha || needs.create-tag.outputs.tag }}
+          ref: ${{ github.sha }}
 
       - name: Setup .NET SDK 10
         uses: actions/setup-dotnet@v6
@@ -260,13 +204,12 @@ jobs:
 
   upload-release:
     name: Upload Release Assets
-    needs: [create-tag, build, build-lsp]
-    if: needs.create-tag.outputs.build == 'true'
+    needs: [release, build, build-lsp]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ needs.create-tag.outputs.dry_run == 'true' && github.sha || needs.create-tag.outputs.tag }}
+          ref: ${{ github.sha }}
 
       - name: Download all artifacts
         uses: actions/download-artifact@v8
@@ -275,8 +218,8 @@ jobs:
 
       - name: Generate managed binary manifests
         env:
-          TAG: ${{ needs.create-tag.outputs.tag }}
-          VERSION: ${{ needs.create-tag.outputs.version }}
+          TAG: ${{ needs.release.outputs.tag }}
+          VERSION: ${{ needs.release.outputs.version }}
           REPO: ${{ github.repository }}
         run: |
           generate_manifest() {
@@ -319,30 +262,18 @@ jobs:
       - name: Render Homebrew formula
         run: |
           scripts/release/render-homebrew-formula.sh \
-            "${{ needs.create-tag.outputs.version }}" \
+            "${{ needs.release.outputs.version }}" \
             release-assets/SHA256SUMS > unity-cli.rb
           ruby -c unity-cli.rb
           cat unity-cli.rb
 
-      - name: Upload dry-run assets
-        if: needs.create-tag.outputs.dry_run == 'true'
-        uses: actions/upload-artifact@v7
-        with:
-          name: release-dry-run
-          path: |
-            release-assets/
-            unity-cli.rb
-          retention-days: 7
-
       - name: Upload assets to GitHub Release
-        if: needs.create-tag.outputs.dry_run != 'true'
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: ${{ needs.create-tag.outputs.tag }}
+          tag_name: ${{ needs.release.outputs.tag }}
           files: release-assets/*
 
       - name: Upload Homebrew formula for tap update
-        if: needs.create-tag.outputs.dry_run != 'true'
         uses: actions/upload-artifact@v7
         with:
           name: homebrew-formula
@@ -351,8 +282,7 @@ jobs:
 
   update-homebrew-tap:
     name: Update Homebrew tap (akiojin/tap)
-    needs: [create-tag, upload-release]
-    if: needs.create-tag.outputs.created == 'true' && needs.create-tag.outputs.dry_run != 'true'
+    needs: [release, upload-release]
     runs-on: ubuntu-latest
     env:
       HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
@@ -370,7 +300,7 @@ jobs:
       - name: Push formula to akiojin/homebrew-tap
         if: env.HOMEBREW_TAP_TOKEN != ''
         env:
-          VERSION: ${{ needs.create-tag.outputs.version }}
+          VERSION: ${{ needs.release.outputs.version }}
         run: |
           git clone "https://x-access-token:${HOMEBREW_TAP_TOKEN}@github.com/akiojin/homebrew-tap.git" tap
           mkdir -p tap/Formula
@@ -388,8 +318,7 @@ jobs:
 
   update-winget:
     name: Submit winget manifest (akiojin.unity-cli)
-    needs: [create-tag, upload-release]
-    if: needs.create-tag.outputs.created == 'true' && needs.create-tag.outputs.dry_run != 'true'
+    needs: [release, upload-release]
     runs-on: windows-latest
     env:
       WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
@@ -403,7 +332,7 @@ jobs:
         uses: vedantmgoyal9/winget-releaser@v2
         with:
           identifier: akiojin.unity-cli
-          version: ${{ needs.create-tag.outputs.version }}
-          release-tag: ${{ needs.create-tag.outputs.tag }}
+          version: ${{ needs.release.outputs.version }}
+          release-tag: ${{ needs.release.outputs.tag }}
           installers-regex: 'unity-cli-win-x64\.exe$'
           token: ${{ secrets.WINGET_TOKEN }}

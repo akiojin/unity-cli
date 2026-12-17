@@ -11,6 +11,11 @@ spec.loader.exec_module(strip)
 
 
 class RuntimeStripVerifierTest(unittest.TestCase):
+    def test_all_build_combinations_and_release_after_positive_control(self):
+        cases = [(v["development"], v["define"], v["bridge"]) for v in strip.VARIANTS.values()]
+        self.assertEqual(cases[:2], [(True, True, True), (False, True, False)])
+        self.assertCountEqual(cases, [(dev, opt, dev and opt) for dev in (True, False) for opt in (True, False)])
+
     def make_build(self, root, backend, bridge):
         data = root / "StripProbe_Data"
         (data / "Managed").mkdir(parents=True)

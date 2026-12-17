@@ -24,6 +24,18 @@ https://github.com/akiojin/unity-cli.git?path=UnityCliBridge/Packages/unity-cli-
 - 型安全な値変換: Vector2/3、Color、Quaternion、enum などの Unity 型をサポート。
 - CLI/TCP コマンド向けに拡張可能なエディタハンドラ群。
 
+## プロジェクト設定
+
+接続先は **Project Settings → Unity CLI Bridge** で設定します。
+Unity は `unityHost` と `port` を `ProjectSettings/UnityCliBridgeSettings.asset` に保存します。
+
+廃止予定の `UnityCliBridgeSettings.Load()` は、明示的に呼び出すと従来どおり
+`ProjectSettings/UnityCliBridgeSettings.json` を読み込みます。CLI は
+`tokenBudget`、`searchDefaults`、`writePolicy`、`storePath` を参照しません。
+このファイルで CLI の書き込みを制限することはできません。
+`CSharpTextFilter` と `PathPolicy.IsAllowedWritePath` も廃止予定です。
+既存の JSON を削除する前に、独自の拡張から参照していないか確認してください。
+
 ## ディレクトリ構成
 
 - `Editor/`: CLI コマンドハンドラやエディタロジック。

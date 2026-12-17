@@ -800,37 +800,6 @@ namespace UnityCliBridge.Handlers
         }
         
         /// <summary>
-        /// Gets the current Game View resolution
-        /// </summary>
-        private static Vector2Int GetGameViewResolution()
-        {
-            var gameViewType = typeof(Editor).Assembly.GetType("UnityEditor.GameView");
-            var gameView = EditorWindow.GetWindow(gameViewType, false);
-            
-            if (gameView != null)
-            {
-                var prop = gameViewType.GetProperty("currentGameViewSize", 
-                    System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-                if (prop != null)
-                {
-                    var size = prop.GetValue(gameView);
-                    var widthProp = size.GetType().GetProperty("width");
-                    var heightProp = size.GetType().GetProperty("height");
-                    
-                    if (widthProp != null && heightProp != null)
-                    {
-                        int width = (int)widthProp.GetValue(size);
-                        int height = (int)heightProp.GetValue(size);
-                        return new Vector2Int(width, height);
-                    }
-                }
-            }
-            
-            // Default resolution
-            return new Vector2Int(1920, 1080);
-        }
-        
-        /// <summary>
         /// Analyzes dominant colors in the image
         /// </summary>
         private static object AnalyzeDominantColors(Texture2D texture)

@@ -7,6 +7,28 @@ using Xunit;
 public sealed class WorkspaceSymbolServiceTests
 {
     [Fact]
+    public async Task SingleFileReferencePageBoundsExtractionAndKeepsUnpagedResults()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var assets = root.CreateSubdirectory("Assets");
+            var source = "class C { void M() {\n" + string.Concat(Enumerable.Repeat("value++;\n", 2000)) + "} }\n";
+            await File.WriteAllTextAsync(Path.Combine(assets.FullName, "A#1.cs"), source);
+            var service = new LspWorkspaceSymbolService(root.FullName, new LspFileLockProvider());
+            var all = JsonSerializer.SerializeToElement(await service.ReferencesByNameAsync("value"));
+            var page = JsonSerializer.SerializeToElement(await service.ReferencesByNameAsync("value", pageSize: 1));
+            Assert.Equal(2000, all.GetArrayLength());
+            Assert.Equal(2, page.GetArrayLength());
+            Assert.Equal(all[0].GetRawText(), page[0].GetRawText());
+            var last = JsonSerializer.SerializeToElement(await service.ReferencesByNameAsync("value",
+                startAfter: "Assets/A#1.cs#1999", pageSize: 1));
+            Assert.Equal(all[1999].GetRawText(), Assert.Single(last.EnumerateArray()).GetRawText());
+        }
+        finally { root.Delete(true); }
+    }
+
+    [Fact]
     public async Task ReferenceUtf16Context()
     {
         var root = Directory.CreateTempSubdirectory();

@@ -27,10 +27,29 @@ namespace UnityCliBridge.Tests
                 var manifest = Path.Combine(data, "ScriptingAssemblies.json");
                 File.WriteAllText(manifest, "{\"names\":[\"UnityCliBridge.Runtime.dll\"]}");
                 Assert.Throws<InvalidOperationException>(() => PlayerBuildHandler.VerifyIosRuntime(root));
+                Assert.DoesNotThrow(() => PlayerBuildHandler.VerifyIosRuntime(root, false));
                 File.WriteAllText(manifest, "{\"names\":[\"UnityCliBridge.RuntimeBridge.dll\"]}");
                 Assert.DoesNotThrow(() => PlayerBuildHandler.VerifyIosRuntime(root));
+                Assert.Throws<InvalidOperationException>(() => PlayerBuildHandler.VerifyIosRuntime(root, false));
             }
             finally { Directory.Delete(root, true); }
+        }
+
+        [TestCase("assets/bin/Data/ScriptingAssemblies.json", true)]
+        [TestCase("base/assets/bin/Data/ScriptingAssemblies.json", false)]
+        public void AndroidManifestMustMatchBuildIntent(string path, bool included)
+        {
+            var output = Path.GetTempFileName();
+            try
+            {
+                using (var stream = File.Create(output))
+                using (var zip = new System.IO.Compression.ZipArchive(stream, System.IO.Compression.ZipArchiveMode.Create))
+                using (var writer = new StreamWriter(zip.CreateEntry(path).Open()))
+                    writer.Write(included ? "{\"names\":[\"UnityCliBridge.RuntimeBridge.dll\"]}" : "{\"names\":[\"UnityCliBridge.Runtime.dll\"]}");
+                Assert.DoesNotThrow(() => PlayerBuildHandler.VerifyAndroidRuntime(output, included));
+                Assert.Throws<InvalidOperationException>(() => PlayerBuildHandler.VerifyAndroidRuntime(output, !included));
+            }
+            finally { File.Delete(output); }
         }
 
         [TestCase("Unity-iPhone")]

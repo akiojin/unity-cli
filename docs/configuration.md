@@ -24,7 +24,9 @@ lockfile (see [Multiple Unity Instances](#multiple-unity-instances)). Set
 The default host is the IPv4 loopback literal `127.0.0.1`, not `localhost`. The
 Unity listener binds IPv4, while `localhost` resolves to `::1` first on Windows,
 which adds about 2 seconds to every new connection. If you set the Unity-side
-host to `::1` or `::`, set `UNITY_CLI_HOST=::1`.
+host to `::1` or `::`, set `UNITY_CLI_HOST=::1`. Running Editors are still
+found through their lockfiles, which record `::1` for an IPv6 listener:
+`UNITY_CLI_HOST` without `UNITY_CLI_PORT` does not select an Editor.
 
 ## Authentication
 
@@ -119,7 +121,11 @@ Commands pick the target Editor in this order:
 3. the Editor chosen with `instances set-active`
 4. the deepest project containing the current directory
 5. the only running Editor
-6. `127.0.0.1:6400` when no lockfile exists (Bridge versions without lockfiles)
+6. `127.0.0.1:6400` when no lockfile exists (Bridge versions without lockfiles);
+   `UNITY_CLI_HOST` replaces the host
+
+`UNITY_CLI_HOST` without `UNITY_CLI_PORT` does not skip steps 2–5. `--host`
+alone still does.
 
 If several Editors are running and none of these selects one, the command fails
 before contacting any Editor with `AMBIGUOUS_EDITOR` (exit code 6) and lists the
@@ -188,6 +194,8 @@ Unity 側の待受設定は `Edit -> Project Settings -> Unity CLI Bridge` に�
 です。Unity 側リスナーは IPv4 で待ち受けますが、Windows では `localhost` が先に
 `::1` へ解決され、新しい接続ごとに約2秒の遅延が発生するためです。Unity 側ホストを
 `::1` または `::` に設定した場合は `UNITY_CLI_HOST=::1` を指定してください。
+起動中の Editor はこの場合も lockfile から見つかります（IPv6 リスナーの lockfile には
+`::1` が記録されます）。`UNITY_CLI_PORT` を伴わない `UNITY_CLI_HOST` は Editor を選択しません。
 
 ### 認証
 
@@ -278,7 +286,11 @@ heartbeat が入ります。ドメインリロード中は状態 `reloading` で
 3. `instances set-active` で選択した Editor
 4. カレントディレクトリを含む最も深いプロジェクト
 5. 起動中の Editor が 1 つだけならその Editor
-6. lockfile が 1 つも無い場合は `127.0.0.1:6400`（lockfile 非対応の Bridge 向け）
+6. lockfile が 1 つも無い場合は `127.0.0.1:6400`（lockfile 非対応の Bridge 向け）。
+   ホストは `UNITY_CLI_HOST` で置き換わる
+
+`UNITY_CLI_PORT` を伴わない `UNITY_CLI_HOST` では 2〜5 は省略されません。`--host` のみの
+指定では従来どおり省略されます。
 
 複数の Editor が起動していてどれにも決まらない場合、どの Editor にも接続せずに
 `AMBIGUOUS_EDITOR`（終了コード 6）で失敗し、候補（`projectPath`、`port`、`pid` など）を

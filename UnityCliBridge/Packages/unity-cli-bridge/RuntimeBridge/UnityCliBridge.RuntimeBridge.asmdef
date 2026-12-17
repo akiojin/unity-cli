@@ -14,7 +14,7 @@
     "autoReferenced": true,
     "defineConstraints": [
         "UNITY_CLI_RUNTIME",
-        "DEVELOPMENT_BUILD || UNITY_EDITOR"
+        "DEVELOPMENT_BUILD || UNITY_EDITOR || UNITY_CLI_DEVELOPMENT_PLAYER"
     ],
     "versionDefines": [],
     "noEngineReferences": false

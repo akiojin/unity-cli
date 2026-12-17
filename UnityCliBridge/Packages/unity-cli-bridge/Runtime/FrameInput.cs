@@ -1,4 +1,9 @@
-#if UNITY_EDITOR || (DEVELOPMENT_BUILD && UNITY_CLI_RUNTIME)
+#pragma warning disable UAC0009 // Unity 6 still supplies the per-build symbol.
+#if !UNITY_7000_0_OR_NEWER && DEVELOPMENT_BUILD
+#define UNITY_CLI_DEVELOPMENT_PLAYER
+#endif
+#pragma warning restore UAC0009
+#if UNITY_EDITOR || (UNITY_CLI_DEVELOPMENT_PLAYER && UNITY_CLI_RUNTIME)
 using System;
 using System.Collections.Generic;
 using System.Linq;

@@ -25,10 +25,14 @@
   - `dotnet test lsp/Server.Tests.csproj`
   - `cargo llvm-cov` (Rust coverage gate, line >= 90%)
   - `dotnet test ... /p:CollectCoverage=true` (LSP coverage gate, line >= 90%)
+- `version-release.yml`
+  - takes a manual bump and performance gate attestation
+  - pushes the release commit to `develop` and its tag together, then enables
+    auto-merge on the sync PR to `main`. See [RELEASE.md](../../RELEASE.md).
 - `release.yml`
-  - runs after `chore(release):` pushes to `main` or manual dispatch
-  - creates the release tag, builds release binaries for Linux/macOS/Windows
-  - publishes GitHub Release assets
+  - runs on stable `vX.Y.Z` tag pushes, excluding RC tags
+  - verifies the Cargo and package versions, builds binaries for Linux/macOS/Windows
+    and publishes the crate, GitHub Release assets and configured package updates
 - `release-rc.yml`
   - runs on every push to `develop` (and on manual dispatch from `develop`)
   - builds the same binaries, manifests and `SHA256SUMS` as `release.yml` and

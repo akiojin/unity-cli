@@ -56,7 +56,8 @@ impl ResolvedEndpoint {
 }
 
 /// Resolves the Unity endpoint for a command. Precedence:
-/// 1. explicit port (`--port` / `UNITY_CLI_PORT`), then explicit host alone
+/// 1. explicit port (`--port` / `UNITY_CLI_PORT`), then `--host` alone
+///    (`UNITY_CLI_HOST` alone only sets the host of the default in step 6)
 /// 2. project path (`--project-path` / `UNITY_PROJECT_ROOT`) via lockfiles
 /// 3. the `instances set-active` selection
 /// 4. the deepest running project containing the current directory
@@ -286,17 +287,22 @@ fn resolve_endpoint_with(
     }
 }
 
-/// `--port` / `UNITY_CLI_PORT` (with an optional host), or a host alone on the
-/// default port.
+/// `--port` / `UNITY_CLI_PORT` (with `--host` or `UNITY_CLI_HOST`), or `--host`
+/// alone on the default port.
+///
+/// `UNITY_CLI_HOST` on its own is not an explicit endpoint: it only replaces
+/// the host of the default endpoint. A host set once in the environment (for
+/// example the documented default `127.0.0.1`, or `::1`) must not pin every
+/// command to port 6400 and silently bypass `--project-path`, the cwd and
+/// `instances set-active`.
 pub(crate) fn explicit_endpoint(
     host_override: Option<String>,
     port_override: Option<u16>,
 ) -> Option<ResolvedEndpoint> {
-    let host = host_override
-        .map(|value| value.trim().to_string())
-        .or_else(|| crate::core::config::read_env(&["UNITY_CLI_HOST"]));
+    let host = host_override.map(|value| value.trim().to_string());
     let port = port_override.or_else(|| crate::core::config::read_env_u16("UNITY_CLI_PORT"));
     match (host, port) {
+        // default_host() reads UNITY_CLI_HOST, so it still pairs with a port.
         (host, Some(port)) => Some(ResolvedEndpoint::new(
             host.unwrap_or_else(default_host),
             port,
@@ -423,6 +429,84 @@ mod tests {
         let value = resolve_endpoint(None, None, None).expect("endpoint should resolve");
         assert_eq!(value.host, "env-host");
         assert_eq!(value.port, 7777);
+    }
+
+    #[test]
+    fn host_env_alone_keeps_project_path_selection() {
+        let env = Isolated::new();
+        let (a, b) = (env.project("A"), env.project("B"));
+        env.lock(&a, 6400);
+        env.lock(&b, 6401);
+        std::env::set_var("UNITY_CLI_HOST", "127.0.0.1");
+
+        let value =
+            resolve_endpoint_with(None, None, Some(b), &env.editors(), Some(env.dir.path()))
+                .unwrap();
+
+        assert_eq!(value.port, 6401);
+    }
+
+    #[test]
+    fn host_env_alone_keeps_project_root_and_cwd_selection() {
+        let env = Isolated::new();
+        let (a, b) = (env.project("A"), env.project("B"));
+        env.lock(&a, 6400);
+        env.lock(&b, 6401);
+        std::env::set_var("UNITY_CLI_HOST", "127.0.0.1");
+
+        let from_cwd =
+            resolve_endpoint_with(None, None, None, &env.editors(), Some(&b.join("Assets")))
+                .unwrap();
+        std::env::set_var("UNITY_PROJECT_ROOT", &b);
+        let from_root =
+            resolve_endpoint_with(None, None, None, &env.editors(), Some(env.dir.path())).unwrap();
+
+        assert_eq!(from_cwd.port, 6401);
+        assert_eq!(from_root.port, 6401);
+    }
+
+    #[test]
+    fn host_env_alone_is_the_host_of_the_default_endpoint() {
+        let env = Isolated::new();
+        std::env::set_var("UNITY_CLI_HOST", "::1");
+
+        let value = resolve_endpoint_with(None, None, None, &[], Some(env.dir.path())).unwrap();
+
+        assert_eq!((value.host.as_str(), value.port), ("::1", 6400));
+    }
+
+    #[test]
+    fn host_flag_alone_still_selects_the_default_port() {
+        let env = Isolated::new();
+        let (a, b) = (env.project("A"), env.project("B"));
+        env.lock(&a, 6400);
+        env.lock(&b, 6401);
+
+        let value = resolve_endpoint_with(
+            Some("cli-host".to_string()),
+            None,
+            Some(b),
+            &env.editors(),
+            None,
+        )
+        .unwrap();
+
+        assert_eq!((value.host.as_str(), value.port), ("cli-host", 6400));
+    }
+
+    #[test]
+    fn host_env_alone_is_not_an_explicit_endpoint() {
+        let _env = Isolated::new();
+        // Not the default host, so a fallback to the hardcoded loopback address
+        // fails the explicit-port assertion below.
+        std::env::set_var("UNITY_CLI_HOST", "env.test");
+
+        assert!(super::explicit_endpoint(None, None).is_none());
+        let with_port = super::explicit_endpoint(None, Some(7000)).unwrap();
+        assert_eq!(
+            (with_port.host.as_str(), with_port.port),
+            ("env.test", 7000)
+        );
     }
 
     #[test]

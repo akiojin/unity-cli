@@ -282,13 +282,33 @@ namespace UnityCliBridge.Handlers
             }
         }
 
-        internal static void VerifyIosRuntime(string export)
+        internal static void VerifyIosRuntime(string export, bool expected = true)
         {
             var manifest = Path.Combine(export, "Data", "ScriptingAssemblies.json");
-            if (!File.Exists(manifest) ||
-                !(JObject.Parse(File.ReadAllText(manifest))["names"] is JArray names) ||
-                !names.Values<string>().Contains("UnityCliBridge.RuntimeBridge.dll"))
-                throw new InvalidOperationException("The iOS export lacks the runtime bridge assembly. Check UNITY_CLI_RUNTIME and DEVELOPMENT_BUILD in the Player compilation.");
+            if (!File.Exists(manifest)) throw new InvalidOperationException("Missing iOS ScriptingAssemblies.json.");
+            VerifyRuntimeManifest(File.ReadAllText(manifest), expected);
+        }
+
+        internal static void VerifyAndroidRuntime(string output, bool expected)
+        {
+            using (var zip = System.IO.Compression.ZipFile.OpenRead(output))
+            {
+                var entry = zip.GetEntry("assets/bin/Data/ScriptingAssemblies.json")
+                    ?? zip.GetEntry("base/assets/bin/Data/ScriptingAssemblies.json");
+                if (entry == null) throw new InvalidOperationException("Missing Android ScriptingAssemblies.json.");
+                using (var reader = new StreamReader(entry.Open()))
+                    VerifyRuntimeManifest(reader.ReadToEnd(), expected);
+            }
+        }
+
+        private static void VerifyRuntimeManifest(string json, bool expected)
+        {
+            if (!(JObject.Parse(json)["names"] is JArray names))
+                throw new InvalidOperationException("Invalid Player assembly manifest.");
+            if (names.Values<string>().Contains("UnityCliBridge.RuntimeBridge.dll") != expected)
+                throw new InvalidOperationException(expected
+                    ? "The Player lacks the runtime bridge assembly. Check the Development Build and UNITY_CLI_RUNTIME settings."
+                    : "Unexpected runtime bridge assembly in a Player without Development Build and opt-in.");
         }
 
         internal static string IosScheme(string export)
@@ -365,6 +385,11 @@ namespace UnityCliBridge.Handlers
                         EditorUserBuildSettings.exportAsGoogleAndroidProject = false;
                         EditorUserBuildSettings.buildAppBundle = output.EndsWith(".aab", StringComparison.OrdinalIgnoreCase);
                     }
+#if UNITY_7000_0_OR_NEWER
+                    var namedTarget = UnityEditor.Build.NamedBuildTarget.FromBuildTargetGroup(BuildPipeline.GetBuildTargetGroup(options.target));
+                    options.extraScriptingDefines = RuntimeBuildStamp.PlayerDefines(
+                        PlayerSettings.GetScriptingDefineSymbols(namedTarget), options.options, options.extraScriptingDefines);
+#endif
                     report = BuildPipeline.BuildPlayer(options);
                 }
                 finally
@@ -403,7 +428,7 @@ namespace UnityCliBridge.Handlers
                     if (record == null && RuntimeBuildStamp.IncludesRuntime(
                         PlayerSettings.GetScriptingDefineSymbols(UnityEditor.Build.NamedBuildTarget.iOS), options.options))
                         throw new InvalidOperationException("Missing iOS runtime build stamp.");
-                    if (record != null) VerifyIosRuntime(options.locationPathName);
+                    VerifyIosRuntime(options.locationPathName, record != null);
                     SignIos(options.locationPathName, output, PlayerSettings.iOS.appleDeveloperTeamID);
                     job["artifacts"] = new JArray(Path.Combine(output, "Info.plist"), Path.Combine(output, "embedded.mobileprovision"));
                     job["durationSeconds"] = (DateTime.UtcNow - start).TotalSeconds;
@@ -417,6 +442,7 @@ namespace UnityCliBridge.Handlers
                     if (record == null && RuntimeBuildStamp.IncludesRuntime(
                         PlayerSettings.GetScriptingDefineSymbols(UnityEditor.Build.NamedBuildTarget.Android), options.options))
                         throw new InvalidOperationException("Missing Android runtime build stamp.");
+                    VerifyAndroidRuntime(output, record != null);
                     job["artifacts"] = new JArray(output);
                     RuntimeBuildStamp.PublishDeviceBuild(record);
                 }

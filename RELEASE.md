@@ -8,70 +8,52 @@ the accompanying frontmost eval gate. Follow the commands and evidence checklist
 in [Benchmark Policy](docs/development.md#benchmark-policy). Do not substitute
 unit tests or a PASS from before the last product/benchmark change.
 
-Then run the publish script from the repository root:
+Run **Actions → Version Release → Run workflow** once. Select `develop`,
+choose `patch`, `minor` or `major`, and fill in `perf_gate` with the PASS
+evidence, including the command, Unity versions, counts and log summary.
+The workflow copies the attestation to the sync PR. It does not run the Editor matrix.
+
+For the same dispatch from an authenticated shell, export the evidence as
+`PERF_GATE` and run `./scripts/publish.sh patch`. Use only one entrypoint.
+To preview the next version locally without writing files, creating a tag or dispatching a run,
+fetch the tags in an up-to-date checkout and run:
 
 ```bash
-./scripts/publish.sh patch
+node scripts/release/update-versions.mjs --bump patch --dry-run
 ```
 
-`scripts/publish.sh` is the release entrypoint. It:
+## Workflow setup
 
-1. Verifies the working tree is clean
-2. Bumps the workspace version with `npm version <major|minor|patch>`
-3. Syncs the Cargo crate, Unity package, and LSP versions
-4. Runs `cargo test`, `dotnet test lsp/Server.Tests.csproj` on .NET 10, and `cargo publish --dry-run`
-5. Commits the version sync, creates `vX.Y.Z`, and runs `cargo publish`
-6. Pushes the release commit and tag
-
-After the push, GitHub Actions `release.yml` builds the release binaries, generates managed-binary manifests, and uploads the GitHub Release assets.
-
-## Tag Convention
-
-All release tags use the format `vX.Y.Z` (for example `v0.2.3`).
-
-Release candidates use `vX.Y.Z-rc.N` and are created only by `release-rc.yml`
-(see below). They are prereleases, not releases: changelog tooling and the
-previous-tag lookup in `/release` skip them.
+- Before the first dispatch, land the workflow on the default branch (`main`)
+  through a `develop` to `main` PR. This sync does not publish a release.
+- The repository secret `PERSONAL_ACCESS_TOKEN` must allow direct pushes to
+  protected `develop`, tag creation, PR management and auto-merge. Its pushes
+  trigger both downstream workflows. Keep repository auto-merge enabled.
+- Configure `CARGO_REGISTRY_TOKEN` for crates.io. Homebrew and winget use
+  `HOMEBREW_TAP_TOKEN` and `WINGET_TOKEN` respectively when available.
 
 ## Release Workflow Details
 
-### `scripts/publish.sh`
+### `.github/workflows/version-release.yml`
 
-Usage:
+The workflow reads the current version from `Cargo.toml` on `develop` and
+rejects a duplicate stable tag. It includes the history of `main` in the release
+commit only if that leaves the tested source unchanged. If a merge would change
+files, reconcile the branches and repeat the performance gate before retrying.
 
-```bash
-./scripts/publish.sh <major|minor|patch> [--tags-only|--no-push] [--remote <name>]
-```
-
-Checks performed before publish:
-
-| Step | Description                                                   |
-| ---- | ------------------------------------------------------------- |
-| 1    | Git working tree is clean (no uncommitted or untracked files) |
-| 2    | `node` is available for the version bump                      |
-| 3    | `cargo test` passes                                           |
-| 4    | `dotnet test lsp/Server.Tests.csproj` passes                  |
-| 5    | `cargo publish --dry-run` succeeds                            |
-| 6    | `cargo publish` succeeds                                      |
-
-The script then creates the annotated tag `vX.Y.Z` and pushes the commit and tag to the selected remote.
+The release script updates Cargo and its lockfile, both package manifests and
+the installer pins in all seven READMEs. It prepends git-cliff notes since the
+previous stable version to `CHANGELOG.md`. An atomic push sends the
+`chore(release): vX.Y.Z` commit to `develop` and its annotated tag together.
+The last job creates or updates the `develop` to `main` PR and enables auto-merge.
 
 ### `.github/workflows/release.yml`
 
-Triggered by:
-
-- Pushes to `main` whose commit message contains `chore(release):`
-- Manual dispatch from the GitHub Actions UI
-
-Jobs:
-
-| Job                            | Description                                                                                                   |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------- |
-| `create-tag`                   | Creates the release tag if it does not exist yet                                                              |
-| `build`                        | Matrix build for `unity-cli` release binaries                                                                 |
-| `build-lsp`                    | Matrix build for the bundled C# LSP binaries                                                                  |
-| `upload-release` manifest step | Generates `unity-cli-manifest.json` and `csharp-lsp-manifest.json` with RID-specific URLs and SHA-256 digests |
-| `upload-release`               | Uploads all built artifacts to the GitHub Release                                                             |
+Pushing a stable `vX.Y.Z` tag starts publication. The workflow verifies the
+tag against Cargo and both package manifests, including the OpenUPM bridge,
+and runs skill lint with the locked dependencies. It publishes to crates.io,
+builds the CLI and LSP binaries, uploads manifests and SHA256SUMS to GitHub
+Releases, and updates the configured package channels. RC tags are excluded.
 
 Release artifacts include:
 
@@ -136,64 +118,16 @@ keep it). To return to the stable release, run the installer without
 published before this flow existed (up to `v0.21.1-rc.5`) report the stable
 version and have the stable bridge version in their tag.
 
-## Step-by-Step Release Checklist
+## Verification and recovery
 
-1. Ensure the release changes are merged and the working tree is clean
-2. Run the [performance matrix](docs/development.md#benchmark-policy) and require
-   both versions and both focus conditions to PASS with the 20% regression threshold. Record commands, versions,
-   pass/fail counts and log summaries in the release PR.
-3. Run:
+1. Check that the release commit and tag point to the same revision and that
+   both Release and Release Candidate started.
+2. Verify the [Release workflow](../../actions/workflows/release.yml), the
+   [GitHub Release](../../releases) assets and the version on crates.io.
+3. Check the sync PR and its auto-merge status. Merging it does not publish again.
 
-   ```bash
-   ./scripts/publish.sh patch
-   ```
-
-4. Verify the [Release workflow](../../actions/workflows/release.yml) succeeds
-5. Verify the crate appears on crates.io
-6. Verify the [GitHub Release](../../releases) page contains the expected assets
-
-## Troubleshooting
-
-### `publish.sh` fails with "working tree is not clean"
-
-Commit or remove the pending changes, then rerun:
-
-```bash
-git status --short
-./scripts/publish.sh patch
-```
-
-### `publish.sh` fails with `dotnet test`
-
-Install the required .NET SDK and rerun:
-
-```bash
-dotnet --info
-./scripts/publish.sh patch
-```
-
-### `cargo publish` fails with authentication error
-
-Log in to crates.io on the release machine:
-
-```bash
-cargo login
-./scripts/publish.sh patch
-```
-
-### GitHub Actions release workflow fails
-
-- Check the [Actions tab](../../actions/workflows/release.yml) for logs
-- Re-run the failed workflow from GitHub Actions after fixing the issue
-- If assets are missing, verify the release tag exists on the remote
-
-### Tag already exists
-
-If the release tag was created locally but not pushed successfully:
-
-```bash
-git tag -d vX.Y.Z
-./scripts/publish.sh patch
-```
-
-If the crate was already published to crates.io, you must bump the version before retrying.
+After the atomic push, retry only failed jobs. For a failed sync retry
+`sync-main` in Version Release. For failed builds or publication retry the
+failed jobs in Release after resolving their cause. Check crates.io before
+retrying a publish. A new Version Release run increments the version again.
+Never move an existing release tag.
