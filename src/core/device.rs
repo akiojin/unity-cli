@@ -635,8 +635,14 @@ mod tests {
         let dir = tmp.path().join("devices");
         let mut entry = Entry::new("ABC-123", &b.metadata);
         entry.observe(Reason::Pong);
+        let last_seen = entry.last_seen_at.expect("Pong should set last_seen_at");
         entry.save(&dir).unwrap();
         let previous = read_entries(&dir).unwrap().pop().unwrap();
+        let saved = previous
+            .last_seen_at
+            .expect("save should preserve last_seen_at");
+        // Allow up to one microsecond of rounding only on the JSON round trip.
+        assert!((saved - last_seen).abs() <= 1e-6, "{saved} vs {last_seen}");
         entry.refresh_presence(&[Phone {
             id: 1,
             serial: "abc123".into(),
@@ -647,7 +653,7 @@ mod tests {
         assert_eq!(entry.reason, Reason::Disconnected);
         entry.observe(Reason::Timeout);
         entry.save(&dir).unwrap();
-        assert_eq!(entry.last_seen_at, previous.last_seen_at);
+        assert_eq!(entry.last_seen_at, Some(last_seen));
         let data = std::fs::read_to_string(dir.join("ABC-123.json")).unwrap();
         assert!(!data.contains("authToken") && !data.contains("do-not-print"));
         assert!(data.contains("unresponsive"));
