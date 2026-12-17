@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Reflection;
 using Newtonsoft.Json.Linq;
 using NUnit.Framework;
@@ -95,6 +96,80 @@ namespace UnityCliBridge.Tests
             var result = Call("Evaluate", new JObject { ["code"] = "missingSymbol" });
             Assert.That((string)result["state"], Is.EqualTo("compile_error"));
             Assert.That((int)result["diagnostics"][0]["line"], Is.EqualTo(1));
+        }
+
+        [Test]
+        public void StatementsEndingInReturnReportNoWrapperWarning()
+        {
+            var result = Call("Evaluate", new JObject { ["code"] = Unique("return 1;"), ["mode"] = "statements" });
+            Assert.That((string)result["state"], Is.EqualTo("completed"), result.ToString());
+            Assert.That((JArray)result["diagnostics"], Is.Empty, result.ToString());
+        }
+
+        [Test]
+        public void UnreachableCodeInsideTheSnippetIsStillReported()
+        {
+            var result = Call("Evaluate", new JObject { ["code"] = Unique("return 1;\nDebug.Log(\"never\");"), ["mode"] = "statements" });
+            Assert.That((string)result["state"], Is.EqualTo("completed"), result.ToString());
+            var warning = (JObject)((JArray)result["diagnostics"]).Single(d => (string)d["id"] == "CS0162");
+            Assert.That((int)warning["line"], Is.EqualTo(2));
+        }
+
+        [TestCase("typeof(Object).FullName", "UnityEngine.Object")]
+        [TestCase("typeof(Random).FullName", "UnityEngine.Random")]
+        [TestCase("Object.FindObjectsByType<Camera>(FindObjectsSortMode.None).GetType().FullName", "UnityEngine.Camera[]")]
+        public void AmbiguousUnityNamesResolveToUnityEngine(string code, string expected)
+        {
+            var result = Call("Evaluate", new JObject { ["code"] = Unique(code) });
+            Assert.That((string)result["state"], Is.EqualTo("completed"), result.ToString());
+            Assert.That((string)result["value"], Is.EqualTo(expected));
+        }
+
+        // Builds a fixture assembly on disk with Roslyn (through eval, as the test assembly does not reference Roslyn).
+        // It is only ever passed to EvalCompiler.CompileOnly as a reference, never loaded, so its global types stay out of the domain.
+        private static string BuildFixture(string source)
+        {
+            var name = "EvalFixture" + Guid.NewGuid().ToString("N");
+            var path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), name + ".dll");
+            var build = Call("Evaluate", new JObject { ["mode"] = "statements", ["code"] =
+                "var tree = Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(@\"" + source.Replace("\"", "\"\"") + "\");" +
+                "var refs = new[] { Microsoft.CodeAnalysis.MetadataReference.CreateFromFile(typeof(object).Assembly.Location) };" +
+                "var options = new Microsoft.CodeAnalysis.CSharp.CSharpCompilationOptions(Microsoft.CodeAnalysis.OutputKind.DynamicallyLinkedLibrary);" +
+                "using (var file = System.IO.File.Create(@\"" + path + "\")) {" +
+                "var emit = Microsoft.CodeAnalysis.CSharp.CSharpCompilation.Create(\"" + name + "\", new[] { tree }, refs, options).Emit(file);" +
+                "return emit.Success; }" });
+            Assert.That((bool)build["value"], Is.True, build.ToString());
+            return path;
+        }
+
+        private static JObject CompileOnly(string code, string mode, params string[] references) =>
+            UnityCliBridge.Evaluation.EvalCompiler.CompileOnly(code, mode, references);
+
+        [TestCase("Random", "public static class Random { public static int Roll() => 3; }", "Random.Roll()", "UnityEngine.Random.Range(0, 10)", "Object")]
+        [TestCase("Object", "public static class Object { public static int Tag => 7; }", "Object.Tag", "UnityEngine.Object.FindObjectsByType<Camera>(FindObjectsSortMode.None)", "Random")]
+        public void ProjectGlobalTypeKeepsPrecedenceOverUnityAlias(string name, string fixture, string projectCall, string explicitUnityCall, string otherAlias)
+        {
+            var path = BuildFixture(fixture);
+            try
+            {
+                foreach (var (code, mode) in new[] { (projectCall, "expression"), ("return " + projectCall + ";", "statements"), ("global::" + projectCall, "expression"), (explicitUnityCall, "expression") })
+                {
+                    var result = CompileOnly(code, mode, path);
+                    Assert.That((bool)result["success"], Is.True, code + " / " + mode + ": " + result);
+                    Assert.That((string)result["usings"], Does.Not.Contain("using " + name + " ="), result.ToString());
+                    Assert.That((string)result["usings"], Does.Contain("using " + otherAlias + " = UnityEngine." + otherAlias + ";"), result.ToString());
+                }
+            }
+            finally { try { System.IO.File.Delete(path); } catch (System.IO.IOException) { } catch (UnauthorizedAccessException) { } }
+        }
+
+        [TestCase("Random.Range(0, 10)")]
+        [TestCase("Object.FindObjectsByType<Camera>(FindObjectsSortMode.None)")]
+        public void WithoutAConflictingGlobalTypeTheAliasApplies(string code)
+        {
+            var result = CompileOnly(code, "expression");
+            Assert.That((bool)result["success"], Is.True, result.ToString());
+            Assert.That((string)result["usings"], Does.Contain("using Object = UnityEngine.Object; using Random = UnityEngine.Random;"));
         }
 
         [Test]
