@@ -497,13 +497,15 @@ mod tests {
     #[test]
     fn host_env_alone_is_not_an_explicit_endpoint() {
         let _env = Isolated::new();
-        std::env::set_var("UNITY_CLI_HOST", "127.0.0.1");
+        // Not the default host, so a fallback to the hardcoded loopback address
+        // fails the explicit-port assertion below.
+        std::env::set_var("UNITY_CLI_HOST", "env.test");
 
         assert!(super::explicit_endpoint(None, None).is_none());
         let with_port = super::explicit_endpoint(None, Some(7000)).unwrap();
         assert_eq!(
             (with_port.host.as_str(), with_port.port),
-            ("127.0.0.1", 7000)
+            ("env.test", 7000)
         );
     }
 
