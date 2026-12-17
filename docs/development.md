@@ -934,7 +934,7 @@ Current thresholds:
 
 ## Release Flow
 
-1. Run `./scripts/publish.sh <major|minor|patch>`
+1. Dispatch Version Release with `bump` and `perf_gate` after the performance matrix passes
 2. Confirm the new `vX.Y.Z` tag was pushed
 3. Verify `.github/workflows/release.yml` uploaded the release binaries
 4. Verify the crate is available on crates.io
@@ -1549,7 +1549,7 @@ cargo run -- skills lint --severity error
 
 ## リリースフロー
 
-1. `./scripts/publish.sh <major|minor|patch>` を実行
+1. 性能ゲートの合格後に `bump` と `perf_gate` を指定して Version Release を実行
 2. 新しい `vX.Y.Z` タグが push されたことを確認
 3. `.github/workflows/release.yml` でバイナリが公開されたことを確認
 4. crates.io で crate が公開されたことを確認
