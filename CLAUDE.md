@@ -105,10 +105,9 @@ dotnet test lsp/Server.Tests.csproj
 
 ## リリース
 
-- リリース実行: `./scripts/publish.sh <major|minor|patch>`
-- タグ: `vX.Y.Z`
-- GitHub Actions: `.github/workflows/release.yml`
-- crates.io 公開: `scripts/publish.sh` が `cargo publish` を実行
+- 性能ゲートの合格後、`version-release.yml` に `bump` と `perf_gate` を指定して一度だけ実行する（[RELEASE.md](RELEASE.md)）。
+- 正式タグ `vX.Y.Z` の push で `release.yml` が crates.io と GitHub Releases に公開する。
+- `develop` から `main` への同期 PR は `version-release.yml` が作成し、auto-merge を有効化する。
 
 ## 主要ディレクトリ
 

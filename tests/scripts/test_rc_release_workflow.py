@@ -1,8 +1,8 @@
 """Release-candidate workflow contract.
 
 `release-rc.yml` publishes a GitHub prerelease for every push to `develop`.
-It duplicates the build jobs of `release.yml` on purpose (the stable release
-flow stays untouched), so these tests keep the two in step and keep the RC path
+It duplicates the build jobs of `release.yml` on purpose, so these tests
+keep the two in step and keep the RC path
 away from everything that only a stable release may do.
 """
 
@@ -68,10 +68,54 @@ class RcWorkflowTriggerTest(unittest.TestCase):
         # A manual run from another branch must not publish an RC.
         self.assertIn("github.ref == 'refs/heads/develop'", self.rc['jobs']['prepare']['if'])
 
-    def test_stable_release_triggers_are_untouched(self):
+    def test_only_stable_tag_pushes_publish_releases(self):
         on = triggers(self.release)
-        self.assertEqual(on['push']['branches'], ['main'])
-        self.assertEqual(set(on), {'push', 'workflow_dispatch'})
+        self.assertEqual(on, {'push': {'tags': ['v*', '!v*-rc.*']}})
+        runs = '\n'.join(s.get('run', '') for job in self.release['jobs'].values()
+                         for s in job['steps'])
+        self.assertNotIn('git tag ', runs)
+        self.assertNotRegex(runs, r'git push [^\n]*(?:refs/tags|TAG|--tags)')
+        self.assertIn('--check-tag', runs)
+
+    def test_version_dispatch_gates_push_and_syncs_main(self):
+        workflow = load('version-release.yml')
+        self.assertEqual(set(triggers(workflow)), {'workflow_dispatch'})
+        inputs = triggers(workflow)['workflow_dispatch']['inputs']
+        self.assertEqual(inputs['bump']['options'], ['patch', 'minor', 'major'])
+        self.assertEqual(inputs['bump']['type'], 'choice')
+        self.assertIs(inputs['perf_gate']['required'], True)
+        self.assertEqual(workflow['concurrency'], {'group': 'version-release', 'cancel-in-progress': False})
+        jobs = workflow['jobs']
+        runs = '\n'.join(s.get('run', '') for s in jobs['version']['steps'])
+        self.assertLess(runs.index('PERF_GATE'), runs.index('update-versions.mjs'))
+        self.assertLess(runs.index('update-versions.mjs'), runs.index('git push --atomic'))
+        self.assertIn('HEAD:refs/heads/develop', runs)
+        self.assertEqual(jobs['sync-main']['needs'], 'version')
+        sync = '\n'.join(s.get('run', '') for s in jobs['sync-main']['steps'])
+        self.assertIn('--base main --head develop', sync)
+        self.assertIn('--auto --merge', sync)
+
+    def test_performance_gate_must_contain_non_whitespace(self):
+        version = load('version-release.yml')['jobs']['version']
+        check = step(version, 'Require performance gate attestation')
+        for text, passes in [('', False), ('  \t', False), ('PASS (matrix)', True)]:
+            with self.subTest(text=text):
+                result = subprocess.run([find_bash(), '-c', check['run']],
+                                        env={**os.environ, 'PERF_GATE': text}, capture_output=True)
+                self.assertEqual(result.returncode == 0, passes)
+
+    def test_release_push_uses_a_token_that_triggers_both_workflows(self):
+        jobs = load('version-release.yml')['jobs']
+        version = jobs['version']
+        checkout = next(s for s in version['steps'] if s.get('uses', '').startswith('actions/checkout@'))
+        self.assertEqual(checkout['with']['ref'], 'develop')
+        self.assertEqual(checkout['with']['fetch-depth'], 0)
+        self.assertFalse(checkout['with']['persist-credentials'])
+        push = step(version, 'Push develop and release tag together')
+        self.assertEqual(push['env']['GH_TOKEN'], '${{ secrets.PERSONAL_ACCESS_TOKEN }}')
+        self.assertIn('gh auth setup-git', push['run'])
+        self.assertIn('refs/tags/$TAG', push['run'])
+        self.assertNotIn('--force', push['run'])
 
     def test_is_a_separate_workflow_from_release(self):
         # published-install.yml runs after the workflow named `Release`; an RC
