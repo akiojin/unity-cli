@@ -11,6 +11,19 @@ It is the successor to [`unity-mcp-server`](https://github.com/akiojin/unity-mcp
 - Access 144 runtime Unity Tool APIs and 11 Reference Cache tools across scene, asset, code, test, UI, and editor domains.
 - Run as a single binary with fast startup and low overhead.
 
+## How unity-cli compares
+
+Skills and prompt packs hand an AI knowledge and procedures. unity-cli is the
+executable tool surface the AI drives — and it bundles its own skills on top.
+
+| | AI skills / prompt packs | unity-cli |
+| --- | --- | --- |
+| Form | Knowledge and procedures for the AI | A native CLI the AI executes |
+| Editor control | Needs a separate tool to act | 144 typed tools built in |
+| Verification | Judge from what the AI reports | Builds, tests, frame traces and device runs with measured results |
+| Built games and devices | Out of scope | Players and iOS/Android devices over USB |
+| Skills | The product itself | 23 skills bundled, on top of the tools |
+
 ## Features added since v0.13
 
 The [executable tool examples](README.md#v013v015-executable-examples) cover:

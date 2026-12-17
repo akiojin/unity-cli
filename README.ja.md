@@ -12,6 +12,18 @@
 - Unity 公式 C# リファレンス（[UnityCsReference](https://github.com/Unity-Technologies/UnityCsReference)）を `unity-cli reference fetch` でローカルキャッシュし、`unity-csharp-reference` スキルから読み取り専用で参照できます。
 - 単一バイナリで高速起動、低オーバーヘッドです。
 
+## 他の手段との違い
+
+Skills やプロンプト集は、AI へ知識と手順を渡すものです。unity-cli は AI が実際に実行するツールそのもので、自前のスキルも同梱しています。
+
+| | AIスキル／プロンプト集 | unity-cli |
+| --- | --- | --- |
+| 形 | AI への知識・手順 | AI が実行するネイティブ CLI |
+| Editor 操作 | 実行する道具が別に必要 | 144 個の typed ツールを内蔵 |
+| 検証 | AI の報告を見て判断 | ビルド・テスト・フレームトレース・実機実行を実測で判定 |
+| ビルド済みゲームと実機 | 対象外 | Player と iOS/Android 実機へ USB 接続 |
+| スキル | それ自体が製品 | ツールの上に 23 件のスキルを同梱 |
+
 ## v0.13 以降の機能
 
 [実行可能なツール例](README.md#v013v015-executable-examples) には次が含まれます。
