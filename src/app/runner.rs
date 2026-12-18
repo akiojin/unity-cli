@@ -105,6 +105,20 @@ async fn run_command(cli: Cli) -> Result<()> {
 async fn run_command_named(cli: Cli, command: &str) -> Result<()> {
     let print_value = |value: &Value, format| output::print_result(command, value, format);
     init_tracing(cli.verbose)?;
+    if (cli.device_package.is_some() || cli.device_port.is_some())
+        && (cli.device_package.is_none()
+            || cli.device_port.is_none()
+            || !automatic_device(&cli)
+            || !matches!(
+                cli.command,
+                Command::System { .. }
+                    | Command::Tool { .. }
+                    | Command::Raw(_)
+                    | Command::Batch { .. }
+            ))
+    {
+        return Err(anyhow::anyhow!("Use --device-package and --device-port together for Android USB with --target device and no direct endpoint").context(FailureKind::Usage));
+    }
     if cli.device.is_some()
         && cli
             .target
@@ -1271,6 +1285,12 @@ async fn execute_batch(cli: &Cli, json_str: Option<&str>, use_stdin: bool) -> Re
                         json!({ "ok": true, "skipped": true, "result": value })
                     }
                     Ok(value) => json!({ "ok": true, "result": value }),
+                    Err(error)
+                        if automatic_device(cli)
+                            && crate::failure::classify(&error).code == "UNAUTHORIZED" =>
+                    {
+                        return Err(error)
+                    }
                     Err(error) => crate::core::failure::batch_error(&error),
                 },
             );
@@ -2119,6 +2139,9 @@ mod tests {
             project_path: None,
             target: None,
             device: None,
+            device_package: None,
+            device_port: None,
+            device_selection: Default::default(),
             timeout_ms: Some(20),
             verbose: 0,
             dry_run: false,

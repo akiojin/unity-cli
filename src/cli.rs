@@ -126,6 +126,18 @@ pub struct Cli {
     #[arg(long, global = true, value_name = "SERIAL", value_parser = clap::builder::NonEmptyStringValueParser::new())]
     pub device: Option<String>,
 
+    /// Android package to select for this command only (requires --device-port).
+    #[arg(long, global = true, requires = "device_port", value_parser = clap::builder::NonEmptyStringValueParser::new())]
+    pub device_package: Option<String>,
+
+    /// Android Player's listening port, not the local adb port.
+    #[arg(long, global = true, requires = "device_package", value_parser = clap::value_parser!(u16).range(6400..=6420))]
+    pub device_port: Option<u16>,
+
+    // Discovery and execution may open separate connections within one command.
+    #[arg(skip)]
+    pub device_selection: std::sync::OnceLock<crate::core::device_transport::Selection>,
+
     /// Target the Unity Editor that has this project open (default: the
     /// project containing the current directory). Also read from UNITY_PROJECT_ROOT.
     #[arg(long, global = true, value_name = "PATH")]
