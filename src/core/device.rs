@@ -422,7 +422,15 @@ fn select_target(
     }
 }
 
-pub fn resolve(serial: Option<&str>, project: Option<&Path>) -> Result<(Target, Build)> {
+pub fn selection_conflict() -> DeviceTargetError {
+    DeviceTargetError::new("AMBIGUOUS_DEVICE_PLAYER", "Multiple Android Players or a different build's forwarding record. Check the current Player startup log and specify --device-package ID --device-port PORT.")
+}
+
+pub fn resolve(
+    serial: Option<&str>,
+    project: Option<&Path>,
+    package: Option<&str>,
+) -> Result<(Target, Build)> {
     let device_env = crate::config::read_env(&["UNITY_CLI_DEVICE"]);
     let requested = serial.or(device_env.as_deref());
     let ios = super::usbmux::list();
@@ -441,6 +449,10 @@ pub fn resolve(serial: Option<&str>, project: Option<&Path>) -> Result<(Target, 
             "android"
         }
         Target::Ios(phone) => {
+            if package.is_some() {
+                return Err(anyhow::anyhow!("--device-package requires Android USB")
+                    .context(crate::failure::FailureKind::Usage));
+            }
             if phone.pairing == Pairing::Unpaired {
                 return Err(
                     DeviceTargetError::new("DEVICE_UNPAIRED", Reason::Unpaired.guidance()).into(),
@@ -456,12 +468,28 @@ pub fn resolve(serial: Option<&str>, project: Option<&Path>) -> Result<(Target, 
     let explicit = project.or(root.as_deref());
     if let Target::Android(adapter, s) = &target {
         let packages = adapter.packages(&s.serial)?;
-        records.retain(|b| packages.contains(&b.metadata.package));
+        records.retain(|b| {
+            packages.contains(&b.metadata.package)
+                && package.is_none_or(|id| id == b.metadata.package)
+        });
         if records.is_empty() {
             return Err(DeviceTargetError::new(
                 "DEVICE_NOT_INSTALLED",
                 "Build a Development APK with UNITY_CLI_RUNTIME and install it on the selected device.",
             ).into());
+        }
+        if package.is_none() && records.len() > 1 {
+            let mut seen = std::collections::HashSet::new();
+            let mut running = 0;
+            for record in &records {
+                let id = &record.metadata.package;
+                if seen.insert(id) && adapter.running(&s.serial, id)? {
+                    running += 1;
+                    if running > 1 {
+                        return Err(selection_conflict().into());
+                    }
+                }
+            }
         }
     }
     let build = select_build(&records, explicit, cwd.as_deref())?;

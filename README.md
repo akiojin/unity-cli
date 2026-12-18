@@ -546,8 +546,23 @@ unity-cli devices forget SERIAL
 ```
 
 Replace `SERIAL` with the adb serial. Use `--project-path` for ambiguous builds.
-The CLI forwards a local port to the Player's loopback listener, reuses it
-and recreates it if lost. The last command removes that forwarding and
+When several of your Development Players run on the same trusted Android
+device, check the package's current PID with `adb -s SERIAL shell pidof com.example.b`.
+Read the actual port from that process's latest `Runtime bridge listening on`
+startup message. A wrong port can send the first authenticated ping to another
+app. Do not guess the port from launch order.
+
+```sh
+unity-cli --target device --device SERIAL --device-package com.example.b --device-port 6401 system ping
+```
+
+Repeat both options for each command. The device port must be 6400–6420.
+This uses a temporary forward, leaves the saved device entry untouched and
+never tries another port or build on failure. Without these options, multiple
+known running apps or a saved forward for another build require explicit selection.
+
+For automatic discovery the CLI forwards a local port to the Player's loopback
+listener, reuses it and recreates it if lost. `devices forget SERIAL` removes that forwarding and
 the saved device entry. The host keeps private build records in
 `~/.unity-cli/builds/`. Reinstall after rebuilding to match the new token.
 Keep these APKs private. Disable Development Build for distribution.

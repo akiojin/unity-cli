@@ -10,9 +10,37 @@ use serde_json::json;
 use std::{io::ErrorKind, net::Ipv4Addr, time::Duration};
 use tokio::net::{TcpListener, TcpStream};
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct Selection {
+    serial: String,
+    build: device::Metadata,
+    credential_digest: [u8; 32],
+}
+
 pub struct Connection {
     pub client: UnityClient,
+    _forward: Option<TemporaryForward>,
     relay: Option<(tokio::task::JoinHandle<()>, TcpListener)>,
+}
+
+struct TemporaryForward {
+    adb: super::adb::Adb,
+    serial: String,
+    local: u16,
+    remote: u16,
+}
+
+impl Drop for TemporaryForward {
+    fn drop(&mut self) {
+        // remove checks the full mapping again before deleting it.
+        if self
+            .adb
+            .remove(&self.serial, self.local, self.remote)
+            .is_err()
+        {
+            tracing::warn!("Could not clean up the temporary Android USB forward");
+        }
+    }
 }
 
 impl Drop for Connection {
@@ -54,6 +82,7 @@ async fn relay(remote: usbmux::Stream, token: &str, timeout: Duration) -> Result
     });
     Ok(Connection {
         client: UnityClient::for_device(stream, timeout, token.to_owned()),
+        _forward: None,
         relay: Some((relay, listener)),
     })
 }
@@ -135,6 +164,7 @@ async fn android_probe(
     adb: &super::adb::Adb,
     token: &str,
     timeout: Duration,
+    explicit: Option<u16>,
 ) -> Result<Connection> {
     let serial = entry.serial.clone();
     let package = entry.build.package.clone();
@@ -144,11 +174,14 @@ async fn android_probe(
     }
     let previous = entry.device_port;
     let configured = entry.build.configured_port;
-    let ports = previous
+    let automatic = previous
         .into_iter()
         .filter(|p| (6400..=6420).contains(p))
         .chain((configured..=6420).filter(|p| Some(*p) != previous));
-    for remote in ports {
+    for remote in explicit
+        .into_iter()
+        .chain(automatic.filter(|_| explicit.is_none()))
+    {
         if tokio::time::Instant::now() >= until {
             break;
         }
@@ -158,6 +191,12 @@ async fn android_probe(
         };
         entry.port = Some(local);
         entry.device_port = Some(remote);
+        let forward = explicit.map(|_| TemporaryForward {
+            adb: adb.clone(),
+            serial: serial.clone(),
+            local,
+            remote,
+        });
         let dial = async {
             let stream = TcpStream::connect((Ipv4Addr::LOCALHOST, local)).await?;
             let mut client = UnityClient::for_device(stream, timeout, token.to_owned());
@@ -166,6 +205,15 @@ async fn android_probe(
                 reply["endpointKind"] == "player" && reply["message"] == "pong",
                 "Not a Player"
             );
+            if explicit.is_some() {
+                let version = reply["bridgeVersion"].as_str().unwrap_or_default();
+                ensure!(
+                    !version.is_empty()
+                        && (entry.build.bridge_version.is_empty()
+                            || version == entry.build.bridge_version),
+                    "Unexpected Player bridge version"
+                );
+            }
             Ok::<_, anyhow::Error>(client)
         };
         match tokio::time::timeout_at(until, dial).await {
@@ -173,13 +221,21 @@ async fn android_probe(
                 entry.observe(Reason::Pong);
                 return Ok(Connection {
                     client,
+                    _forward: forward,
                     relay: None,
                 });
             }
             Ok(Err(e)) if crate::failure::classify(&e).code == "UNAUTHORIZED" => {
-                return Err(failure(entry, Reason::Unauthorized));
+                entry.observe(Reason::Unauthorized);
+                return Err(DeviceTargetError::new("UNAUTHORIZED", "Check the project, installed build and current Player startup log. Select the Android Player with --device-package ID --device-port PORT.").into());
             }
             Err(_) => return Err(failure(entry, Reason::Timeout)),
+            Ok(Err(e)) if explicit.is_some() => {
+                if e.is::<tokio::time::error::Elapsed>() || e.is::<std::io::Error>() {
+                    return Err(failure(entry, Reason::Timeout));
+                }
+                return Err(DeviceTargetError::new("DEVICE_UNREACHABLE", "Expected a matching Android Player pong. Check the installed build and current device port.").into());
+            }
             _ => {
                 adb.remove(&serial, local, remote)?;
                 entry.port = None;
@@ -199,11 +255,31 @@ pub async fn connect(cli: &crate::cli::Cli) -> Result<Connection> {
     crate::config::fail_if_legacy_env_set()?;
     let serial = cli.device.clone();
     let root = cli.project_path.clone();
-    let (target, build) =
-        tokio::task::spawn_blocking(move || device::resolve(serial.as_deref(), root.as_deref()))
-            .await??;
-    let dir = device::directory("devices")?;
+    let package = cli.device_package.clone();
+    let (target, build) = tokio::task::spawn_blocking(move || {
+        device::resolve(serial.as_deref(), root.as_deref(), package.as_deref())
+    })
+    .await??;
     let mut entry = device::Entry::new(target.serial(), &build.metadata);
+    let timeout = Duration::from_millis(
+        cli.timeout_ms
+            .unwrap_or_else(crate::config::default_timeout_ms),
+    );
+    if let (Some(port), device::Target::Android(adb, _)) = (cli.device_port, &target) {
+        use sha2::{Digest, Sha256};
+        let token = build.credential()?;
+        let selected = Selection {
+            serial: entry.serial.clone(),
+            build: build.metadata.clone(),
+            credential_digest: Sha256::digest(token.as_bytes()).into(),
+        };
+        ensure!(
+            cli.device_selection.get_or_init(|| selected.clone()) == &selected,
+            "Android device or build changed during the command"
+        );
+        return android_probe(&mut entry, adb, &token, timeout, Some(port)).await;
+    }
+    let dir = device::directory("devices")?;
     if let Some(old) = device::read_entries(&dir)?
         .into_iter()
         .find(|e| e.serial == entry.serial && e.build.platform == entry.build.platform)
@@ -212,15 +288,14 @@ pub async fn connect(cli: &crate::cli::Cli) -> Result<Connection> {
             entry.last_seen_at = old.last_seen_at;
         }
         if entry.build.platform == "android" {
+            if old.build != entry.build && (old.port.is_some() || old.device_port.is_some()) {
+                return Err(device::selection_conflict().into());
+            }
             entry.port = old.port;
             entry.device_port = old.device_port;
         }
     }
     let token = build.credential()?;
-    let timeout = Duration::from_millis(
-        cli.timeout_ms
-            .unwrap_or_else(crate::config::default_timeout_ms),
-    );
     let result = match target {
         device::Target::Ios(phone) => {
             probe(&mut entry, &token, timeout, move |port| {
@@ -228,7 +303,9 @@ pub async fn connect(cli: &crate::cli::Cli) -> Result<Connection> {
             })
             .await
         }
-        device::Target::Android(adb, _) => android_probe(&mut entry, &adb, &token, timeout).await,
+        device::Target::Android(adb, _) => {
+            android_probe(&mut entry, &adb, &token, timeout, None).await
+        }
     };
     entry.save(&dir)?;
     result
