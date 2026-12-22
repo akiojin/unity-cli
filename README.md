@@ -465,8 +465,9 @@ Use a disposable copy of the verification app with the BulletHell demo
 (`Assets/Demos/BulletHell/BulletHellGame.cs`). The demo is maintained separately.
 Install the matching bridge package, define `UNITY_CLI_RUNTIME` for the target
 and use a Development Build. Set `SAMPLE` to the absolute path of
-[the sample directory](docs/examples/BulletHellAgent) and run these commands
-from the app root.
+`docs/examples/BulletHellAgent`, the directory containing
+[BulletHellAgent.cs](docs/examples/BulletHellAgent/BulletHellAgent.cs).
+Run these commands from the app root.
 
 ```sh
 git apply --check "$SAMPLE/game.patch" && git apply "$SAMPLE/game.patch"
