@@ -243,16 +243,7 @@ namespace UnityCliBridge.Handlers
                     var metricsList = new List<object>();
                     foreach (var metricRecorder in s_ProfilerRecorders)
                     {
-                        if (metricRecorder.Recorder.Valid && metricRecorder.Recorder.Count > 0)
-                        {
-                            var sample = metricRecorder.Recorder.LastValue;
-                            metricsList.Add(new
-                            {
-                                name = metricRecorder.Name,
-                                value = sample,
-                                unit = GetMetricUnit(metricRecorder.Name)
-                            });
-                        }
+                        ReadMetric(metricRecorder.Name, metricRecorder.Recorder, metricsList);
                     }
                     metrics = metricsList.ToArray();
                     metricsStopwatch.Stop();
@@ -443,67 +434,41 @@ namespace UnityCliBridge.Handlers
                     timings["queryMs"] = queryStopwatch.Elapsed.TotalMilliseconds;
                     return AttachTimings(JObject.FromObject(new { categories }), timings);
                 }
-                else
+
+                // A newly created recorder has no completed frame. During a capture,
+                // only Stop owns disposal of the recorders started by this session.
+                var requested = metrics ?? s_Metrics;
+                if (requested == null || requested.Length == 0)
                 {
-                    // Return current metric values
-                    List<MetricRecorder> tempRecorders = null;
-                    try
+                    return new
                     {
-                        tempRecorders = new List<MetricRecorder>();
-                        var metricsToQuery = metrics ?? new string[0];
+                        error = "No metrics specified. Provide metrics parameter or use listAvailable=true",
+                        code = "E_INVALID_PARAMETER"
+                    };
+                }
 
-                        // If no specific metrics requested, return error
-                        if (metricsToQuery.Length == 0)
-                        {
-                            return new
-                            {
-                                error = "No metrics specified. Provide metrics parameter or use listAvailable=true",
-                                code = "E_INVALID_PARAMETER"
-                            };
-                        }
-
-                        // Create temporary recorders and get values
-                        var metricsList = new List<object>();
-                        foreach (var metricName in metricsToQuery)
-                        {
-                            var recorder = ProfilerRecorder.StartNew(
-                                ProfilerCategory.Internal,
-                                metricName,
-                                1
-                            );
-                            tempRecorders.Add(new MetricRecorder
-                            {
-                                Name = metricName,
-                                Recorder = recorder
-                            });
-
-                            if (recorder.Valid && recorder.Count > 0)
-                            {
-                                metricsList.Add(new
-                                {
-                                    name = metricName,
-                                    value = recorder.LastValue,
-                                    unit = GetMetricUnit(metricName)
-                                });
-                            }
-                        }
-
-                        queryStopwatch.Stop();
-                        timings["queryMs"] = queryStopwatch.Elapsed.TotalMilliseconds;
-                        return AttachTimings(JObject.FromObject(new { metrics = metricsList.ToArray() }), timings);
+                var values = new List<object>();
+                var unavailable = new List<object>();
+                foreach (var name in requested)
+                {
+                    if (s_IsRecording)
+                    {
+                        var active = s_ProfilerRecorders.FirstOrDefault(metric => metric.Name == name);
+                        if (active == null)
+                            unavailable.Add(new { name, reason = "not_recorded", sampleCount = 0 });
+                        else
+                            ReadMetric(name, active.Recorder, values, unavailable);
                     }
-                    finally
+                    else
                     {
-                        // Dispose temporary recorders
-                        if (tempRecorders != null)
-                        {
-                            foreach (var metricRecorder in tempRecorders)
-                            {
-                                metricRecorder.Recorder.Dispose();
-                            }
-                        }
+                        using var recorder = ProfilerRecorder.StartNew(ProfilerCategory.Internal, name, 1);
+                        ReadMetric(name, recorder, values, unavailable);
                     }
                 }
+
+                queryStopwatch.Stop();
+                timings["queryMs"] = queryStopwatch.Elapsed.TotalMilliseconds;
+                return AttachTimings(JObject.FromObject(new { metrics = values, unavailable }), timings);
             }
             catch (Exception ex)
             {
@@ -516,20 +481,32 @@ namespace UnityCliBridge.Handlers
             }
         }
 
-        /// <summary>
-        /// Get metric unit based on metric name.
-        /// </summary>
-        private static string GetMetricUnit(string metricName)
+        private static void ReadMetric(string name, ProfilerRecorder recorder, List<object> values,
+            List<object> unavailable = null)
         {
-            if (metricName.Contains("Memory") || metricName.Contains("Bytes"))
-                return "bytes";
-            if (metricName.Contains("Count") || metricName.Contains("Calls"))
-                return "count";
-            if (metricName.Contains("Time") || metricName.Contains("ms"))
-                return "milliseconds";
-            if (metricName.Contains("Percent") || metricName.Contains("%"))
-                return "percentage";
-            return "count"; // Default
+            if (!recorder.Valid)
+            {
+                unavailable?.Add(new { name, reason = "invalid_recorder", sampleCount = 0 });
+                return;
+            }
+
+            var sampleCount = recorder.Count;
+            if (sampleCount == 0)
+            {
+                unavailable?.Add(new { name, reason = "no_samples", sampleCount });
+                return;
+            }
+
+            var unit = recorder.UnitType switch
+            {
+                ProfilerMarkerDataUnit.TimeNanoseconds => "nanoseconds",
+                ProfilerMarkerDataUnit.Bytes => "bytes",
+                ProfilerMarkerDataUnit.Count => "count",
+                ProfilerMarkerDataUnit.Percent => "percentage",
+                ProfilerMarkerDataUnit.FrequencyHz => "hertz",
+                _ => "undefined"
+            };
+            values.Add(new { name, value = recorder.LastValue, unit, sampleCount });
         }
 
         /// <summary>
