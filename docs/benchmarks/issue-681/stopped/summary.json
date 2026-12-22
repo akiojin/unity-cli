@@ -1,0 +1,37 @@
+{
+  "constraints": {
+    "error": 0.0,
+    "forbidFuture": true,
+    "inputEvery": 1,
+    "maxSimultaneous": 1,
+    "mode": "Realtime Agent",
+    "observeEvery": 1,
+    "precision": 1000,
+    "scope": "full"
+  },
+  "firstSeed": 42,
+  "frameLimit": 240,
+  "mode": "Realtime Agent",
+  "rates": [
+    {
+      "completed": 0,
+      "delayFrames": 1,
+      "scope": "full",
+      "successRate": null,
+      "successes": 0
+    }
+  ],
+  "repetitions": 2,
+  "runError": null,
+  "running": false,
+  "subject": "bot",
+  "trials": [
+    {
+      "delayFrames": 1,
+      "frames": 13,
+      "index": 0,
+      "outcome": "stopped",
+      "seed": 42
+    }
+  ]
+}

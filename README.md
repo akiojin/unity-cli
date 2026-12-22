@@ -454,6 +454,77 @@ set `UnityCliBridge.RuntimeBridge.UnityCliRuntime.DisableStartup = true`
 before the first scene loads. Compare with a separate build that omits
 `UNITY_CLI_RUNTIME` to assess the cost of including the bridge.
 
+### On-device agents
+
+Use `AgentRun<T>` from a Player custom tool to run a local policy on each
+Unity update.
+
+#### BulletHell verification app
+
+Use a disposable copy of the verification app with the BulletHell demo
+(`Assets/Demos/BulletHell/BulletHellGame.cs`). The demo is maintained separately.
+Install the matching bridge package, define `UNITY_CLI_RUNTIME` for the target
+and use a Development Build. Set `SAMPLE` to the absolute path of
+[the sample directory](docs/examples/BulletHellAgent) and run these commands
+from the app root.
+
+```sh
+git apply --check "$SAMPLE/game.patch" && git apply "$SAMPLE/game.patch"
+cp "$SAMPLE/BulletHellAgent.cs" Assets/Demos/BulletHell/
+```
+
+Build and open the BulletHell scene. Leave the controls untouched while running.
+The patch shares movement clamping, firing, enemy motion and collision code with
+manual play. The agent replaces drag input and uses a trial-relative clock.
+Each trial resets the ship, health, score, bullets and timers. The seed selects
+enemy phases and first fire times. Speed and density are both 2×. Survive the
+frame limit without a hit to succeed. The policy chooses a horizontal position
+with clearance from visible bullets. One drag can be applied per input frame.
+
+```sh
+unity-cli --target player raw bullet_agent_start --json '{"mode":"Batch","scope":"player","delays":"0,2,30","firstSeed":42,"repetitions":2,"frames":240}'
+unity-cli --target player raw bullet_agent_results --json '{}'
+# After running becomes false, save the summary and one gzipped JSON Lines file per trial.
+python3 "$SAMPLE/collect.py" run-1
+# Inspect a page directly.
+unity-cli --target player raw bullet_agent_trace --json '{"trial":0,"offset":0,"limit":64}'
+```
+
+Each line is a trace page with whole-trial statistics in milliseconds.
+The first row has no previous frame, so its interval is excluded.
+Use `bullet_agent_stop` with `{}` to interrupt a run. Collect before starting
+another run or leaving the scene. Stopped and errored trials retain their traces
+and are excluded from rates. A timeout counts as failure. Results measure this
+bot only. Different frame times and screen dimensions can change outcomes even
+with the same enemy seeds.
+
+#### Adapting the runner
+
+Implement `IAgentScenario<T>` and create one `AgentRun<T>` in a Player custom
+tool. Supply a fresh policy per trial and call `Tick()` once per Update.
+The runner calls Restore, observes before acting and calls Advance once per
+frame. Return Success or Failure from Advance to end early. Both modes use
+the Unity loop. Realtime Agent requires timeScale 1. Batch groups trials
+without requiring accelerated simulation. No network calls are needed between
+start and completion.
+
+- Select one scope per run. Player receives ship and bullet positions plus field
+  size. Full additionally exposes internal bullet directions in this adapter.
+  The example policy uses the same positional fields in both cases.
+  Pass snapshots only. Future access is prohibited and `forbidFuture=false`
+  is rejected. Game adapters and policies are trusted in-process code. A policy
+  reading Unity globals directly would invalidate the recorded constraints.
+- `observeEvery` and `inputEvery` default to one frame. The latest eligible
+  decision replaces older ones. `sourceFrame` identifies the observation used
+  for each applied input. Delays count Unity frames starting at zero.
+- Each normalized axis receives seeded uniform noise in ±`error` (default 0),
+  is clamped to [0,1] and rounded to a multiple of 1/`precision` (default 1000).
+  Set `maxSimultaneous` in AgentSettings for games supporting 1–10 inputs.
+- Use up to 64 distinct delays, 256 total trials, 10000 frames per trial
+  and 36000 total planned frames. Each condition repeats the same seed sequence.
+  The trace budget is 16.67 ms. `bridgeMs` estimates policy and recording
+  overhead excluding the game step.
+
 ### Frame-scheduled input
 
 Use matching CLI and Bridge builds that expose frame scheduling. The

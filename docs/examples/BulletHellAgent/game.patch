@@ -1,0 +1,85 @@
+--- a/Assets/Demos/BulletHell/BulletHellGame.cs
++++ b/Assets/Demos/BulletHell/BulletHellGame.cs
+@@ -2,7 +2,7 @@
+ using UnityEngine.UI;
+ using System.Collections.Generic;
+
+-public class BulletHellGame : MonoBehaviour
++public partial class BulletHellGame : MonoBehaviour
+ {
+     private Text stateText;
+     private RectTransform area;
+@@ -81,8 +81,22 @@
+     private void ChangeSpeed(float d) { speedMult = Mathf.Clamp(speedMult + d, 0.5f, 2f); speedValueText.text = speedMult.ToString("0.00") + "倍"; UpdateState(); }
+     private void ChangeDensity(float d) { densityMult = Mathf.Clamp(densityMult + d, 0.5f, 2f); densityValueText.text = densityMult.ToString("0.00") + "倍"; UpdateState(); }
+
++    private void MoveShip(Vector2 local)
++    {
++        shipPos = new Vector2(Mathf.Clamp(local.x, 35f, areaW - 35f), Mathf.Clamp(-local.y, fieldTop + 40f, areaH - 60f));
++        Place(shipImg, shipPos, 70f, 70f);
++    }
++
+     private void Update()
+     {
++#if UNITY_CLI_RUNTIME && (UNITY_EDITOR || DEVELOPMENT_BUILD || UNITY_CLI_DEVELOPMENT_PLAYER)
++        if (run != null && run.Running)
++        {
++            try { run.Tick(); }
++            finally { if (!run.Running) EndGame(); }
++            return;
++        }
++#endif
+         if (!playing) return;
+         Vector2 screenPos = Vector2.zero; bool has = false;
+         if (Input.touchCount > 0) { screenPos = Input.GetTouch(0).position; has = true; }
+@@ -92,10 +106,14 @@
+             Vector2 local;
+             if (RectTransformUtility.ScreenPointToLocalPointInRectangle(area, screenPos, null, out local))
+             {
+-                shipPos = new Vector2(Mathf.Clamp(local.x, 35f, areaW - 35f), Mathf.Clamp(-local.y, fieldTop + 40f, areaH - 60f));
+-                Place(shipImg, shipPos, 70f, 70f);
++                MoveShip(local);
+             }
+         }
++        GameStep(Time.time);
++    }
++
++    private void GameStep(float clock)
++    {
+         fireTimer -= Time.deltaTime;
+         if (fireTimer <= 0f) { FirePlayerBullet(); fireTimer = 0.15f; }
+         if (invTimer > 0f) invTimer -= Time.deltaTime;
+@@ -107,13 +125,13 @@
+                 if (enemyRespawn[i] <= 0f) { enemyHp[i] = 3; enemies[i].gameObject.SetActive(true); }
+                 continue;
+             }
+-            float ex = enemyBaseX[i] + Mathf.Sin(Time.time * 1.2f + enemyPhase[i]) * 120f;
++            float ex = enemyBaseX[i] + Mathf.Sin(clock * 1.2f + enemyPhase[i]) * 120f;
+             float ey = fieldTop + 70f;
+             Place(enemies[i], new Vector2(ex, ey), 80f, 80f);
+             enemyFire[i] -= Time.deltaTime;
+             if (enemyFire[i] <= 0f) { FireEnemyBullets(new Vector2(ex, ey)); enemyFire[i] = 1.4f / densityMult; }
+         }
+-        MoveBullets();
++        MoveBullets(clock);
+         UpdateState();
+     }
+
+@@ -149,7 +167,7 @@
+         Place(b, pos, 22f, 22f);
+     }
+
+-    private void MoveBullets()
++    private void MoveBullets(float clock)
+     {
+         for (int i = pBullets.Count - 1; i >= 0; i--)
+         {
+@@ -160,7 +178,7 @@
+             for (int e = 0; e < enemies.Count; e++)
+             {
+                 if (enemyRespawn[e] > 0f) continue;
+-                float ex = enemyBaseX[e] + Mathf.Sin(Time.time * 1.2f + enemyPhase[e]) * 120f;
++                float ex = enemyBaseX[e] + Mathf.Sin(clock * 1.2f + enemyPhase[e]) * 120f;
+                 float ey = fieldTop + 70f;
+                 if (Mathf.Abs(p.x - ex) < 45f && Mathf.Abs(p.y - ey) < 45f)
+                 {
