@@ -5439,7 +5439,7 @@ namespace UnityCliBridge.Handlers
             // Reject an unsupported note colorTheme before the group is created, not after.
             if (parameters?["note"]?["colorTheme"] is JToken theme && theme.Type != JTokenType.Null
                 && FindField(StickyNoteInfoType, "colorTheme") == null)
-                throw new VfxInputException("colorTheme requires VFX Graph 17.4 or newer.", "VFX_API_UNSUPPORTED");
+                throw UnsupportedColorTheme();
 
             var graph = LoadGraph(assetPath);
             var ui = Prop(graph, "UIInfos");
@@ -6827,9 +6827,12 @@ namespace UnityCliBridge.Handlers
             return (ui, notesField, notesField.GetValue(ui) as Array);
         }
 
+        private static VfxInputException UnsupportedColorTheme() =>
+            new VfxInputException("This VFX Graph package does not support indexed sticky note colors. Omit colorTheme.", "VFX_API_UNSUPPORTED");
+
         /// <summary>
-        /// Apply an indexed color theme. VFX Graph before 17.4 has only the string `theme`, so an
-        /// explicit colorTheme there is unsupported; an omitted one keeps the package default.
+        /// Packages with only the string `theme` reject an explicit colorTheme.
+        /// Omitting it keeps the package default on those versions.
         /// Call before mutating the note so a rejected request leaves the graph unchanged.
         /// </summary>
         private static void SetColorTheme(object note, int? colorTheme)
@@ -6838,7 +6841,7 @@ namespace UnityCliBridge.Handlers
             if (field != null)
                 field.SetValue(note, colorTheme ?? 1);
             else if (colorTheme.HasValue)
-                throw new VfxInputException("colorTheme requires VFX Graph 17.4 or newer.", "VFX_API_UNSUPPORTED");
+                throw UnsupportedColorTheme();
         }
 
         /// <summary>Edit an existing sticky note by index — only the supplied fields are changed.</summary>
