@@ -1,5 +1,7 @@
 """Protect the reliability measurement from false PASS and hidden regressions."""
 import importlib.util
+import json
+import sys
 import tempfile
 from pathlib import Path
 import unittest
@@ -12,6 +14,49 @@ SPEC.loader.exec_module(reliability)
 
 
 class ReliabilityTests(unittest.TestCase):
+    def test_first_download_waits_out_partial_release_before_measuring(self):
+        manifest = {"name": "csharp-lsp-manifest.json", "state": "uploaded"}
+        binary = {"name": "csharp-lsp-" + reliability.rid(), "state": "uploaded"}
+        releases = [
+            [], [manifest, dict(binary, state="starter")],
+            [manifest, binary], [manifest, binary],
+        ]
+        events = []
+
+        def latest(*args, **kwargs):
+            events.append("check")
+            return json.dumps({"tag_name": "v0.23.0", "assets": releases.pop(0)})
+
+        def measure(cli, publish, root, condition, case, sample, timeout):
+            events.append(condition)
+            return {"condition": condition, "scenario": case["id"], "failures": [],
+                    "elapsed_ms": 1, "direct_ms": 1}
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / ("Server.exe" if sys.platform == "win32" else "Server")).touch()
+            args = ["reliability", "--unity-cli", __file__, "--lsp-publish", directory,
+                    "--out", directory, "--conditions", "warm_indexed,first_download",
+                    "--scenarios", "create_plain", "--repetitions", "1",
+                    "--download-repetitions", "2", "--release-wait-seconds", "3600"]
+            with mock.patch.object(sys, "argv", args), \
+                    mock.patch.object(reliability.subprocess, "check_output", side_effect=latest), \
+                    mock.patch.object(reliability.time, "sleep") as sleep, \
+                    mock.patch.object(reliability, "measure", side_effect=measure):
+                self.assertEqual(reliability.main(), 0)
+            self.assertEqual(sleep.call_count, 2)
+            self.assertEqual(events, ["warm_indexed", "check", "check", "check", "first_download",
+                                      "check", "first_download"])
+
+    def test_missing_manifest_times_out_without_skipping_or_measuring(self):
+        release = {"tag_name": "v0.23.0", "assets": [
+            {"name": "csharp-lsp-" + reliability.rid(), "state": "uploaded"}]}
+        with mock.patch.object(reliability.subprocess, "check_output", return_value=json.dumps(release)), \
+                mock.patch.object(reliability.time, "monotonic", side_effect=[0, 0, 60]), \
+                mock.patch.object(reliability.time, "sleep"):
+            with self.assertRaisesRegex(TimeoutError, "v0.23.0.*csharp-lsp-manifest.json"):
+                reliability.wait_for_lsp_assets(60)
+
     def test_scenarios_cover_every_write_tool_and_large_unicode_inputs(self):
         cases = reliability.scenarios()
         self.assertEqual({case["tool"] for case in cases}, {
@@ -115,6 +160,7 @@ class ReliabilityTests(unittest.TestCase):
         workflow = (ROOT / ".github/workflows/lsp-write-reliability.yml").read_text(encoding="utf-8")
         self.assertIn("os: [windows-latest, macos-latest, ubuntu-latest]", workflow)
         self.assertIn("dotnet publish lsp/Server.csproj", workflow)
+        self.assertIn("--release-wait-seconds 3600", workflow)
         self.assertIn("--baseline tests/fixtures/lsp-write-baseline.json", workflow)
         self.assertIn("if: always()", workflow)
         self.assertNotIn("continue-on-error", workflow)

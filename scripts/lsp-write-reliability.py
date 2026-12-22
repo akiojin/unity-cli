@@ -194,6 +194,26 @@ def rid():
     return system + "-" + architecture
 
 
+def wait_for_lsp_assets(timeout):
+    # release.yml creates the release before building its assets. Check the
+    # same latest stable release as managed_binaries.rs, outside the timer.
+    required = {"csharp-lsp-manifest.json", "csharp-lsp-" + rid()}
+    deadline = time.monotonic() + timeout
+    while True:
+        release = json.loads(subprocess.check_output(
+            ["gh", "api", "repos/akiojin/unity-cli/releases/latest"], timeout=30))
+        uploaded = {asset["name"] for asset in release["assets"] if asset["state"] == "uploaded"}
+        missing = required - uploaded
+        if not missing:
+            return
+        remaining = deadline - time.monotonic()
+        detail = f"{release['tag_name']} missing {', '.join(sorted(missing))}"
+        if remaining <= 0:
+            raise TimeoutError(f"Timed out waiting for published LSP assets: {detail}")
+        print(f"Waiting for published LSP assets: {detail}", flush=True)
+        time.sleep(min(60, remaining))
+
+
 def write_files(root, files):
     for name, data in files.items():
         path = root / name
@@ -390,6 +410,8 @@ def main():
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--repetitions", type=int, default=5)
     parser.add_argument("--download-repetitions", type=int, default=1)
+    parser.add_argument("--release-wait-seconds", type=int, default=0,
+                        help="Wait for published assets before each first_download sample (requires gh)")
     parser.add_argument("--cold-repetitions", type=int, default=1)
     parser.add_argument("--conditions", default=",".join(CONDITIONS))
     parser.add_argument("--scenarios", help="Comma-separated scenario IDs for a focused recovery run; default: all")
@@ -405,6 +427,8 @@ def main():
         (args.out / "summary.md").write_text(markdown(reports), encoding="utf-8")
         return 0
     conditions = args.conditions.split(",")
+    if args.release_wait_seconds < 0:
+        parser.error("--release-wait-seconds must be non-negative")
     cases = scenarios()
     if args.scenarios:
         selected = args.scenarios.split(",")
@@ -428,6 +452,8 @@ def main():
             count = args.download_repetitions if condition == "first_download" else args.cold_repetitions if condition == "daemon_stopped" else args.repetitions
             for case in cases:
                 for sample in range(count):
+                    if condition == "first_download" and args.release_wait_seconds:
+                        wait_for_lsp_assets(args.release_wait_seconds)
                     row = measure(cli, publish, Path(temp), condition, case, sample, args.timeout)
                     reports["rows"].append(row)
                     print(f"{condition}/{case['id']}/{sample}: {','.join(row['failures']) or 'PASS'}", flush=True)
