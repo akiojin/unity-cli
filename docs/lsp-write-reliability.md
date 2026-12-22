@@ -122,6 +122,11 @@ macOS は `osx-arm64` / `osx-x64`、Linux は `linux-x64` / `linux-arm64` を
 | `unindexed` | lspd は起動済み、プロジェクトのインデックスは未構築 |
 | `first_download` | LSP 未導入の専用 tools root。CLI が公開 LSP を実際に取得する |
 
+CI では `--release-wait-seconds 3600` を指定し、各 `first_download` の計測前に
+`gh api` で最新の正式リリースを確認します。マニフェストと対象 RID のバイナリが
+アップロードされるまで最大 1 時間待ち、期限を過ぎるとジョブは失敗します。
+待機時間は計測に含めません。ローカルでオプションを省略すると待機しません。
+
 各シナリオ・各試行で空の専用プロジェクトと tools root を使用します。
 直接編集の oracle は独立した期待バイト列を書き込み、LSP 結果から生成しません。
 大きな入力は `--params-file` を使い、Windows のコマンドライン長制限を避けます。

@@ -73,6 +73,7 @@ jobs:
             --lsp-publish .cache/lsp-reliability-publish --out .cache/lsp-reliability \
             --repetitions "$REPETITIONS" --cold-repetitions "$COLD_REPETITIONS" \
             --download-repetitions "$COLD_REPETITIONS" \
+            --release-wait-seconds 3600 \
             --baseline tests/fixtures/lsp-write-baseline.json
       - name: Upload measured failures as well as successes
         if: always()
