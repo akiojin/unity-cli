@@ -20,6 +20,7 @@ pub struct UnityClient {
     timeout: std::time::Duration,
     next_id: u64,
     auth_token: Option<String>,
+    token_file: Option<super::auth::TokenFile>,
 }
 
 pub struct ToolCallResult {
@@ -40,6 +41,7 @@ impl UnityClient {
             timeout,
             next_id: 1,
             auth_token: Some(token),
+            token_file: None,
         }
     }
 
@@ -66,30 +68,30 @@ impl UnityClient {
         let explicit_token_file =
             std::env::var_os("UNITY_CLI_AUTH_TOKEN_FILE").map(std::path::PathBuf::from);
         let mut waited_for_token = false;
-        let auth_token = loop {
-            match explicit_token_file
-                .as_deref()
-                .map_or_else(|| super::auth::token_for(config), super::auth::read_token)
-            {
-                Ok(token) => break token,
-                Err(error)
-                    if explicit_token_file.is_some()
-                        && error
+        let (auth_token, token_file) = if let Some(path) = explicit_token_file {
+            loop {
+                match super::auth::read_token(&path) {
+                    Ok(token) => break (token, Some(super::auth::TokenFile::Explicit(path))),
+                    Err(error)
+                        if error
                             .downcast_ref::<std::io::Error>()
                             .is_some_and(|error| error.kind() == std::io::ErrorKind::NotFound)
-                        && started.elapsed() < config.timeout =>
-                {
-                    waited_for_token = true;
-                    // A reload/heartbeat can briefly replace this private file.
-                    // No request has been sent; never fall back to another token.
-                    tokio::time::sleep(
-                        std::time::Duration::from_millis(25)
-                            .min(config.timeout.saturating_sub(started.elapsed())),
-                    )
-                    .await;
+                            && started.elapsed() < config.timeout =>
+                    {
+                        waited_for_token = true;
+                        // A reload/heartbeat can briefly replace this private file.
+                        // No request has been sent; never fall back to another token.
+                        tokio::time::sleep(
+                            std::time::Duration::from_millis(25)
+                                .min(config.timeout.saturating_sub(started.elapsed())),
+                        )
+                        .await;
+                    }
+                    Err(error) => return Err(error),
                 }
-                Err(error) => return Err(error),
             }
+        } else {
+            super::auth::discover_token(config)?
         };
         let connect_timeout = if waited_for_token {
             config.timeout.saturating_sub(started.elapsed())
@@ -115,7 +117,28 @@ impl UnityClient {
             timeout: config.timeout,
             next_id: 1,
             auth_token,
+            token_file,
         })
+    }
+
+    async fn reconnect_if_rotated(&mut self) -> Result<bool> {
+        let Some(source) = &self.token_file else {
+            return Ok(false);
+        };
+        // Keep the original authentication error if no replacement is available.
+        let Ok(Some(token)) = source.reload() else {
+            return Ok(false);
+        };
+        if self.auth_token.as_ref() == Some(&token) {
+            return Ok(false);
+        }
+        let peer = self.stream.peer_addr()?;
+        self.stream = timeout(self.timeout, TcpStream::connect(peer))
+            .await
+            .context("Connection timeout while reconnecting to Unity")?
+            .context(crate::core::failure::FailureKind::Unreachable)?;
+        self.auth_token = Some(token);
+        Ok(true)
     }
 
     pub async fn call_tool(&mut self, tool_name: &str, params: Value) -> Result<Value> {
@@ -133,27 +156,43 @@ impl UnityClient {
 
         let total_started_at = Instant::now();
         let mut request = json!({
-          "id": self.next_id.to_string(),
           "type": tool_name,
           "params": params,
         });
-        if let Some(token) = &self.auth_token {
-            request["authToken"] = Value::String(token.clone());
-        }
-        self.next_id += 1;
+        let mut retried = false;
+        let (mut send_ms, mut read_ms) = (0.0, 0.0);
+        let response = loop {
+            request["id"] = Value::String(self.next_id.to_string());
+            if let Some(token) = &self.auth_token {
+                request["authToken"] = Value::String(token.clone());
+            }
+            self.next_id += 1;
 
-        let send_started_at = Instant::now();
-        self.send_framed(&request)
-            .await
-            .context(crate::core::failure::FailureKind::Operation)?;
-        let send_ms = send_started_at.elapsed().as_secs_f64() * 1000.0;
+            let send_started_at = Instant::now();
+            self.send_framed(&request)
+                .await
+                .context(crate::core::failure::FailureKind::Operation)?;
+            send_ms += send_started_at.elapsed().as_secs_f64() * 1000.0;
 
-        let read_started_at = Instant::now();
-        let response = self
-            .read_response()
-            .await
-            .context(crate::core::failure::FailureKind::Operation)?;
-        let read_ms = read_started_at.elapsed().as_secs_f64() * 1000.0;
+            let read_started_at = Instant::now();
+            let response = self
+                .read_response()
+                .await
+                .context(crate::core::failure::FailureKind::Operation)?;
+            read_ms += read_started_at.elapsed().as_secs_f64() * 1000.0;
+
+            // The Bridge rejects authentication before dispatch. Never replay a
+            // nested tool failure or a request whose delivery is uncertain.
+            if !retried
+                && response["code"] == "UNAUTHORIZED"
+                && is_error_response(&response)
+                && self.reconnect_if_rotated().await?
+            {
+                retried = true;
+                continue;
+            }
+            break response;
+        };
 
         let normalize_started_at = Instant::now();
         let bridge_version = response
@@ -257,18 +296,16 @@ fn parse_json(bytes: &[u8]) -> Result<Value> {
     serde_json::from_str(trimmed).context("Unity response was not valid JSON")
 }
 
+fn is_error_response(response: &Value) -> bool {
+    response["error"].is_string()
+        || response["status"]
+            .as_str()
+            .is_some_and(|s| s.eq_ignore_ascii_case("error"))
+        || response["success"] == false
+}
+
 fn normalize_response(response: Value) -> Result<Value> {
-    let status = response
-        .get("status")
-        .and_then(Value::as_str)
-        .map(|value| value.to_ascii_lowercase());
-
-    let success = response.get("success").and_then(Value::as_bool);
-
-    if response.get("error").and_then(Value::as_str).is_some()
-        || matches!(status.as_deref(), Some("error"))
-        || matches!(success, Some(false))
-    {
+    if is_error_response(&response) {
         return Err(UnityCommandError::new(response).into());
     }
 
@@ -311,6 +348,104 @@ mod tests {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
     use tokio::task::JoinHandle;
+
+    #[test]
+    fn reload_retries_only_the_rejected_compile_read_and_keeps_the_new_token() {
+        let lock = crate::test_env::env_lock()
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        let _environment = crate::test_env::TestEnvironment::new(&lock);
+        tokio::runtime::Runtime::new().unwrap().block_on(async {
+            let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let directory = crate::core::editor_discovery::editors_dir().unwrap();
+            std::fs::create_dir_all(&directory).unwrap();
+            let publish = move |token: &str| {
+                std::fs::write(directory.join("editor.json"), json!({
+                    "pid": std::process::id(), "projectPath": "/test", "host": "127.0.0.1",
+                    "port": port, "heartbeatAt": std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64(),
+                    "authToken": token
+                }).to_string()).unwrap();
+            };
+            publish("old");
+            let server = tokio::spawn(async move {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                respond(&mut socket, |req| {
+                    assert_eq!(req["type"], "refresh_assets");
+                    json!({"status":"success","result":{}})
+                }).await;
+                respond(&mut socket, |req| {
+                    assert_eq!(req["authToken"], "old");
+                    assert_eq!(req["type"], "get_compilation_state");
+                    publish("new");
+                    json!({"status":"error","code":"UNAUTHORIZED","error":"Missing or invalid authentication token"})
+                }).await;
+                drop(socket);
+                let (mut socket, _) = listener.accept().await.unwrap();
+                for id in ["3", "4"] {
+                    respond(&mut socket, |req| {
+                        assert_eq!(req["id"], id);
+                        assert_eq!(req["authToken"], "new");
+                        assert_eq!(req["type"], "get_compilation_state");
+                        assert_eq!(req["params"], json!({"includeMessages":true}));
+                        json!({"status":"success","result":{"isCompiling":false}})
+                    }).await;
+                }
+            });
+            let mut client = UnityClient::connect(&RuntimeConfig {
+                host: "127.0.0.1".into(), port, timeout: Duration::from_secs(2),
+            }).await.unwrap();
+            client.call_tool("refresh_assets", json!({})).await.unwrap();
+            for _ in 0..2 {
+                let state = client.call_tool("get_compilation_state", json!({"includeMessages":true})).await.unwrap();
+                assert_eq!(state["isCompiling"], false);
+            }
+            server.await.unwrap();
+        });
+    }
+
+    #[test]
+    fn explicit_file_retries_at_most_once_and_preserves_the_last_rejection() {
+        let lock = crate::test_env::env_lock()
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        let _environment = crate::test_env::TestEnvironment::new(&lock);
+        tokio::runtime::Runtime::new().unwrap().block_on(async {
+            let dir = tempfile::tempdir().unwrap();
+            let file = dir.path().join("editor.json");
+            std::env::set_var("UNITY_CLI_AUTH_TOKEN_FILE", &file);
+            let publish = move |token| {
+                std::fs::write(&file, json!({"authToken": token}).to_string()).unwrap();
+            };
+            publish("first");
+            let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+            let mut client = UnityClient::connect(&RuntimeConfig {
+                host: "127.0.0.1".into(),
+                port: listener.local_addr().unwrap().port(),
+                timeout: Duration::from_secs(2),
+            })
+            .await
+            .unwrap();
+            std::env::remove_var("UNITY_CLI_AUTH_TOKEN_FILE");
+            let server = tokio::spawn(async move {
+                for (current, next) in [("first", "second"), ("second", "third")] {
+                    let (mut socket, _) = listener.accept().await.unwrap();
+                    respond(&mut socket, |req| {
+                        assert_eq!(req["authToken"], current);
+                        publish(next);
+                        json!({"status":"error","code":"UNAUTHORIZED","id":req["id"]})
+                    })
+                    .await;
+                }
+            });
+            let error = client.call_tool("ping", json!({})).await.unwrap_err();
+            let failure = error.downcast_ref::<UnityCommandError>().unwrap();
+            assert_eq!(failure.response["code"], "UNAUTHORIZED");
+            assert_eq!(failure.response["id"], "2");
+            server.await.unwrap();
+        });
+    }
 
     #[test]
     fn every_request_carries_token_from_private_lockfile() {
@@ -461,34 +596,37 @@ mod tests {
 
         let server = tokio::spawn(async move {
             let (mut socket, _) = listener.accept().await.expect("accept must succeed");
-
-            let mut len_buf = [0_u8; 4];
-            socket
-                .read_exact(&mut len_buf)
-                .await
-                .expect("request header must be readable");
-            let payload_len = i32::from_be_bytes(len_buf);
-            let mut payload = vec![0_u8; payload_len as usize];
-            socket
-                .read_exact(&mut payload)
-                .await
-                .expect("request payload must be readable");
-
-            let request: Value =
-                serde_json::from_slice(&payload).expect("request payload must be valid JSON");
-            let response = handler(request);
-            let response_bytes =
-                serde_json::to_vec(&response).expect("response serialization must succeed");
-            let mut frame = Vec::with_capacity(4 + response_bytes.len());
-            frame.extend_from_slice(&(response_bytes.len() as i32).to_be_bytes());
-            frame.extend_from_slice(&response_bytes);
-            socket
-                .write_all(&frame)
-                .await
-                .expect("response frame write must succeed");
+            respond(&mut socket, handler).await;
         });
 
         (port, server)
+    }
+
+    async fn respond(socket: &mut tokio::net::TcpStream, handler: impl FnOnce(Value) -> Value) {
+        let mut len_buf = [0_u8; 4];
+        socket
+            .read_exact(&mut len_buf)
+            .await
+            .expect("request header must be readable");
+        let payload_len = i32::from_be_bytes(len_buf);
+        let mut payload = vec![0_u8; payload_len as usize];
+        socket
+            .read_exact(&mut payload)
+            .await
+            .expect("request payload must be readable");
+
+        let request: Value =
+            serde_json::from_slice(&payload).expect("request payload must be valid JSON");
+        let response = handler(request);
+        let response_bytes =
+            serde_json::to_vec(&response).expect("response serialization must succeed");
+        let mut frame = Vec::with_capacity(4 + response_bytes.len());
+        frame.extend_from_slice(&(response_bytes.len() as i32).to_be_bytes());
+        frame.extend_from_slice(&response_bytes);
+        socket
+            .write_all(&frame)
+            .await
+            .expect("response frame write must succeed");
     }
 
     #[tokio::test]
