@@ -135,8 +135,9 @@ Version-specific behavior:
   returns `VFX_API_UNSUPPORTED`. It also has no `VFXErrorReporter`, so
   `includeErrors` returns one entry with `code: VFX_API_UNSUPPORTED` instead of
   validation errors.
-- Sticky notes work on every version. Indexed `colorTheme` exists from VFX 17.4;
-  on older packages an explicit `colorTheme` returns `VFX_API_UNSUPPORTED`
+- Sticky notes work on every version. The Bridge checks for the
+  `StickyNoteInfo.colorTheme` field, present in VFX 17.3.0 on Unity 6000.3.30f1.
+  When the field is absent, an explicit `colorTheme` returns `VFX_API_UNSUPPORTED`
   without changing the graph, while notes without it are created normally.
   `group_nodes` rejects a note `colorTheme` before it creates the group.
 - `designate_template` needs the GraphView template descriptor, absent in VFX 14
