@@ -25,7 +25,7 @@ namespace UnityCliBridge.Helpers
             // Window/selection queries
             "get_hierarchy", "get_scene_info", "get_gameobject_details", "find_gameobject", "find_by_component",
             // PlayMode controls
-            "play_game", "pause_game", "stop_game",
+            "play_game", "pause_game", "step_game", "stop_game",
         };
 
         /// <summary>

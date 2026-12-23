@@ -126,6 +126,21 @@ namespace UnityCliBridge.Tests.PlayMode
             Assert.AreEqual(4, Query(job)["changes"].Count(c => (string)c["reason"] == "cancelRelease"));
         }
 
+        [UnityTest]
+        public IEnumerator ReadyWaitsForDueInputAndDetectsSkippedGameFrames()
+        {
+            var id = (string)Submit(Key(0, "J"), Key(2, "J", "release"))["sequenceId"];
+            Assert.IsFalse(FrameInput.Ready(id, 0));
+            yield return null;
+            Assert.IsTrue(FrameInput.Ready(id, 0));
+            Assert.IsTrue(FrameInput.Ready(id, 1));
+            Assert.IsFalse(FrameInput.Ready(id, 2));
+            yield return null;
+            yield return null;
+            Assert.IsTrue(FrameInput.Ready(id, 2));
+            Assert.Throws<InvalidOperationException>(() => FrameInput.Ready(id, 1));
+        }
+
         [Test]
         public void RejectUnsupportedClocksAndInvalidStepsBeforeInjection()
         {

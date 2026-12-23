@@ -157,13 +157,13 @@ class ReadmeCatalogTest(unittest.TestCase):
             self.assertIn(f'[{path.stem}](tools/{path.name}) | {category} | {len(names)} |', index)
             tools.extend(names)
         self.assertEqual(len(tools), len(set(tools)))
-        self.assertEqual(len(tools), 155)
+        self.assertEqual(len(tools), 156)
         self.assertEqual(sum(name.startswith('reference_') for name in tools), 11)
         for name in READMES:
             with self.subTest(readme=name):
                 text = readme_text(name)
                 self.assertNotIn('`101`', text)
-                self.assertRegex(text, r'144.{0,80}11|11.{0,80}144')
+                self.assertRegex(text, r'145.{0,80}11|11.{0,80}145')
 
     def test_version_pin_matches_cargo_toml(self):
         version = cargo_version()

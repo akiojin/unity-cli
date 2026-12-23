@@ -1,0 +1,145 @@
+{
+  "notPlaying": {
+    "exit": 6,
+    "output": {
+      "command": "raw step_game",
+      "data": {
+        "error": "Cannot step: Not in play mode",
+        "status": "error"
+      },
+      "errors": [
+        {
+          "code": "OPERATION_FAILED",
+          "message": "Cannot step: Not in play mode (code: UNKNOWN_ERROR)"
+        }
+      ],
+      "success": false,
+      "warnings": []
+    }
+  },
+  "notPaused": {
+    "exit": 6,
+    "output": {
+      "command": "raw step_game",
+      "data": {
+        "error": "Cannot step: Pause the game first with pause_game",
+        "status": "error"
+      },
+      "errors": [
+        {
+          "code": "OPERATION_FAILED",
+          "message": "Cannot step: Pause the game first with pause_game (code: UNKNOWN_ERROR)"
+        }
+      ],
+      "success": false,
+      "warnings": []
+    }
+  },
+  "steps": [
+    {
+      "equalSpeedEvidence": false,
+      "frames": [
+        741
+      ],
+      "message": "Advanced 1 frame(s)",
+      "mode": "Step",
+      "startFrame": 740,
+      "state": {
+        "isPlaying": true,
+        "isPaused": true
+      },
+      "status": "success"
+    },
+    {
+      "equalSpeedEvidence": false,
+      "frames": [
+        742
+      ],
+      "message": "Advanced 1 frame(s)",
+      "mode": "Step",
+      "startFrame": 741,
+      "state": {
+        "isPlaying": true,
+        "isPaused": true
+      },
+      "status": "success"
+    },
+    {
+      "equalSpeedEvidence": false,
+      "frames": [
+        743,
+        744,
+        745
+      ],
+      "message": "Advanced 3 frame(s)",
+      "mode": "Step",
+      "startFrame": 742,
+      "state": {
+        "isPlaying": true,
+        "isPaused": true
+      },
+      "status": "success"
+    }
+  ],
+  "input": {
+    "baseFrame": 741,
+    "changes": [
+      {
+        "appliedFrame": 741,
+        "consumedFrame": null,
+        "control": "keyboard/J",
+        "error": null,
+        "index": 0,
+        "inputId": -1,
+        "late": false,
+        "reason": "step",
+        "requestedFrame": 741
+      },
+      {
+        "appliedFrame": 742,
+        "consumedFrame": null,
+        "control": "keyboard/J",
+        "error": null,
+        "index": 1,
+        "inputId": -2,
+        "late": false,
+        "reason": "step",
+        "requestedFrame": 742
+      },
+      {
+        "appliedFrame": 744,
+        "consumedFrame": null,
+        "control": "keyboard/D",
+        "error": null,
+        "index": 2,
+        "inputId": -3,
+        "late": false,
+        "reason": "step",
+        "requestedFrame": 744
+      }
+    ],
+    "droppedMovements": 0,
+    "held": [
+      "keyboard/D"
+    ],
+    "mode": "Step",
+    "sequenceId": "aff38fed2fac44bc9eecb697fd86b12e",
+    "status": "completed",
+    "totalSteps": 3,
+    "unexecuted": 0
+  },
+  "next": {
+    "equalSpeedEvidence": false,
+    "frames": [
+      746
+    ],
+    "message": "Advanced 1 frame(s)",
+    "mode": "Step",
+    "startFrame": 745,
+    "state": {
+      "isPlaying": true,
+      "isPaused": true
+    },
+    "status": "success"
+  }
+}

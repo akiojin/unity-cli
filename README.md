@@ -8,7 +8,7 @@ It is the successor to [`unity-mcp-server`](https://github.com/akiojin/unity-mcp
 ## Why unity-cli
 
 - Operate Unity from Claude Code with focused skills and typed commands.
-- Access 144 runtime Unity Tool APIs and 11 Reference Cache tools across scene, asset, code, test, UI, and editor domains.
+- Access 145 runtime Unity Tool APIs and 11 Reference Cache tools across scene, asset, code, test, UI, and editor domains.
 - Run as a single binary with fast startup and low overhead.
 
 ## How unity-cli compares
@@ -19,7 +19,7 @@ executable tool surface the AI drives — and it bundles its own skills on top.
 | | AI skills / prompt packs | unity-cli |
 | --- | --- | --- |
 | Form | Knowledge and procedures for the AI | A native CLI the AI executes |
-| Editor control | Needs a separate tool to act | 144 typed tools built in |
+| Editor control | Needs a separate tool to act | 145 typed tools built in |
 | Verification | Judge from what the AI reports | Builds, tests, frame traces and device runs with measured results |
 | Built games and devices | Out of scope | Players and iOS/Android devices over USB |
 | Skills | The product itself | 23 skills bundled, on top of the tools |
@@ -583,6 +583,84 @@ still defaults to 100 ms. The Editor keeps updating, then returns
 `results`, `totalSteps`, `delayBetween` and `totalDurationMs` after the last
 step starts. Do not mix millisecond delays and frame offsets.
 
+### Input replay and Step mode
+
+Record a cooperating game's inputs, replay them at normal speed and find the
+first frame whose state differs. Step mode holds the game and advances exactly
+the requested frames. Use matching CLI and Bridge builds that include these features.
+
+#### Step in the Editor
+
+This works for any game in Play Mode. Pause first, reserve input if needed,
+then advance.
+
+```sh
+unity-cli raw pause_game --json '{}'
+unity-cli raw create_input_sequence --json '{"clock":"render","mode":"Step","sequence":[
+  {"frameOffset":0,"type":"keyboard","params":{"action":"press","key":"J"}},
+  {"frameOffset":1,"type":"keyboard","params":{"action":"release","key":"J"}}]}'
+unity-cli raw step_game --json '{"frames":1}'
+```
+
+`pause_game` toggles, so check `isPaused` in its reply. `step_game` accepts
+1–1000 frames, returns each Unity frame number and stays paused. Offset zero
+applies in the next stepped frame. Compare `frames` with `appliedFrame` in the
+sequence status. Inspect the scene between steps with the usual tools.
+
+#### Record, replay and step in a Player
+
+Built-in Player tools never control time. The game must cooperate through
+`IReplayScenario` and its own custom tools. Setting `timeScale` to zero is not
+enough. Copy [ReplaySampleGame.cs](docs/examples/FrameReplay/ReplaySampleGame.cs)
+into a project set up as described above, enable the Input System with dynamic
+updates, add the component to an object in the scene and build.
+
+```sh
+unity-cli --target player raw replay_record --json '{"seed":42,"frames":300}'
+# Play, or schedule input with create_input_sequence. Wait until running is false.
+unity-cli --target player raw replay_results --json '{}'
+unity-cli --target player --output json raw replay_export --json '{}' > recording.json
+unity-cli --target player raw replay_play --json '{}'
+unity-cli --target player raw replay_results --json '{}'
+
+unity-cli --target player raw replay_step_start --json '{"seed":42,"frames":60}'
+unity-cli --target player raw replay_step --json '{"frames":1,"inputs":"[{\"frameOffset\":0,\"type\":\"keyboard\",\"params\":{\"action\":\"press\",\"key\":\"J\"}}]"}'
+unity-cli --target player raw replay_results --json '{}'
+```
+
+`comparison.verdict` is `match`, `diverged` or `incomplete`. For a divergence,
+`firstDivergence` gives the logical frame, its kind (`input`, `state` or
+`length`) and both hashes. Frame 0 is the initialized state and frame 1 the
+first update. `replay_play` with `perturbFrame` changes the state at that frame
+to demonstrate detection. `replay_frames` maps logical to Unity render frames.
+A step request is complete when `pendingFrames` is zero.
+
+To check a later launch of the same build, pass the `data` object from
+`recording.json` as a JSON string to `replay_import`, then call `replay_play`.
+Recordings from another build or platform are rejected.
+
+#### Adapting a game
+
+Implement `IReplayScenario`, call `Tick()` once per Update and let only
+`Advance` change the game during a run.
+
+- Restore everything from the seed. Advance once by the supplied fixed
+  `deltaTime`. Do not use `Time.deltaTime`, `Time.time`, unseeded random values
+  or asynchronous results.
+- Read devices only in `ReadInput`. Replay supplies the recorded values instead.
+- Hash every value that affects later updates. Omitted state is not checked.
+- `seedManaged` and `wallClockIndependent` are stored under `declaredByGame`.
+  They are claims by the game. unity-cli records, replays and compares, while
+  determinism remains the game's responsibility.
+- A run holds up to 36000 frames and 16 input values per frame. The default step is 1/60 s.
+  Use `ReplayRecording.Compare` to compare two recordings directly.
+
+Recording and replay follow real time and run up to eight updates per render
+frame to catch up. `equalSpeedEvidence` is true only for a completed Replay-mode
+run with `timeScale` 1 that stayed below that limit. It is always false for Step.
+`comparison.baselineMode` shows when a replay used a Step recording. Step rejects
+`holdSeconds` and swipes because they depend on real time.
+
 ## Android Development Player over USB
 
 Use a CLI and Bridge that support the Android device target. Check
@@ -936,7 +1014,7 @@ Global options:
 - `--output text|json`
 - `--dry-run` (skip mutating tools and return execution plan)
 
-The [built-in catalog](specs/README.md#tool-catalog) covers 144 runtime/local tools and 11 Reference Cache tools. Project-local tools are discovered at runtime.
+The [built-in catalog](specs/README.md#tool-catalog) covers 145 runtime/local tools and 11 Reference Cache tools. Project-local tools are discovered at runtime.
 
 ## Runtime tool guide
 

@@ -125,6 +125,20 @@ release once, and action callbacks fire in that same update, so allow a frame be
 reading the result. With fixed or manual update modes the change is applied
 immediately: actions are notified, but polled press/release edges are not reported.
 
+### Frame-by-frame stepping
+
+Pause Play Mode, reserve input by frame, then advance an exact number of frames.
+`pause_game` toggles; confirm `isPaused` is true before stepping.
+
+```bash
+unity-cli raw pause_game --json '{}'
+unity-cli raw create_input_sequence --json '{"clock":"render","mode":"Step","sequence":[{"frameOffset":0,"type":"keyboard","params":{"action":"press","key":"space"}}]}'
+unity-cli raw step_game --json '{"frames":1}'
+```
+
+`step_game` returns the Unity frame numbers it advanced and stays paused. Results
+are marked `mode: Step`; never report them as normal-speed behavior.
+
 ### Video and PNG sequences
 
 Requires a graphics-enabled Editor, a visible Game View, and Unity Recorder

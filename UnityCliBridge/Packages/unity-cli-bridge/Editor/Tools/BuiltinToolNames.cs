@@ -91,6 +91,7 @@ namespace UnityCliBridge.Tools
             "get_editor_state",
             "pause_game",
             "play_game",
+            "step_game",
             "stop_game",
             "profiler_get_metrics",
             "profiler_start",
