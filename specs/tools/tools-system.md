@@ -2,11 +2,11 @@
 id: tools-system
 title: "System"
 area: tools
-version: 1
+version: 2
 revision: 1
 status: current
 depends_on: [architecture]
-issues: [673]
+issues: [673, 692]
 supersedes_issues: []
 ---
 
@@ -58,7 +58,9 @@ Diagnostics go to stderr. Tool-specific fields in this catalog are relative to
 
 Bridge failure codes are preserved verbatim in `errors[].code` and the original
 failure payload is retained in `data` (including `details`). Errors without a
-Bridge code use `OPERATION_FAILED`. Response timeouts use `TIMEOUT` (exit 6);
+Bridge code use `OPERATION_FAILED`, except C# evaluation results, whose code and
+exit are derived from `data.state` as listed in
+[tools-editor](tools-editor.md#評価結果のコードと終了コード). Response timeouts use `TIMEOUT` (exit 6);
 connection failures use `EDITOR_UNREACHABLE` (exit 7). A timeout does not prove
 that an operation was not executed: poll its job/request ID before resubmitting.
 `AMBIGUOUS_EDITOR` retains exit 6 and lists candidates in `data.candidates`.
@@ -121,4 +123,5 @@ the Bridge reservation list is generated from `TOOL_NAMES` by
 
 ## 変更履歴
 
+- v2 r1（2026-12-23、[#692](https://github.com/akiojin/unity-cli/issues/692)）共通の応答に、C# 評価結果のコードと終了コードを `data.state` から決める規定を追加。終了コードの番号と意味は変更なし。
 - v1 r1（2026-12-14、[#673](https://github.com/akiojin/unity-cli/issues/673)）旧 [Tool Catalog / System](https://github.com/akiojin/unity-cli/blob/85d7966ac7e320377dbe2bcadbd22925d2224b6b/docs/tools.md#L655-L662) から移行。FR-001〜002、AC-001〜002、NF-001 は転記時に付番。
