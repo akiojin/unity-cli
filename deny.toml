@@ -1,0 +1,53 @@
+# cargo-deny policy (#791). Run locally with `cargo deny check`.
+
+[graph]
+# The targets published by release.yml.
+targets = [
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+    "aarch64-unknown-linux-gnu",
+    "x86_64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc",
+]
+
+[advisories]
+version = 2
+yanked = "deny"
+# Unsound code is rejected anywhere in the tree. Unmaintained crates are rejected
+# only as direct dependencies: we cannot replace the ones other crates choose.
+unsound = "all"
+unmaintained = "workspace"
+ignore = [
+    { id = "RUSTSEC-2025-0141", reason = "bincode is unmaintained, not vulnerable; 1.3.3 keeps the embedding index format (#342, #790)" },
+]
+
+[licenses]
+version = 2
+# Permissive licenses the current tree needs. Add one only when a dependency
+# requires it; copyleft licenses are not accepted here.
+allow = [
+    "MIT",
+    "MIT-0",
+    "Apache-2.0",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "bzip2-1.0.6",
+    "CDLA-Permissive-2.0",
+    "ISC",
+    "Unicode-3.0",
+    "Zlib",
+]
+# Weak copyleft that predates this policy, limited to these two crates.
+exceptions = [
+    { crate = "colored", allow = ["MPL-2.0"] },    # via fastembed -> tokenizers
+    { crate = "option-ext", allow = ["MPL-2.0"] }, # via dirs
+]
+
+[bans]
+# Reported, not rejected: every current duplicate comes from other crates.
+multiple-versions = "warn"
+wildcards = "deny"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

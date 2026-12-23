@@ -52,6 +52,7 @@ cargo clippy --all-targets -- -D warnings
 cargo test -- --test-threads=1
 dotnet test lsp/Server.Tests.csproj
 cargo run -- skills lint --severity error
+cargo deny check # after dependency changes; install with `cargo install --locked cargo-deny`
 ```
 
 ### Running Tests

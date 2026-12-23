@@ -662,6 +662,7 @@ CI is defined in `.github/workflows/lint.yml`, `.github/workflows/test.yml`, `.g
 | Job                            | Trigger                 | Description                                                                           |
 | ------------------------------ | ----------------------- | ------------------------------------------------------------------------------------- |
 | Skill Contract Lint (required) | push / PR               | `cargo run -- skills lint --severity error` (Skill Contract v1; SPEC #160)            |
+| Dependency Policy              | push / PR               | `cargo deny check` (licenses, advisories, duplicates, sources; policy: `deny.toml`)   |
 | Rust Tests (required)          | push / PR               | `cargo test`                                                                          |
 | LSP Tests (required)           | push / PR               | `dotnet test lsp/Server.Tests.csproj`                                                 |
 | LSP Performance (required)     | push / PR               | `scripts/lsp-perf-check.sh` (full cases + history artifact)                           |
@@ -1383,6 +1384,7 @@ CI は `.github/workflows/lint.yml` / `.github/workflows/test.yml` / `.github/wo
 | ジョブ                         | トリガー                | 内容                                                                                   |
 | ------------------------------ | ----------------------- | -------------------------------------------------------------------------------------- |
 | Skill Contract Lint (required) | push / PR               | `cargo run -- skills lint --severity error` (Skill Contract v1; SPEC #160)             |
+| Dependency Policy              | push / PR               | `cargo deny check`（ライセンス・脆弱性・重複・取得元、方針は `deny.toml`）             |
 | Rust Tests (required)          | push / PR               | `cargo test`                                                                           |
 | LSP Tests (required)           | push / PR               | `dotnet test lsp/Server.Tests.csproj`                                                  |
 | LSP Performance (required)     | push / PR               | `scripts/lsp-perf-check.sh`（全ケース実行 + 履歴artifact）                             |
