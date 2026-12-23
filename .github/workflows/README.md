@@ -7,6 +7,9 @@
 - `lint.yml`
   - `cargo fmt --check`
   - `cargo clippy -- -D warnings`
+  - `Dependency Policy`: `cargo deny check` against [`deny.toml`](../../deny.toml)
+    (licenses, RustSec advisories, yanked crates and sources fail; duplicate
+    versions only warn). A new advisory can fail a PR that changes no dependency.
   - markdownlint + commitlint
 - `test.yml`
   - `cargo test`
