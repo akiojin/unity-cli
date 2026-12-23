@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using NUnit.Framework;
+using UnityEngine;
 using UnityCliBridge.Models;
 using BridgeHost = UnityCliBridge.Core.UnityCliBridge;
 
@@ -71,6 +72,106 @@ namespace UnityCliBridge.Tests.Editor
                 processing.SetValue(null, savedProcessing);
                 Monitor.Exit(sync);
             }
+        }
+
+        private static object InvokeHost(string method, params object[] arguments) => typeof(BridgeHost)
+            .GetMethod(method, BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, arguments);
+
+        /// <summary>Runs an action with connection logging on or off and returns the Bridge's log entries.</summary>
+        private static List<(LogType type, string message)> CaptureBridgeLogs(bool logConnections, Action action)
+        {
+            var logs = new ConcurrentQueue<(LogType, string)>();
+            void Capture(string message, string stackTrace, LogType type)
+            {
+                if (message.StartsWith("[unity-cli-bridge]", StringComparison.Ordinal)) logs.Enqueue((type, message));
+            }
+            var status = typeof(BridgeHost).GetField("_status", BindingFlags.Static | BindingFlags.NonPublic);
+            var previousStatus = status.GetValue(null);
+            var previousLogConnections = BridgeHost.LogConnections;
+            Application.logMessageReceivedThreaded += Capture;
+            try
+            {
+                status.SetValue(null, BridgeStatus.Disconnected);
+                BridgeHost.LogConnections = logConnections;
+                action();
+            }
+            finally
+            {
+                Application.logMessageReceivedThreaded -= Capture;
+                BridgeHost.LogConnections = previousLogConnections;
+                status.SetValue(null, previousStatus);
+            }
+            return new List<(LogType, string)>(logs);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ClientConnection_IsLoggedOnlyWhenEnabled(bool logConnections)
+        {
+            string endpoint = null;
+            var logs = CaptureBridgeLogs(logConnections, () =>
+            {
+                var listener = new TcpListener(IPAddress.Loopback, 0);
+                listener.Start();
+                using var cancellation = new CancellationTokenSource();
+                var accepting = Task.Run(() => (Task)InvokeHost("AcceptConnectionsAsync", listener, cancellation.Token));
+                try
+                {
+                    using var client = new TcpClient(AddressFamily.InterNetwork);
+                    client.Connect((IPEndPoint)listener.LocalEndpoint);
+                    endpoint = client.Client.LocalEndPoint.ToString();
+                    var stream = client.GetStream();
+                    client.Client.Shutdown(SocketShutdown.Send);
+                    // The Bridge closes its side once it has handled the disconnect.
+                    client.ReceiveTimeout = 5000;
+                    Assert.AreEqual(0, stream.Read(new byte[1], 0, 1));
+                    Thread.Sleep(200); // The entries after the close have no other signal.
+                }
+                finally
+                {
+                    cancellation.Cancel();
+                    accepting.Wait(5000);
+                }
+            });
+
+            var expected = logConnections
+                ? new[]
+                {
+                    (LogType.Log, "[unity-cli-bridge] Status changed to: Connected"),
+                    (LogType.Log, $"[unity-cli-bridge] Client connected from {endpoint}"),
+                    (LogType.Log, "[unity-cli-bridge] Status changed to: Disconnected"),
+                    (LogType.Log, $"[unity-cli-bridge] Client disconnected: {endpoint}")
+                }
+                : new (LogType, string)[0];
+            CollectionAssert.AreEqual(expected, logs);
+        }
+
+        [Test]
+        public void DroppedCommands_StillWarn_WhenConnectionLoggingIsOff()
+        {
+            var logs = CaptureBridgeLogs(false, () =>
+            {
+                var listener = new TcpListener(IPAddress.Loopback, 0);
+                listener.Start();
+                try
+                {
+                    using var client = new TcpClient();
+                    client.Connect((IPEndPoint)listener.LocalEndpoint);
+                    var accepted = listener.AcceptTcpClient();
+                    BridgeHost.EnqueueCommandForTesting(new Command { Id = "dropped", Type = "ping" }, accepted);
+                    client.Close();
+                    var handling = Task.Run(() => (Task)InvokeHost("HandleClientAsync", accepted, CancellationToken.None));
+                    Assert.IsTrue(handling.Wait(5000));
+                }
+                finally
+                {
+                    listener.Stop();
+                }
+            });
+
+            Assert.AreEqual(1, logs.Count);
+            Assert.AreEqual(LogType.Warning, logs[0].type);
+            StringAssert.Contains("Dropped 1 queued command(s)", logs[0].message);
         }
 
         [Test]
