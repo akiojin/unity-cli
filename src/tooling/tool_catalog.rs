@@ -88,6 +88,7 @@ pub const TOOL_NAMES: &[&str] = &[
     "get_editor_state",
     "pause_game",
     "play_game",
+    "step_game",
     "stop_game",
     "profiler_get_metrics",
     "profiler_start",
@@ -463,6 +464,7 @@ fn tool_description(name: &str) -> &'static str {
         "vfx_bake_sdf" => {
             "Bake a Mesh asset into a Signed Distance Field Texture3D asset (programmatic SDF Bake Tool, via the public MeshToSDFBaker). Params: meshPath (source Mesh), outputPath (.asset to create), maxResolution (default 64), center/size ([x,y,z]; default = mesh bounds), signPassCount (default 1), threshold (default 0.5), sdfOffset (default 0), overwrite (default false). Requires compute shader support."
         }
+        "step_game" => "Advance paused Play mode by an exact number of frames and stay paused",
         _ => "Unity CLI tool operation",
     }
 }
@@ -1409,6 +1411,11 @@ fn tool_params_schema(name: &str) -> Value {
         ),
         "play_game" => object_schema(&[("delayMs", integer_schema())], &[], false),
         "pause_game" | "stop_game" => object_schema(&[], &[], false),
+        "step_game" => json!({
+            "type":"object",
+            "properties":{"frames":{"type":"integer","minimum":1,"maximum":1000}},
+            "additionalProperties":false
+        }),
         "clear_console" => object_schema(
             &[
                 ("clearOnPlay", boolean_schema()),
@@ -3441,7 +3448,7 @@ mod tests {
 
     #[test]
     fn tool_catalog_keeps_manifest_parity_count() {
-        assert_eq!(TOOL_NAMES.len(), 155);
+        assert_eq!(TOOL_NAMES.len(), 156);
     }
 
     #[test]

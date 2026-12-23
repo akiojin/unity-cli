@@ -51,5 +51,18 @@ namespace UnityCliBridge.Tests
             Assert.AreEqual("error", result.Value<string>("status"));
             StringAssert.Contains("Not in play mode", result.Value<string>("error"));
         }
+
+        [Test]
+        public void StepGame_RequiresPausedPlayModeAndBoundedFrames()
+        {
+            var result = PlayModeHandler.HandleCommand("step_game", new JObject());
+            Assert.AreEqual("error", result.Value<string>("status"));
+            StringAssert.Contains("Not in play mode", result.Value<string>("error"));
+            foreach (var frames in new JToken[] { 0, 1001, 1.5, "2" })
+            {
+                result = PlayModeHandler.HandleCommand("step_game", new JObject { ["frames"] = frames });
+                StringAssert.Contains("frames must be", result.Value<string>("error"));
+            }
+        }
     }
 }

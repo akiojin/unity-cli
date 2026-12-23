@@ -95,6 +95,7 @@ namespace UnityCliBridge.Core
                 ["manage_control_schemes"] = command => Success(command, InputActionsHandler.ManageControlSchemes(command.Parameters)),
                 ["play_game"] = command => Success(command, PlayModeHandler.HandleCommand("play_game", command.Parameters)),
                 ["pause_game"] = command => Success(command, PlayModeHandler.HandleCommand("pause_game", command.Parameters)),
+                ["step_game"] = command => Success(command, PlayModeHandler.HandleCommand("step_game", command.Parameters)),
                 ["stop_game"] = command => Success(command, PlayModeHandler.HandleCommand("stop_game", command.Parameters)),
                 ["get_editor_state"] = HandleGetEditorState,
                 ["find_ui_elements"] = command => Success(command, UIInteractionHandler.FindUIElements(command.Parameters)),

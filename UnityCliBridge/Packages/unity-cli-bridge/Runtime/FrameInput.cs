@@ -75,6 +75,24 @@ namespace UnityCliBridge
 #endif
         }
 
+        /// <summary>
+        /// Whether a stepped game may run the frame at this offset. False until every input due by then
+        /// is applied. Throws when the sequence ended early or already passed the frame.
+        /// </summary>
+        internal static bool Ready(string id, int offset)
+        {
+#if ENABLE_INPUT_SYSTEM && UNITY_INPUT_SYSTEM_PACKAGE
+            var job = Jobs.Find(x => x.Id == id);
+            if (job == null || job.Cancelled || job.Failed)
+                throw new InvalidOperationException("The reserved input was cancelled or could not be applied");
+            if (job.Next > 0 && job.Steps[job.Next - 1].Offset > offset)
+                throw new InvalidOperationException("The game skipped a frame that had reserved input");
+            return job.Origin.HasValue && (job.Next == job.Steps.Count || job.Steps[job.Next].Offset > offset);
+#else
+            return true;
+#endif
+        }
+
 #if ENABLE_INPUT_SYSTEM && UNITY_INPUT_SYSTEM_PACKAGE
         internal sealed class Step
         {

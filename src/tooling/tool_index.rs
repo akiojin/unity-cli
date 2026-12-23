@@ -111,6 +111,7 @@ const TOOL_INDEX: &[(&str, &str, &str)] = &[
     ("simulate_ui_input", "UI", "Simulate UI input events"),
     ("pause_game", "Playback & Testing", "Pause Play mode"),
     ("play_game", "Playback & Testing", "Enter Play mode"),
+    ("step_game", "Playback & Testing", "Advance paused Play mode by an exact number of frames"),
     ("stop_game", "Playback & Testing", "Exit Play mode"),
     ("get_test_status", "Playback & Testing", "Get test run status"),
     ("run_tests", "Playback & Testing", "Run EditMode/PlayMode tests"),

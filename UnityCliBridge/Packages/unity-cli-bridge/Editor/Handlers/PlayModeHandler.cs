@@ -1,4 +1,5 @@
 using System;
+using System.Reflection;
 using UnityEditor;
 using UnityEngine;
 using Newtonsoft.Json.Linq;
@@ -7,7 +8,7 @@ using UnityCliBridge.Logging;
 namespace UnityCliBridge.Handlers
 {
     /// <summary>
-    /// Handles play mode control commands (play, pause, stop, get_state)
+    /// Handles play mode control commands (play, pause, step, stop, get_state)
     /// </summary>
     public static class PlayModeHandler
     {
@@ -46,6 +47,8 @@ namespace UnityCliBridge.Handlers
                         return HandlePlay(parameters);
                     case "pause_game":
                         return HandlePause();
+                    case "step_game":
+                        return HandleStep(parameters);
                     case "stop_game":
                         return HandleStop();
                     case "get_editor_state":
@@ -140,6 +143,64 @@ namespace UnityCliBridge.Handlers
             {
                 return CreateErrorResponse($"Error pausing/resuming game: {e.Message}");
             }
+        }
+
+        // The Input System skips player updates whenever the Editor is paused, including during
+        // EditorApplication.Step. This in-memory flag lets the stepped frame receive its input update.
+        private static bool EnableInputWhilePaused(bool enabled)
+        {
+#if ENABLE_INPUT_SYSTEM
+            const string flag = "RUN_PLAYER_UPDATES_IN_EDIT_MODE";
+            var settings = UnityEngine.InputSystem.InputSystem.settings;
+            if (enabled)
+            {
+                var read = settings.GetType().GetMethod("IsFeatureEnabled", BindingFlags.Instance | BindingFlags.NonPublic);
+                if (read != null && (bool)read.Invoke(settings, new object[] { flag })) return false;
+            }
+            settings.SetInternalFeatureFlag(flag, enabled);
+            return true;
+#else
+            return false;
+#endif
+        }
+
+        private static JObject HandleStep(JObject parameters)
+        {
+            var token = parameters?["frames"];
+            int count = 1;
+            if (token != null && (token.Type != JTokenType.Integer || !int.TryParse(token.ToString(), out count) ||
+                count < 1 || count > 1000))
+                return CreateErrorResponse("frames must be an integer in [1, 1000]");
+            if (!EditorApplication.isPlaying) return CreateErrorResponse("Cannot step: Not in play mode");
+            if (!EditorApplication.isPaused) return CreateErrorResponse("Cannot step: Pause the game first with pause_game");
+
+            int start = Time.frameCount;
+            var frames = new JArray();
+            string error = null;
+            bool input = EnableInputWhilePaused(true);
+            try
+            {
+                while (frames.Count < count && error == null)
+                {
+                    int before = Time.frameCount;
+                    EditorApplication.Step();
+                    if (Time.frameCount == before + 1) frames.Add(Time.frameCount);
+                    else error = $"Expected frame {before + 1} but the Editor reports {Time.frameCount}";
+                    if (error == null && frames.Count < count && (!EditorApplication.isPlaying || !EditorApplication.isPaused))
+                        error = "The game left paused Play mode while stepping";
+                }
+            }
+            finally
+            {
+                if (input) EnableInputWhilePaused(false);
+            }
+            var result = error == null
+                ? CreateSuccessResponse($"Advanced {frames.Count} frame(s)", GetEditorState()) : CreateErrorResponse(error);
+            result["mode"] = "Step";
+            result["equalSpeedEvidence"] = false;
+            result["startFrame"] = start;
+            result["frames"] = frames;
+            return result;
         }
 
         private static JObject HandleStop()

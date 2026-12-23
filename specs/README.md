@@ -19,7 +19,7 @@
 
 ## Tool Catalog
 
-Registered tool total: 155 — Runtime Tool APIs (144 tools) + Reference Cache (11 tools)
+Registered tool total: 156 — Runtime Tool APIs (145 tools) + Reference Cache (11 tools)
 
 `tool list` のカテゴリ名と仕様 ID の対応を示す。実行時に検出するプロジェクト固有のツールは件数に含めない。共通の [JSON 応答と終了コード](tools/tools-system.md#各カテゴリに共通する-cli-の応答)は System に置く。操作方法と実行例は [README](../README.md#tool-guide) を参照。
 
@@ -37,7 +37,7 @@ Registered tool total: 155 — Runtime Tool APIs (144 tools) + Reference Cache (
 | [tools-code-lsp](tools/tools-code-lsp.md) | Code / LSP | 21 | C# の検索、編集、コンパイル状態確認とホットリロード |
 | [tools-input-system](tools/tools-input-system.md) | Input System | 17 | アクション定義、仮想デバイス入力と状態取得 |
 | [tools-ui](tools/tools-ui.md) | UI | 5 | UI 要素の検索、状態取得、クリックと値の設定 |
-| [tools-playback-testing](tools/tools-playback-testing.md) | Playback & Testing | 5 | Play Mode の制御とテストの実行・結果取得 |
+| [tools-playback-testing](tools/tools-playback-testing.md) | Playback & Testing | 6 | Play Mode の制御とテストの実行・結果取得 |
 | [tools-player-builds](tools/tools-player-builds.md) | Player Builds | 3 | スタンドアロンと署名済み iOS Player のビルド、照会、取消 |
 | [tools-profiler](tools/tools-profiler.md) | Profiler | 4 | プロファイラーの記録、状態取得とメトリクス取得 |
 | [tools-editor](tools/tools-editor.md) | Editor | 23 | エディター操作、設定、パッケージ、コンソールと C# 評価 |
