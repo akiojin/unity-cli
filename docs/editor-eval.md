@@ -62,8 +62,29 @@ Each result has `requestId`, `state`, `value`, `logs`, `diagnostics`, and
 | `reload_required`     | New source cannot be compiled: the domain's evaluation assembly limit was reached |
 | `unknown`             | No stored result exists in the current domain                                     |
 
-The command transport can succeed while `state` is a failure. Always inspect
-`state`; a successful CLI exit alone does not prove the snippet succeeded.
+Only `completed` succeeds. A failed evaluation returns `success: false` and a
+non-zero exit, and `data` still holds the whole result:
+
+| State                 | `errors[0].code`           | Exit | Did the snippet run?                                 |
+| --------------------- | -------------------------- | ---- | ---------------------------------------------------- |
+| `compile_error`       | `EVAL_COMPILE_ERROR`       | 6    | No                                                   |
+| `runtime_error`       | `EVAL_RUNTIME_ERROR`       | 6    | Partly, up to the exception                          |
+| `serialization_error` | `EVAL_SERIALIZATION_ERROR` | 6    | Yes                                                  |
+| `busy`                | `EVAL_BUSY`                | 6    | No                                                   |
+| `unknown`             | `EVAL_RESULT_UNKNOWN`      | 6    | Unknown; inspect the scene or asset                  |
+| `reload_required`     | `EVAL_RELOAD_REQUIRED`     | 4    | No                                                   |
+| `unsupported`         | `EVAL_UNSUPPORTED`         | 2    | No for async syntax; yes if it returned a Task       |
+| `invalid_request`     | `INVALID_ARGUMENT`         | 2    | No                                                   |
+| `request_conflict`    | `EVAL_REQUEST_CONFLICT`    | 2    | No; the earlier one keeps its result                 |
+
+`errors[0].message` carries the first compiler error with its line and column,
+or the exception message. Text output prints that line to stderr; use
+`--output json` for all diagnostics, logs and the stack trace. `eval-status`
+returns the same code and exit as the original evaluation, and exits 0 with
+`state: "running"` while one is still running. In a batch, a failed evaluation is
+`ok: false` and the other items keep their results. Up to v0.22.0 every state
+exited 0, so scripts that must also support those versions still need to check
+`state`. The contract is in [`tools-editor`](../specs/tools/tools-editor.md).
 Diagnostics include severity, compiler ID, message, and source line/column.
 Runtime exceptions are separate from compiler diagnostics.
 

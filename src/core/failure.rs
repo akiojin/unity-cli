@@ -29,6 +29,10 @@ impl UnityCommandError {
             .as_array()
             .and_then(|items| items.iter().find(|item| item["ok"] == false))
             .unwrap_or(&response);
+        if let Some((code, reason)) = eval_failure(detail) {
+            let message = format!("{reason} (code: {code})");
+            return Self { response, message };
+        }
         // Local tools report `error` as `{code, message}`; the Bridge as text.
         let structured = detail.get("error").filter(|error| error.is_object());
         let error = detail
@@ -78,9 +82,11 @@ pub fn code_exit(code: &str) -> i32 {
     match code {
         "INVALID_ARGUMENT" => exit_code::INVALID_ARGUMENT,
         "UNAUTHORIZED" => exit_code::UNAUTHORIZED,
-        "PRECONDITION_FAILED" | "TEST_RUNNER_DOMAIN_RELOAD_REQUIRED" | "VFX_API_UNSUPPORTED" => {
-            exit_code::PRECONDITION_FAILED
-        }
+        "EVAL_UNSUPPORTED" | "EVAL_REQUEST_CONFLICT" => exit_code::INVALID_ARGUMENT,
+        "PRECONDITION_FAILED"
+        | "TEST_RUNNER_DOMAIN_RELOAD_REQUIRED"
+        | "VFX_API_UNSUPPORTED"
+        | "EVAL_RELOAD_REQUIRED" => exit_code::PRECONDITION_FAILED,
         "EDITOR_UNREACHABLE" | "EDITOR_NOT_FOUND" | "DEVICE_NOT_FOUND" | "USBMUXD_UNAVAILABLE" => {
             exit_code::EDITOR_UNREACHABLE
         }
@@ -96,10 +102,56 @@ pub(crate) fn failed_tests(data: &Value) -> bool {
         && (data["success"] == false || data["failedTests"].as_u64().unwrap_or(0) > 0)
 }
 
+/// Code and reason of a failed C# evaluation (tools-editor FR-003, FR-004).
+///
+/// The Bridge reports the outcome in `state` while the call itself succeeds.
+/// Other tools use `state` for something else, so require the whole result shape.
+pub(crate) fn eval_failure(data: &Value) -> Option<(&'static str, String)> {
+    const FIELDS: [&str; 5] = ["requestId", "value", "logs", "diagnostics", "exception"];
+    let state = data["state"].as_str()?;
+    if !FIELDS.iter().all(|field| data.get(field).is_some()) {
+        return None;
+    }
+    let code = match state {
+        "completed" | "running" => return None,
+        "compile_error" => "EVAL_COMPILE_ERROR",
+        "runtime_error" => "EVAL_RUNTIME_ERROR",
+        "serialization_error" => "EVAL_SERIALIZATION_ERROR",
+        "busy" => "EVAL_BUSY",
+        "unknown" => "EVAL_RESULT_UNKNOWN",
+        "reload_required" => "EVAL_RELOAD_REQUIRED",
+        "unsupported" => "EVAL_UNSUPPORTED",
+        "invalid_request" => "INVALID_ARGUMENT",
+        "request_conflict" => "EVAL_REQUEST_CONFLICT",
+        _ => "OPERATION_FAILED",
+    };
+    let compile_error = data["diagnostics"]
+        .as_array()
+        .and_then(|items| items.iter().find(|item| item["severity"] == "error"))
+        .map(|item| {
+            format!(
+                "{} (line {}, column {}): {}",
+                item["id"].as_str().unwrap_or("error"),
+                item["line"],
+                item["column"],
+                item["message"].as_str().unwrap_or_default()
+            )
+        });
+    let reason = compile_error
+        .or_else(|| {
+            data.pointer("/exception/message")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        })
+        .unwrap_or_else(|| format!("Evaluation ended with state {state}"));
+    Some((code, reason))
+}
+
 pub fn check_response(data: &Value) -> anyhow::Result<()> {
     if data["success"] == false
         || data["status"] == "error"
         || failed_tests(data)
+        || eval_failure(data).is_some()
         || data.get("error").is_some_and(|error| !error.is_null())
         || data
             .as_array()
@@ -115,6 +167,8 @@ pub fn classify(error: &Error) -> Failure {
         let data = failure.response.clone();
         let code = if failed_tests(&data) {
             "TEST_FAILED"
+        } else if let Some((code, _)) = eval_failure(&data) {
+            code
         } else {
             data["code"]
                 .as_str()
@@ -212,5 +266,26 @@ mod tests {
         assert_eq!(failure.code, "EDITOR_UNREACHABLE");
         assert_eq!(failure.exit, exit_code::EDITOR_UNREACHABLE);
         assert_eq!(failure.data, response);
+    }
+
+    #[test]
+    fn only_complete_evaluation_results_are_classified_by_state() {
+        // Issue #692: other tools also return a `state`, which is not an outcome.
+        for data in [
+            serde_json::json!({"state": "unknown"}),
+            serde_json::json!({"state": "busy", "requestId": "r1", "value": 1}),
+            serde_json::json!({"state": {"isPlaying": true}}),
+        ] {
+            assert!(check_response(&data).is_ok(), "{data}");
+        }
+        let result = |state: &str| {
+            serde_json::json!({"requestId": "r1", "state": state, "value": null, "logs": [],
+                "diagnostics": [], "exception": null})
+        };
+        assert!(check_response(&result("completed")).is_ok());
+        let failure = classify(&check_response(&result("added_later")).unwrap_err());
+        assert_eq!(failure.code, "OPERATION_FAILED");
+        assert_eq!(failure.exit, exit_code::OPERATION_FAILED);
+        assert_eq!(failure.data, result("added_later"));
     }
 }

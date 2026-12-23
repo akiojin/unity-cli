@@ -30,12 +30,39 @@ passed = 0
 failed = 0
 
 
-def command(*parts):
+# tools-editor: a failed evaluation keeps its result in data and fails the command.
+EVAL_FAILURES = {
+    "compile_error": ("EVAL_COMPILE_ERROR", 6),
+    "runtime_error": ("EVAL_RUNTIME_ERROR", 6),
+    "serialization_error": ("EVAL_SERIALIZATION_ERROR", 6),
+    "busy": ("EVAL_BUSY", 6),
+    "unknown": ("EVAL_RESULT_UNKNOWN", 6),
+    "reload_required": ("EVAL_RELOAD_REQUIRED", 4),
+    "unsupported": ("EVAL_UNSUPPORTED", 2),
+    "invalid_request": ("INVALID_ARGUMENT", 2),
+    "request_conflict": ("EVAL_REQUEST_CONFLICT", 2),
+}
+
+
+def invoke(*parts):
     completed = subprocess.run(prefix + list(parts), text=True, capture_output=True,
                                env=environment, timeout=int(args.timeout_ms) / 1000 + 30)
-    if completed.returncode:
+    try:
+        return completed.returncode, json.loads(completed.stdout)
+    except ValueError:
         raise AssertionError(completed.stderr + completed.stdout)
-    return json.loads(completed.stdout)["data"]
+
+
+def command(*parts):
+    exit_code, envelope = invoke(*parts)
+    data = envelope["data"]
+    if parts[:2] in (("editor", "eval"), ("editor", "eval-status")) and isinstance(data, dict) \
+            and data.get("state") in EVAL_FAILURES:
+        code, expected_exit = EVAL_FAILURES[data["state"]]
+        assert (exit_code, envelope["success"], envelope["errors"][0]["code"]) == (expected_exit, False, code), envelope
+        return data
+    assert exit_code == 0 and envelope["success"] is True, envelope
+    return data
 
 
 def raw(tool, **params):
@@ -80,6 +107,23 @@ def runtime_error():
     equal(result["state"], "runtime_error")
     assert "InvalidOperationException" in result["exception"]["type"], result
     equal(result["exception"]["message"], "eval-test")
+
+
+def failure_contract():
+    # Issue #692: every state the CLI can provoke without exhausting the domain.
+    failed_id = run_id + "-failed"
+    failed = evaluate('throw new InvalidOperationException("eval-replay");', "statements", failed_id)
+    equal(failed["state"], "runtime_error")
+    equal(command("editor", "eval-status", failed_id), failed)
+    equal(evaluate("2+2", request_id=failed_id)["state"], "request_conflict")
+    equal(evaluate("Func<System.Threading.Tasks.Task> f = async () => {}; return 1;", "statements")["state"], "unsupported")
+    exit_code, envelope = invoke("batch", "--json", json.dumps([
+        {"tool": "eval_csharp", "params": {"code": "1+2"}},
+        {"tool": "eval_csharp", "params": {"code": "undefinedThing"}},
+        {"tool": "eval_csharp", "params": {"code": "3+4"}}]))
+    equal([item["ok"] for item in envelope["data"]], [True, False, True])
+    equal((exit_code, envelope["errors"][0]["code"]), (6, "EVAL_COMPILE_ERROR"))
+    assert "CS0103" in envelope["errors"][0]["message"], envelope
 
 
 def object_descriptor():
@@ -223,6 +267,7 @@ try:
     check("requestId deduplication and status", once)
     check("AC-4 compile diagnostics", syntax_error)
     check("AC-4 runtime exception", runtime_error)
+    check("#692 failed evaluations fail the command", failure_contract)
     check("captured logs", captured_log)
     check("JSON array", lambda: value("new[] {1, 2, 3}", [1, 2, 3]))
     check("statements without return", lambda: value("var x = 3;", None, "statements"))

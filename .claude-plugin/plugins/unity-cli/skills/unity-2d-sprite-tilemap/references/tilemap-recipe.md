@@ -8,8 +8,8 @@
 
 Use `unity-cli editor eval '<code>' --mode statements --request-id <unique-id>
 --output json` for the C# below. Adapt paths to the requested project and inspect
-existing assets first. Require `state: completed`; transport success does not
-imply evaluation success. On a timeout query `editor eval-status <id>` and inspect
+existing assets first. Require `state: completed`; CLI v0.22.0 and older
+exit 0 even when the evaluation failed. On a timeout query `editor eval-status <id>` and inspect
 the actual assets before retrying. Never rerun a mutation blindly with a new ID.
 Use fully qualified names outside the implicit System/UnityEngine/UnityEditor
 namespaces. Do not edit `.asset`, `.unity` or `.meta` YAML.

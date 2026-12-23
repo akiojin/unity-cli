@@ -196,8 +196,11 @@ unity-cli editor eval-status create-probe --output json
 unity-cli editor eval-stats --output json
 ```
 
-Inspect `state`: only `completed` means execution and value conversion succeeded.
-`compile_error`, `runtime_error`, and `serialization_error` are distinct failures.
+Only `state: completed` succeeds. Any failed evaluation exits non-zero with
+`success: false`, a code such as `EVAL_COMPILE_ERROR` or `EVAL_RUNTIME_ERROR`, and the
+full result in `data`. `EVAL_RUNTIME_ERROR` and `EVAL_SERIALIZATION_ERROR` mean the code
+already ran, so check for side effects before retrying. CLI v0.22.0 and older exit 0 for
+every state; check `state` there.
 Primitive JSON values preserve their types; Unity objects return reference descriptors.
 Evaluation supports Edit/Play Mode, implicit System/UnityEngine/UnityEditor namespaces,
 and loaded assembly references. Async/await and persistent REPL sessions are unsupported.

@@ -937,7 +937,8 @@ Diagnostics go to stderr. Tool-specific fields in this catalog are relative to
 
 Bridge failure codes are preserved verbatim in `errors[].code` and the original
 failure payload is retained in `data` (including `details`). Errors without a
-Bridge code use `OPERATION_FAILED`. Response timeouts use `TIMEOUT` (exit 6);
+Bridge code use `OPERATION_FAILED`, except failed C# evaluations, which use
+[`EVAL_*` codes](docs/editor-eval.md#results). Response timeouts use `TIMEOUT` (exit 6);
 connection failures use `EDITOR_UNREACHABLE` (exit 7). A timeout does not prove
 that an operation was not executed: poll its job/request ID before resubmitting.
 `AMBIGUOUS_EDITOR` retains exit 6 and lists candidates in `data.candidates`.
