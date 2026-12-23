@@ -8,9 +8,11 @@ namespace UnityCliBridge.Settings
     {
         [SerializeField] private string unityHost = "localhost";
         [SerializeField] private int port = 6400;
+        [SerializeField] private bool logConnections;
 
         public string ResolvedUnityHost => string.IsNullOrWhiteSpace(unityHost) ? "localhost" : unityHost.Trim();
         public int ResolvedPort => (port > 0 && port < 65536) ? port : 6400;
+        public bool LogConnections => logConnections;
 
         public void SetUnityHost(string value)
         {

@@ -21,6 +21,13 @@ Locally you do not need to match ports: the CLI finds the Editor through its
 lockfile (see [Multiple Unity Instances](#multiple-unity-instances)). Set
 `UNITY_CLI_PORT` only when the CLI cannot read the lockfiles (Docker, WSL2).
 
+CLI calls do not log their connections to the Unity Console. To debug a
+connection, turn on `Log connections` on that page and press `Apply & Restart`:
+the Console then shows every client connecting and disconnecting. The setting is
+saved with the project (`logConnections` in
+`ProjectSettings/UnityCliBridgeSettings.asset`), so turn it off again before
+committing. Bridge warnings and errors are always logged.
+
 The default host is the IPv4 loopback literal `127.0.0.1`, not `localhost`. The
 Unity listener binds IPv4, while `localhost` resolves to `::1` first on Windows,
 which adds about 2 seconds to every new connection. If you set the Unity-side
@@ -189,6 +196,12 @@ Unity 側の待受設定は `Edit -> Project Settings -> Unity CLI Bridge` に�
 ローカルでは CLI が lockfile から Editor を見つけるため、ポートを合わせる必要は
 ありません（[複数 Unity インスタンス](#複数-unity-インスタンス) 参照）。lockfile を
 読めない環境（Docker、WSL2）でのみ `UNITY_CLI_PORT` を指定してください。
+
+CLI の接続は Unity Console に記録されません。接続を調べるときは、同じ画面の
+`Log connections` をオンにして `Apply & Restart` を押すと、クライアントの接続と切断が
+Console に表示されます。この設定はプロジェクトに保存されるため
+（`ProjectSettings/UnityCliBridgeSettings.asset` の `logConnections`）、コミットする前に
+オフへ戻してください。Bridge の警告とエラーは常に記録されます。
 
 デフォルトのホストは `localhost` ではなく IPv4 ループバックのリテラル `127.0.0.1`
 です。Unity 側リスナーは IPv4 で待ち受けますが、Windows では `localhost` が先に

@@ -74,6 +74,7 @@ Unity setting path: `Edit -> Project Settings -> Unity CLI Bridge`
 
 - `Host`: bind/listen host
 - `Port`: TCP port (must match `UNITY_CLI_PORT`)
+- `Log connections`: log client connections to the Console (off by default)
 - `Apply & Restart`: restarts Unity listener
 
 For Docker, WSL2, and multi-instance examples, see
@@ -1068,6 +1069,7 @@ Unity 側設定: `Edit -> Project Settings -> Unity CLI Bridge`
 
 - `Host`: 待受ホスト
 - `Port`: TCP ポート（`UNITY_CLI_PORT` と一致させる）
+- `Log connections`: クライアントの接続と切断を Console に記録（既定はオフ）
 - `Apply & Restart`: Unity 側リスナー再起動
 
 Docker、WSL2、複数インスタンスの設定例は

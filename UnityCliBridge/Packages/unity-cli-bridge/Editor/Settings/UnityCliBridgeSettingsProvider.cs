@@ -45,6 +45,13 @@ namespace UnityCliBridge.Settings
             EditorGUILayout.PropertyField(_serializedSettings.FindProperty("port"), new GUIContent("Port"));
             EditorGUILayout.LabelField("", "CLI env: UNITY_CLI_PORT", EditorStyles.miniLabel);
 
+            EditorGUILayout.PropertyField(
+                _serializedSettings.FindProperty("logConnections"),
+                new GUIContent(
+                    "Log connections",
+                    "Write a Console entry whenever a client connects or disconnects. " +
+                    "Every CLI call opens a connection, so leave this off unless you are debugging one."));
+
             EditorGUILayout.Space();
 
             EditorGUILayout.HelpBox(
@@ -164,7 +171,7 @@ namespace UnityCliBridge.Settings
             return new UnityCliBridgeSettingsProvider(SettingsPath, SettingsScope.Project)
             {
                 label = "Unity CLI Bridge",
-                keywords = new HashSet<string>(new[] { "Unity", "CLI", "Bridge", "TCP", "Host", "Port" })
+                keywords = new HashSet<string>(new[] { "Unity", "CLI", "Bridge", "TCP", "Host", "Port", "Log", "Connections" })
             };
         }
 
