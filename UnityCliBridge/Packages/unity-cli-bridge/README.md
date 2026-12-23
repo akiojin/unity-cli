@@ -31,6 +31,9 @@ https://github.com/akiojin/unity-cli.git?path=UnityCliBridge/Packages/unity-cli-
 Use **Project Settings → Unity CLI Bridge** to set the host and port. Unity stores
 `unityHost` and `port` in `ProjectSettings/UnityCliBridgeSettings.asset`.
 
+Turn on **Log connections** there (`logConnections`, off by default) to debug a
+connection: the Console then shows every client connecting and disconnecting.
+
 The deprecated `UnityCliBridgeSettings.Load()` still reads
 `ProjectSettings/UnityCliBridgeSettings.json` when called explicitly. The CLI
 ignores `tokenBudget`, `searchDefaults`, `writePolicy` and `storePath`.
