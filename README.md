@@ -1327,6 +1327,19 @@ first call after a Domain Reload is the slowest. `get_eval_stats`
 memory counters. Details and the latency budget:
 [`editor-eval.md`](docs/editor-eval.md#performance-and-caching).
 
+`read_console` returns the logged text in `message`, with every line of it and never
+the stack trace. Add `"includeStackTrace": true` to get the trace in a separate
+`stackTrace` field; it is an empty string when Unity recorded none. The `compact`
+(default), `json` and `detailed` formats all return it. `plain` returns message
+strings only, so it has no field for the trace.
+
+```bash
+unity-cli raw read_console --json '{"count":20,"logTypes":["Error","Exception"],"includeStackTrace":true}'
+```
+
+`filterText` searches the stack trace as well as the message, whether or not the
+trace is returned, so a script name also finds the entries logged from that script.
+
 ### Screenshots & Video
 
 Video capture requires the optional `com.unity.recorder` package (4.0 or

@@ -104,6 +104,9 @@ unity-cli raw profiler_start --json '{}'
 unity-cli raw profiler_stop --json '{}'
 ```
 
+`read_console` keeps the stack trace out of `message`. Pass `"includeStackTrace":true`
+to get it as `stackTrace` (every format except `plain`). `filterText` matches both.
+
 ## Examples
 
 ### Register a project-local custom tool
