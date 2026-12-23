@@ -353,3 +353,151 @@ fn invalid_batch_is_usage_error() {
         Some("INVALID_ARGUMENT"),
     );
 }
+
+/// Serve `responses` in order, on one connection or several, and run the CLI.
+fn eval_call(responses: Vec<Value>, args: &[&str], direct: bool) -> Output {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port().to_string();
+    let server = std::thread::spawn(move || {
+        let mut pending = responses.into_iter().peekable();
+        while pending.peek().is_some() {
+            let (mut socket, _) = listener.accept().unwrap();
+            socket
+                .set_read_timeout(Some(std::time::Duration::from_secs(10)))
+                .unwrap();
+            let mut header = [0; 4];
+            while pending.peek().is_some() && socket.read_exact(&mut header).is_ok() {
+                let mut payload = vec![0; i32::from_be_bytes(header) as usize];
+                socket.read_exact(&mut payload).unwrap();
+                let result = pending.next().unwrap();
+                let bytes =
+                    serde_json::to_vec(&json!({"status":"success", "result":result})).unwrap();
+                socket
+                    .write_all(&(bytes.len() as i32).to_be_bytes())
+                    .unwrap();
+                socket.write_all(&bytes).unwrap();
+            }
+        }
+    });
+    let mut all = vec!["--host", "127.0.0.1", "--port", &port];
+    all.extend(args);
+    let output = invoke_route(&all, direct);
+    server.join().unwrap();
+    output
+}
+
+fn eval_result(state: &str) -> Value {
+    json!({
+        "requestId": "r1", "state": state, "value": null, "logs": [],
+        "diagnostics": [
+            {"id":"CS0168", "severity":"warning", "message":"unused variable", "line":1, "column":5},
+        ],
+        "exception": {"message": "bridge detail"},
+    })
+}
+
+const EVAL_FAILURES: [(&str, i32, &str); 9] = [
+    ("compile_error", 6, "EVAL_COMPILE_ERROR"),
+    ("runtime_error", 6, "EVAL_RUNTIME_ERROR"),
+    ("serialization_error", 6, "EVAL_SERIALIZATION_ERROR"),
+    ("busy", 6, "EVAL_BUSY"),
+    ("unknown", 6, "EVAL_RESULT_UNKNOWN"),
+    ("reload_required", 4, "EVAL_RELOAD_REQUIRED"),
+    ("unsupported", 2, "EVAL_UNSUPPORTED"),
+    ("invalid_request", 2, "INVALID_ARGUMENT"),
+    ("request_conflict", 2, "EVAL_REQUEST_CONFLICT"),
+];
+
+#[test]
+fn failed_evaluation_exits_with_its_state_code_and_keeps_data() {
+    // Issue #692: tools-editor FR-003, FR-004 and AC-003.
+    for (state, exit, code) in EVAL_FAILURES {
+        let data = eval_result(state);
+        let args = ["--output", "json", "editor", "eval", "1"];
+        let result = check(eval_call(vec![data.clone()], &args, true), exit, Some(code));
+        assert_eq!(result["data"], data);
+        let message = result["errors"][0]["message"].as_str().unwrap();
+        assert!(message.contains("bridge detail"), "{message}");
+        assert!(!message.contains("may still be running"), "{message}");
+    }
+}
+
+#[test]
+fn eval_status_replays_the_failure_through_direct_and_daemon_routes() {
+    // Issue #692: tools-editor FR-005 and AC-005.
+    for direct in [true, false] {
+        for (state, exit, code) in [
+            ("runtime_error", 6, "EVAL_RUNTIME_ERROR"),
+            ("reload_required", 4, "EVAL_RELOAD_REQUIRED"),
+            ("unknown", 6, "EVAL_RESULT_UNKNOWN"),
+        ] {
+            let data = eval_result(state);
+            let args = ["--output", "json", "editor", "eval-status", "r1"];
+            let result = check(
+                eval_call(vec![data.clone()], &args, direct),
+                exit,
+                Some(code),
+            );
+            assert_eq!(result["data"], data);
+        }
+    }
+}
+
+#[test]
+fn completed_evaluation_with_warnings_and_running_status_exit_zero() {
+    // Issue #692: tools-editor FR-003 and AC-004.
+    for (state, args) in [
+        ("completed", ["editor", "eval", "1"]),
+        ("running", ["editor", "eval-status", "r1"]),
+    ] {
+        let data = eval_result(state);
+        let mut all = vec!["--output", "json"];
+        all.extend(args);
+        let result = check(eval_call(vec![data.clone()], &all, true), 0, None);
+        assert_eq!(result["data"], data);
+    }
+}
+
+#[test]
+fn batch_marks_only_the_failed_evaluation() {
+    // Issue #692: tools-editor FR-006 and AC-006.
+    let (passed, failed) = (eval_result("completed"), eval_result("reload_required"));
+    let result = check(
+        eval_call(
+            vec![passed.clone(), failed.clone()],
+            &[
+                "--output",
+                "json",
+                "batch",
+                "--json",
+                r#"[{"tool":"eval_csharp","params":{"code":"1"}},{"tool":"eval_csharp","params":{"code":"2"}}]"#,
+            ],
+            true,
+        ),
+        4,
+        Some("EVAL_RELOAD_REQUIRED"),
+    );
+    assert_eq!(result["data"][0], json!({"ok":true, "result":passed}));
+    assert_eq!(result["data"][1]["ok"], false);
+    assert_eq!(result["data"][1]["code"], "EVAL_RELOAD_REQUIRED");
+    assert_eq!(result["data"][1]["details"], failed);
+}
+
+#[test]
+fn text_output_names_the_first_compile_error() {
+    // Issue #692: tools-editor FR-004 and AC-007.
+    let mut data = eval_result("compile_error");
+    data["exception"] = Value::Null;
+    data["diagnostics"].as_array_mut().unwrap().push(json!(
+        {"id":"CS0103", "severity":"error", "message":"The name 'x' does not exist", "line":2, "column":8}
+    ));
+    let output = eval_call(vec![data], &["editor", "eval", "x"], true);
+    assert_eq!(output.status.code(), Some(6));
+    assert!(output.stdout.is_empty());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("EVAL_COMPILE_ERROR"), "{stderr}");
+    assert!(
+        stderr.contains("CS0103 (line 2, column 8): The name 'x' does not exist"),
+        "{stderr}"
+    );
+}

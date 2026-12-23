@@ -1127,6 +1127,8 @@ pub(crate) async fn execute_tool(cli: &Cli, tool_name: &str, mut params: Value) 
         call => call,
     };
     let (mut value, timing) = match eval_id {
+        // A returned evaluation result is final; only a lost answer leaves it unknown.
+        Some(_) if matches!(&call, Err(error) if is_failed_evaluation(error)) => call?,
         Some(id) => call.with_context(|| format!(
             "Evaluation may still be running (requestId={id}). Query `unity-cli editor eval-status {id}` on the same endpoint; do not automatically rerun"
         ))?,
@@ -1139,6 +1141,12 @@ pub(crate) async fn execute_tool(cli: &Cli, tool_name: &str, mut params: Value) 
         command_stats::record_cli_tool_call(tool_name, timing);
     }
     Ok(value)
+}
+
+fn is_failed_evaluation(error: &anyhow::Error) -> bool {
+    error
+        .downcast_ref::<UnityCommandError>()
+        .is_some_and(|failure| crate::core::failure::eval_failure(&failure.response).is_some())
 }
 
 async fn call_remote_tool_with_timing(
