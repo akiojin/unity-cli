@@ -545,6 +545,7 @@ sleep 1
 run_tool "capture_video_status" '{}'
 run_tool "capture_video_stop" '{}'
 run_tool "pause_game" '{}'
+run_tool "step_game" '{"frames":2}'
 run_tool "pause_game" '{}'
 run_tool "stop_game" '{}'
 if ! wait_for_play_state "false"; then

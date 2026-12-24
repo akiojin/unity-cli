@@ -23,6 +23,34 @@ namespace UnityCliBridge.Tests
     {
         // ---- Contract tests (no VFX package required) ----------------------
 
+        private sealed class ReadOnlyConstant
+        {
+            public float value => 7f;
+        }
+
+        private sealed class IgnoredConstant
+        {
+            public float value { get => 0f; set { } }
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void ConversionRejectsUnwritableOrUnchangedValuesBeforeGraphMutation(bool readOnly)
+        {
+            var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static;
+            var replace = typeof(VfxGraphHandler).GetMethod("ReplaceConvertedNode", flags);
+            var fail = typeof(VfxGraphHandler).GetMethod("Fail", flags);
+            object destination = readOnly ? (object)new ReadOnlyConstant() : new IgnoredConstant();
+            // A graph API call would fail here. Value verification must precede graph mutation.
+            var exception = Assert.Throws<System.Reflection.TargetInvocationException>(() =>
+                replace.Invoke(null, new object[] {
+                    null, null, null, new ReadOnlyConstant(), destination
+                }));
+            var result = ToJObject(fail.Invoke(null, new object[] { "test", exception.InnerException }));
+            Assert.AreEqual("VFX_API_UNSUPPORTED", result.Value<string>("code"));
+            LogAssert.NoUnexpectedReceived();
+        }
+
         [Test]
         public void MissingReflectionMethod_ReturnsStableUnsupportedCode()
         {
@@ -1713,7 +1741,7 @@ namespace UnityCliBridge.Tests
             var note = ((JArray)after["stickyNotes"])[0];
             Assert.AreEqual("TODO", note.Value<string>("title"));
             Assert.AreEqual("Wire up bursts", note.Value<string>("contents"));
-            if (VfxAtLeast(17, 4)) Assert.AreEqual(2, note.Value<int>("colorTheme"));
+            if (SupportsStickyNoteColorTheme) Assert.AreEqual(2, note.Value<int>("colorTheme"));
             Assert.AreEqual("Medium", note.Value<string>("textSize"));
             var pos = note["position"];
             Assert.AreEqual(100f, pos.Value<float>("x"), 0.001f);
@@ -4816,6 +4844,36 @@ namespace UnityCliBridge.Tests
         }
 
         [Test]
+        public void ApplyStickyNote_UpdateColorTheme_RespectsInstalledApi()
+        {
+            string copy = CopyFixture("stickytheme");
+            var added = ToJObject(VfxGraphHandler.Apply(new JObject
+            {
+                ["op"] = "add_sticky_note", ["assetPath"] = copy, ["title"] = "Original"
+            }));
+            Assert.IsNull(added["error"], added.ToString());
+
+            var update = ToJObject(VfxGraphHandler.Apply(new JObject
+            {
+                ["op"] = "update_sticky_note", ["assetPath"] = copy, ["index"] = 0,
+                ["title"] = "Edited", ["colorTheme"] = 2
+            }));
+            var graph = ToJObject(VfxGraphHandler.DescribeGraph(new JObject { ["assetPath"] = copy }));
+            var note = graph["stickyNotes"][0];
+            if (SupportsStickyNoteColorTheme)
+            {
+                Assert.IsNull(update["error"], update.ToString());
+                Assert.AreEqual(2, note.Value<int>("colorTheme"));
+                Assert.AreEqual("Edited", note.Value<string>("title"));
+            }
+            else
+            {
+                AssertUnsupported(update);
+                Assert.AreEqual("Original", note.Value<string>("title"), "a rejected edit must be atomic");
+            }
+        }
+
+        [Test]
         public void ApplyStickyNote_UpdateEditsFieldsAndRemoveShrinksArray()
         {
             string copy = CopyFixture("stickyedit");
@@ -5475,6 +5533,8 @@ namespace UnityCliBridge.Tests
 
             JObject after = ToJObject(VfxGraphHandler.DescribeGraph(new JObject { ["assetPath"] = copy }));
             var group = ((JArray)after["groups"]).First(g => g.Value<string>("title") == "Feature");
+            if (SupportsStickyNoteColorTheme)
+                Assert.AreEqual(2, after["stickyNotes"][result.Value<int>("noteIndex")].Value<int>("colorTheme"));
             Assert.IsTrue(((JArray)group["contents"]).Any(c => c.Value<string>("kind") == "stickyNote"), $"the note is a group member: {group}");
             Assert.AreEqual(0, after["layout"].Value<int>("overlapCount"));
         }
@@ -5860,15 +5920,20 @@ namespace UnityCliBridge.Tests
             return true;
         }
 
+        // VFX 17.3.0 already exposes this field on Unity 6000.3.30f1 (#667).
+        private static bool SupportsStickyNoteColorTheme =>
+            FindVfxType("UnityEditor.VFX.VFXUI+StickyNoteInfo")?.GetField("colorTheme",
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic) != null;
+
         /// <summary>
-        /// Indexed sticky-note color themes arrived in VFX 17.4. On older packages, verifies that
+        /// On packages without indexed sticky-note color themes, verifies that
         /// the themed request is rejected without changing the graph, then applies it without
         /// <c>colorTheme</c>. <paramref name="themed"/> is the object inside
         /// <paramref name="request"/> that carries the theme.
         /// </summary>
         private static JObject ApplyThemed(JObject request, JObject themed)
         {
-            if (Predates(17, 4))
+            if (!SupportsStickyNoteColorTheme)
             {
                 string assetPath = (string)request["assetPath"];
                 var before = ToJObject(VfxGraphHandler.DescribeGraph(new JObject { ["assetPath"] = assetPath }));

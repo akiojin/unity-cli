@@ -10,6 +10,7 @@
 - Treat `success`, `applied`, `changedFiles`, `changedSymbols`, `diagnostics`, `diffPreview`, `reason`, and `backend` as the canonical write result.
 - `success: true` with `applied: false` usually means preview mode or a no-op. Inspect `reason` and `diffPreview` before assuming the change landed.
 - Use `changedFiles` and `changedSymbols` to confirm the actual scope of a write, especially after multi-file or fallback-heavy operations.
+- `write_csharp_file`, `create_csharp_file`, and `apply_csharp_edits` report in `changedSymbols` the name paths that were added, removed, or changed (a rename lists the new and the old path). Whitespace-only and comment-only rewrites leave it empty.
 
 ## Symbol Targeting
 

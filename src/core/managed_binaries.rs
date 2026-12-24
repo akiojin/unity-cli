@@ -11,6 +11,8 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use ureq::{http, Agent, Body};
 
+use crate::core::editor_prefs;
+
 const DOWNLOAD_TIMEOUT_SECS: u64 = 30;
 const HTTP_MAX_ATTEMPTS: usize = 3;
 const HTTP_RETRY_BASE_DELAY_MILLIS: u64 = 250;
@@ -129,8 +131,18 @@ impl ManagedBinaryStatus {
             "localVersion": self.local_version,
             "latest": latest,
             "latestError": self.latest_error,
-            "updateAvailable": self.update_available
+            "updateAvailable": self.update_available_json()
         })
+    }
+
+    /// `updateAvailable` as reported to callers: `null` when the release lookup
+    /// failed, so "could not check" is not mistaken for "up to date".
+    pub fn update_available_json(&self) -> Value {
+        if self.latest_error.is_some() {
+            Value::Null
+        } else {
+            Value::Bool(self.update_available)
+        }
     }
 }
 
@@ -198,7 +210,9 @@ pub fn cli_install_latest(force_download: bool) -> Result<Value> {
 }
 
 pub fn cli_doctor() -> Result<Value> {
-    Ok(doctor_for(ManagedBinary::UnityCli)?.to_json())
+    let mut report = doctor_for(ManagedBinary::UnityCli)?.to_json();
+    report["autoUpdate"] = auto_update_setting().to_json();
+    Ok(report)
 }
 
 pub fn cli_status() -> Result<ManagedBinaryStatus> {
@@ -244,7 +258,9 @@ pub(crate) fn read_local_version_for(managed_binary: ManagedBinary) -> Option<St
 }
 
 pub fn ensure_local(force_download: bool) -> Result<PathBuf> {
-    ensure_local_for(ManagedBinary::CSharpLsp, force_download)
+    ensure_local_for(ManagedBinary::CSharpLsp, force_download).map_err(|error| {
+        anyhow!("C# LSP installation failed: {error:#}. Run `unity-cli lsp doctor`, then `unity-cli lsp install` and retry the original tool")
+    })
 }
 
 fn ensure_local_for(managed_binary: ManagedBinary, force_download: bool) -> Result<PathBuf> {
@@ -258,11 +274,72 @@ fn ensure_local_for(managed_binary: ManagedBinary, force_download: bool) -> Resu
 }
 
 pub fn install_latest() -> Result<Value> {
-    Ok(lsp_install_latest(true)?.to_json())
+    let result = lsp_install_latest(true);
+    match result {
+        Ok(status) => {
+            finish_lsp_install(None)?;
+            Ok(status.to_json())
+        }
+        Err(error) => {
+            let _ = finish_lsp_install(Some(&error));
+            Err(error)
+        }
+    }
 }
 
 pub fn doctor() -> Result<Value> {
-    Ok(doctor_for(ManagedBinary::CSharpLsp)?.to_json())
+    let mut value = doctor_for(ManagedBinary::CSharpLsp)?.to_json();
+    value["autoInstall"] = auto_install_diagnostic()?;
+    Ok(value)
+}
+
+pub(crate) const AUTO_INSTALL_MARKER_TTL: Duration = Duration::from_secs(600);
+
+pub(crate) fn auto_install_marker() -> Result<PathBuf> {
+    Ok(install_dir()?.join(".auto-install-requested"))
+}
+
+/// Persist the child installer result before releasing its request marker. The
+/// detached process has no terminal, so doctor must retain the actual failure.
+pub(crate) fn finish_lsp_install(error: Option<&anyhow::Error>) -> Result<()> {
+    let dir = install_dir()?;
+    let error_path = dir.join(".auto-install-error");
+    if let Some(error) = error {
+        fs::create_dir_all(&dir)?;
+        fs::write(&error_path, format!("{error:#}"))?;
+    } else if error_path.exists() {
+        fs::remove_file(error_path)?;
+    }
+    let marker = auto_install_marker()?;
+    if marker.exists() {
+        fs::remove_file(marker)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn auto_install_diagnostic() -> Result<Value> {
+    let error = fs::read_to_string(install_dir()?.join(".auto-install-error")).ok();
+    let marker = auto_install_marker()?;
+    let age = fs::metadata(&marker)
+        .and_then(|metadata| metadata.modified())
+        .ok()
+        .and_then(|modified| modified.elapsed().ok());
+    let state = if binary_path()?.exists() {
+        "installed"
+    } else if age.is_some_and(|age| age < AUTO_INSTALL_MARKER_TTL) {
+        "installing"
+    } else if error.is_some() {
+        "failed"
+    } else if marker.exists() {
+        "stale"
+    } else {
+        "not_requested"
+    };
+    Ok(json!({
+        "state": state,
+        "error": error,
+        "recovery": "Run `unity-cli lsp doctor`, then `unity-cli lsp install` and retry the original tool"
+    }))
 }
 
 fn inspect_for(managed_binary: ManagedBinary) -> Result<ManagedBinaryStatus> {
@@ -305,10 +382,79 @@ fn install_latest_for(
     ensure_latest_for(managed_binary, force_download, false)
 }
 
-/// `UNITY_CLI_NO_AUTO_UPDATE=1`: never replace an installed unity-cli with a
-/// newer release unless the user asks for it.
-pub(crate) fn auto_update_disabled() -> bool {
+/// Where the effective auto-update setting comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AutoUpdateSource {
+    /// `UNITY_CLI_NO_AUTO_UPDATE=1` in the environment.
+    Env,
+    /// `EditorPrefs` (Project Settings > Unity CLI Bridge in the Unity Editor).
+    EditorPrefs,
+    /// Nothing is configured.
+    Default,
+}
+
+impl AutoUpdateSource {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Env => "env",
+            Self::EditorPrefs => "editorPrefs",
+            Self::Default => "default",
+        }
+    }
+}
+
+/// Whether an installed unity-cli may be replaced by a newer release without
+/// the user asking for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AutoUpdateSetting {
+    pub enabled: bool,
+    pub source: AutoUpdateSource,
+}
+
+impl AutoUpdateSetting {
+    pub fn to_json(self) -> Value {
+        json!({ "enabled": self.enabled, "source": self.source.as_str() })
+    }
+}
+
+/// `UNITY_CLI_NO_AUTO_UPDATE=1` in the environment: auto-update is off whatever
+/// `EditorPrefs` says.
+pub(crate) fn auto_update_disabled_by_env() -> bool {
     std::env::var("UNITY_CLI_NO_AUTO_UPDATE").ok().as_deref() == Some("1")
+}
+
+/// The effective setting: the environment variable overrides `EditorPrefs`
+/// (`UnityCli.Cli.AutoUpdate`), which overrides the default (on).
+pub fn auto_update_setting() -> AutoUpdateSetting {
+    if auto_update_disabled_by_env() {
+        return AutoUpdateSetting {
+            enabled: false,
+            source: AutoUpdateSource::Env,
+        };
+    }
+    match editor_prefs::read_bool(editor_prefs::AUTO_UPDATE_KEY) {
+        Some(enabled) => AutoUpdateSetting {
+            enabled,
+            source: AutoUpdateSource::EditorPrefs,
+        },
+        None => AutoUpdateSetting {
+            enabled: true,
+            source: AutoUpdateSource::Default,
+        },
+    }
+}
+
+/// Never replace an installed unity-cli with a newer release unless the user
+/// asks for it.
+pub(crate) fn auto_update_disabled() -> bool {
+    !auto_update_setting().enabled
+}
+
+/// A release candidate is installed on purpose and pairs with the bridge at
+/// its own tag, so auto-update must not replace it with the latest stable
+/// release. `unity-cli cli install` still does, on request.
+pub(crate) fn is_pinned_build(version: &str) -> bool {
+    crate::core::bridge::is_prerelease(version)
 }
 
 fn ensure_latest_for(
@@ -334,7 +480,7 @@ fn ensure_latest_for(
         && !force_download
         && status.binary_exists
         && managed_binary == ManagedBinary::UnityCli
-        && auto_update_disabled()
+        && (auto_update_disabled() || is_pinned_build(crate::core::bridge::cli_version()))
     {
         return Ok(status);
     }
@@ -595,16 +741,30 @@ fn get_response(url: &str) -> Result<http::Response<Body>> {
     let mut last_error = None;
 
     for attempt in 1..=HTTP_MAX_ATTEMPTS {
-        let mut request = client.get(url).header("User-Agent", USER_AGENT_VALUE);
+        // Error statuses are handled here rather than by ureq, so the
+        // rate-limit headers of a 403/429 are still readable.
+        let mut request = client
+            .get(url)
+            .config()
+            .http_status_as_error(false)
+            .build()
+            .header("User-Agent", USER_AGENT_VALUE);
         if let Some(token) = token.as_deref() {
             request = request.header("Authorization", format!("Bearer {token}"));
         }
 
         match request.call() {
-            Ok(response) => return Ok(response),
-            Err(ureq::Error::StatusCode(code)) => {
-                let error = anyhow!("HTTP {code} for {url}");
-                if attempt < HTTP_MAX_ATTEMPTS && is_retryable_status(code) {
+            Ok(response) if response.status().as_u16() < 400 => return Ok(response),
+            Ok(response) => {
+                let code = response.status().as_u16();
+                let rate_limited = is_rate_limited(code, response.headers());
+                let error = if rate_limited {
+                    rate_limit_error(code, url, response.headers(), token.is_some())
+                } else {
+                    anyhow!("HTTP {code} for {url}")
+                };
+                // An exhausted quota does not recover within the retry delays.
+                if attempt < HTTP_MAX_ATTEMPTS && !rate_limited && is_retryable_status(code) {
                     last_error = Some(error);
                     sleep_before_retry(attempt);
                     continue;
@@ -624,6 +784,43 @@ fn get_response(url: &str) -> Result<http::Response<Body>> {
     }
 
     Err(last_error.unwrap_or_else(|| anyhow!("Failed to request {url}: unknown error")))
+}
+
+/// GitHub answers an exhausted API quota with 403 (or 429) and
+/// `x-ratelimit-remaining: 0`.
+fn is_rate_limited(status: u16, headers: &http::HeaderMap) -> bool {
+    (status == 403 || status == 429)
+        && headers
+            .get("x-ratelimit-remaining")
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|value| value.trim() == "0")
+}
+
+fn rate_limit_error(
+    status: u16,
+    url: &str,
+    headers: &http::HeaderMap,
+    authenticated: bool,
+) -> anyhow::Error {
+    let reset = headers
+        .get("x-ratelimit-reset")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.trim().parse::<u64>().ok())
+        .and_then(|reset| {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .ok()?
+                .as_secs();
+            Some(reset.saturating_sub(now).div_ceil(60))
+        })
+        .map(|minutes| format!(", resets in about {minutes} min"))
+        .unwrap_or_default();
+    let hint = if authenticated {
+        "retry after the limit resets"
+    } else {
+        "set GITHUB_TOKEN or GH_TOKEN to authenticate the request, or retry after the limit resets"
+    };
+    anyhow!("HTTP {status} for {url}: GitHub API rate limit exceeded{reset}; {hint}")
 }
 
 fn is_retryable_status(status: u16) -> bool {
@@ -711,6 +908,12 @@ mod tests {
         fn set(key: &'static str, value: &str) -> Self {
             let previous = std::env::var(key).ok();
             std::env::set_var(key, value);
+            Self { key, previous }
+        }
+
+        fn unset(key: &'static str) -> Self {
+            let previous = std::env::var(key).ok();
+            std::env::remove_var(key);
             Self { key, previous }
         }
     }
@@ -893,6 +1096,41 @@ mod tests {
     }
 
     #[test]
+    fn background_install_diagnostic_tracks_failure_staleness_and_recovery() {
+        let lock = env_lock().lock().unwrap_or_else(|p| p.into_inner());
+        let _environment = crate::test_env::TestEnvironment::new(&lock);
+        assert_eq!(auto_install_diagnostic().unwrap()["state"], "not_requested");
+        let dir = install_dir().unwrap();
+        fs::create_dir_all(&dir).unwrap();
+        let marker = auto_install_marker().unwrap();
+        fs::write(&marker, "pending").unwrap();
+        assert_eq!(auto_install_diagnostic().unwrap()["state"], "installing");
+        fs::File::options()
+            .write(true)
+            .open(&marker)
+            .unwrap()
+            .set_times(fs::FileTimes::new().set_modified(UNIX_EPOCH))
+            .unwrap();
+        assert_eq!(auto_install_diagnostic().unwrap()["state"], "stale");
+        finish_lsp_install(Some(&anyhow!("download failed: connection refused"))).unwrap();
+        assert!(!marker.exists());
+        let diagnostic = auto_install_diagnostic().unwrap();
+        assert_eq!(diagnostic["state"], "failed");
+        assert_eq!(diagnostic["error"], "download failed: connection refused");
+        assert!(diagnostic["recovery"]
+            .as_str()
+            .unwrap()
+            .contains("unity-cli lsp install"));
+
+        fs::write(binary_path().unwrap(), "installed").unwrap();
+        finish_lsp_install(None).unwrap();
+        let recovered = auto_install_diagnostic().unwrap();
+        assert_eq!(recovered["state"], "installed");
+        assert!(recovered["error"].is_null());
+        assert!(!marker.exists());
+    }
+
+    #[test]
     fn write_and_read_local_version_round_trip() {
         let _guard = env_lock()
             .lock()
@@ -1019,6 +1257,99 @@ mod tests {
     }
 
     #[test]
+    fn auto_update_is_on_by_default() {
+        let _guard = env_lock()
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        let _env = EnvVarGuard::unset("UNITY_CLI_NO_AUTO_UPDATE");
+        let setting = auto_update_setting();
+        assert!(setting.enabled);
+        assert_eq!(setting.source, AutoUpdateSource::Default);
+        assert!(!auto_update_disabled());
+    }
+
+    #[test]
+    fn auto_update_follows_editor_prefs() {
+        let _guard = env_lock()
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        let _env = EnvVarGuard::unset("UNITY_CLI_NO_AUTO_UPDATE");
+        {
+            let _pref = editor_prefs::test_support::set(editor_prefs::AUTO_UPDATE_KEY, false);
+            let setting = auto_update_setting();
+            assert!(!setting.enabled);
+            assert_eq!(setting.source, AutoUpdateSource::EditorPrefs);
+            assert!(auto_update_disabled());
+            assert_eq!(
+                setting.to_json(),
+                json!({ "enabled": false, "source": "editorPrefs" })
+            );
+        }
+        let _pref = editor_prefs::test_support::set(editor_prefs::AUTO_UPDATE_KEY, true);
+        let setting = auto_update_setting();
+        assert!(setting.enabled);
+        assert_eq!(setting.source, AutoUpdateSource::EditorPrefs);
+    }
+
+    #[test]
+    fn auto_update_env_opt_out_overrides_editor_prefs() {
+        let _guard = env_lock()
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        let _env = EnvVarGuard::set("UNITY_CLI_NO_AUTO_UPDATE", "1");
+        let _pref = editor_prefs::test_support::set(editor_prefs::AUTO_UPDATE_KEY, true);
+        let setting = auto_update_setting();
+        assert!(!setting.enabled);
+        assert_eq!(setting.source, AutoUpdateSource::Env);
+    }
+
+    #[test]
+    fn auto_update_env_other_than_one_does_not_override_editor_prefs() {
+        let _guard = env_lock()
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        let _env = EnvVarGuard::set("UNITY_CLI_NO_AUTO_UPDATE", "0");
+        let _pref = editor_prefs::test_support::set(editor_prefs::AUTO_UPDATE_KEY, false);
+        let setting = auto_update_setting();
+        assert!(!setting.enabled);
+        assert_eq!(setting.source, AutoUpdateSource::EditorPrefs);
+    }
+
+    #[test]
+    fn daemon_startup_keeps_installed_cli_when_auto_update_disabled_in_editor_prefs() {
+        let _guard = env_lock()
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        let dir = tempdir().expect("tempdir should succeed");
+        let _env = EnvVarGuard::set(
+            "UNITY_CLI_TOOLS_ROOT",
+            dir.path()
+                .to_str()
+                .expect("tempdir path should be valid UTF-8"),
+        );
+        // Exercise the real code path, not the test-only skip.
+        let _skip = EnvVarGuard::set("UNITY_CLI_TEST_SKIP_MANAGED_UPDATE", "0");
+        let _no_env = EnvVarGuard::unset("UNITY_CLI_NO_AUTO_UPDATE");
+        let _pref = editor_prefs::test_support::set(editor_prefs::AUTO_UPDATE_KEY, false);
+
+        let binary =
+            binary_path_for(ManagedBinary::UnityCli).expect("unity-cli binary path should resolve");
+        if let Some(parent) = binary.parent() {
+            fs::create_dir_all(parent).expect("binary parent directory should be created");
+        }
+        fs::write(&binary, b"source-build").expect("binary fixture should be writable");
+        write_local_version_for(ManagedBinary::UnityCli, "0.0.0-local")
+            .expect("VERSION fixture should be writable");
+
+        let status =
+            ensure_latest_cli_for_daemon().expect("opt-out should keep the installed binary");
+        assert!(status.binary_exists);
+        // No release lookup at all: neither a result nor a lookup error.
+        assert!(status.latest.is_none());
+        assert!(status.latest_error.is_none());
+    }
+
+    #[test]
     fn daemon_startup_keeps_installed_cli_when_auto_update_disabled() {
         let _guard = env_lock()
             .lock()
@@ -1114,6 +1445,55 @@ mod tests {
         let request = captured_request.lock().expect("request lock");
         let request_lower = request.to_lowercase();
         assert!(request_lower.contains(&format!("authorization: bearer {token}")));
+    }
+
+    #[test]
+    fn get_response_explains_exhausted_rate_limit_without_retrying() {
+        let _guard = env_lock().lock().unwrap_or_else(|p| p.into_inner());
+        let _no_token = EnvVarGuard::unset("GITHUB_TOKEN");
+        let _no_gh_token = EnvVarGuard::unset("GH_TOKEN");
+        // A single-response server: a retry would fail to connect and change the error.
+        let (url, handle) = run_http_server_once(
+            "403 Forbidden
+x-ratelimit-remaining: 0
+x-ratelimit-reset: 0",
+            "{\"message\":\"API rate limit exceeded\"}",
+        );
+        let error = get_response(&url).expect_err("rate-limited request should fail");
+        handle.join().expect("server thread should complete");
+        let message = error.to_string();
+        assert!(message.contains("HTTP 403"), "{message}");
+        assert!(message.contains("rate limit exceeded"), "{message}");
+        assert!(message.contains("GITHUB_TOKEN"), "{message}");
+    }
+
+    #[test]
+    fn plain_forbidden_is_not_reported_as_rate_limit() {
+        let (url, handle) = run_http_server_once("403 Forbidden", "{\"message\":\"forbidden\"}");
+        let error = get_response(&url).expect_err("HTTP 403 should fail");
+        handle.join().expect("server thread should complete");
+        assert_eq!(error.to_string(), format!("HTTP 403 for {url}"));
+    }
+
+    #[test]
+    fn only_release_candidates_are_pinned_against_auto_update() {
+        assert!(is_pinned_build("0.21.1-rc.5"));
+        assert!(!is_pinned_build("0.21.1"));
+        assert!(!is_pinned_build(crate::core::bridge::cli_version()));
+    }
+
+    #[test]
+    fn update_available_is_null_when_latest_lookup_failed() {
+        let _guard = env_lock().lock().unwrap_or_else(|p| p.into_inner());
+        let dir = tempdir().expect("tempdir should succeed");
+        let _tools = EnvVarGuard::set("UNITY_CLI_TOOLS_ROOT", dir.path().to_str().unwrap());
+        let mut status = lsp_status().expect("lsp status should succeed");
+        assert_eq!(status.to_json()["updateAvailable"], json!(false));
+
+        status.latest_error = Some("HTTP 403".to_string());
+        let value = status.to_json();
+        assert!(value["updateAvailable"].is_null(), "{value}");
+        assert_eq!(value["latestError"], json!("HTTP 403"));
     }
 
     #[test]

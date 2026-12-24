@@ -351,9 +351,11 @@ namespace UnityCliBridge.Recorder
                 if (elapsed >= s_MaxDurationSec)
                 {
                     s_AutoStopping = true;
-                    EditorApplication.delayCall += () => {
+                    // Not delayCall: a background Editor does not pump it, so a
+                    // recording with maxDurationSec would never stop on its own.
+                    EditorUpdateScheduler.OnNextUpdate(() => {
                         try { Stop(null); } catch { /* ignore */ }
-                    };
+                    });
                 }
             }
         }

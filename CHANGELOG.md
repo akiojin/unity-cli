@@ -1,3 +1,265 @@
+## [0.22.0] - 2026-12-09
+
+### Features
+
+- *(lsp)* `write_csharp_file`, `create_csharp_file` and `apply_csharp_edits`
+  now fill `changedSymbols`. The field was always `[]`, so a caller that
+  trusted it concluded that no symbol had changed. It lists the name paths
+  that were added, removed or changed, in the form `get_symbols` uses,
+  previews included. A rewrite that changes only whitespace or comments
+  reports no symbol, and a type is listed only when its own declaration
+  changed ([#601](https://github.com/akiojin/unity-cli/issues/601),
+  [#604](https://github.com/akiojin/unity-cli/pull/604)).
+- *(release)* A release-candidate CLI can install its matching bridge. The
+  CLI needs a bridge with exactly its own version, and OpenUPM carries only
+  stable versions. A release candidate now reports its own version
+  (`X.Y.Z-rc.N`), and `setup`, `bridge install` and `bridge upgrade` declare
+  the bridge by Git URL at the tag of that release candidate. A stable CLI
+  keeps the OpenUPM version, and `bridge upgrade` moves a release-candidate
+  Git URL back to it. A release-candidate CLI is not replaced by auto-update
+  ([#608](https://github.com/akiojin/unity-cli/issues/608),
+  [#609](https://github.com/akiojin/unity-cli/pull/609)).
+
+### 🐛 Bug Fixes
+
+- *(lsp)* `waitForCompile` no longer fails with `compile_wait_failed`
+  (`UNAUTHORIZED`) when the write causes a Domain Reload. The Bridge creates
+  a new token for every Editor domain, and the read of the compilation state
+  could be rejected although the write and the compilation had succeeded.
+  That read is now retried within the existing 60 s limit; the write is not
+  repeated. A structured error from Unity is also reported with its code and
+  message instead of `UNKNOWN_ERROR`
+  ([#600](https://github.com/akiojin/unity-cli/issues/600),
+  [#607](https://github.com/akiojin/unity-cli/pull/607)).
+- *(update)* A failed update check is no longer silent. `unity-cli` prints a
+  warning to stderr and tries again after 10 minutes instead of 4 hours. A
+  rate-limited GitHub API response says so, with the reset time and the
+  `GITHUB_TOKEN` / `GH_TOKEN` hint. `cli doctor` and `daemon status` report
+  `updateAvailable: null` when the latest release could not be checked
+  ([#603](https://github.com/akiojin/unity-cli/issues/603),
+  [#606](https://github.com/akiojin/unity-cli/pull/606)).
+
+### 📚 Documentation
+
+- *(install)* The manual install path and the copy-paste agent prompt now
+  include the C# LSP step (`unity-cli lsp install`, `unity-cli lsp doctor`)
+  and list the tools that need the LSP, in all seven READMEs
+  ([#602](https://github.com/akiojin/unity-cli/issues/602),
+  [#605](https://github.com/akiojin/unity-cli/pull/605)).
+- *(release)* The READMEs and `RELEASE.md` describe how to install a release
+  candidate together with its bridge
+  ([#609](https://github.com/akiojin/unity-cli/pull/609)).
+
+## [0.21.1] - 2026-12-08
+
+### 🐛 Bug Fixes
+
+- *(input)* A key pressed with `input_keyboard` and still held when Play Mode
+  ended is now released. It used to be reported as held at the start of the
+  next Play Mode session, and pressing it again had no effect. Holds started
+  with `holdSeconds` that have not run out are dropped at the same time, so
+  they no longer release a key or button in the next session
+  ([#596](https://github.com/akiojin/unity-cli/issues/596),
+  [#598](https://github.com/akiojin/unity-cli/pull/598)).
+
+### 📚 Documentation
+
+- *(development)* The local E2E guide says that input simulation needs the
+  player loop to run (Run In Background, or a focused Editor)
+  ([#598](https://github.com/akiojin/unity-cli/pull/598)).
+
+## [0.21.0] - 2026-12-08
+
+### Features
+
+- *(cli)* Turn auto-update on or off in the Unity Editor: Project Settings >
+  Unity CLI Bridge > **Auto-update unity-cli** (default on). The value is
+  kept in EditorPrefs (key `UnityCli.Cli.AutoUpdate`), so it applies to every
+  project on the computer and is not shared through version control.
+  `unity-cli` reads it without a running Editor (registry on Windows,
+  preferences domain on macOS, prefs file on Linux) and never writes it.
+  `UNITY_CLI_NO_AUTO_UPDATE=1` still overrides the setting, and
+  `unity-cli cli doctor` reports the effective value and its source as
+  `autoUpdate` ([#593](https://github.com/akiojin/unity-cli/pull/593)).
+- *(build)* Add `cancel_build`. A queued Player build is cancelled at once; a
+  running build stops at Unity's next build callback and ends as `cancelled` /
+  `BUILD_CANCELLED`. The command is answered while the build blocks the main
+  thread ([#578](https://github.com/akiojin/unity-cli/issues/578),
+  [#592](https://github.com/akiojin/unity-cli/pull/592)).
+
+### 🐛 Bug Fixes
+
+- *(bridge)* Package import/export, debounced asset refresh, video capture
+  and the Fast Script Reload adapter no longer stall while the Editor is in
+  the background. They used `EditorApplication.delayCall`, which is not
+  pumped without focus; the bridge now schedules this work on
+  `EditorApplication.update`
+  ([#578](https://github.com/akiojin/unity-cli/issues/578),
+  [#592](https://github.com/akiojin/unity-cli/pull/592)).
+
+### 🧪 Testing
+
+- *(runtime)* Verify the Development-only runtime bridge on Windows with Mono
+  and IL2CPP (6000.0.85f2, 6000.3.30f1, 6000.6.12f1; release, Development and
+  Development without the define): 18 of 18 builds behave as designed, with
+  no product code change. Linux Build Support and Unity 2022.3 were not
+  available on the host and remain unverified
+  ([#581](https://github.com/akiojin/unity-cli/issues/581),
+  [#591](https://github.com/akiojin/unity-cli/pull/591)).
+- *(build)* The Player build E2E harness runs on Windows
+  ([#592](https://github.com/akiojin/unity-cli/pull/592)).
+
+### 📚 Documentation
+
+- *(readme)* The install section starts with a one-line request to an agent
+  ("Set up akiojin/unity-cli") and the steps the agent runs for it, in every
+  README language ([#590](https://github.com/akiojin/unity-cli/pull/590)).
+
+### ⚙️ Miscellaneous Tasks
+
+- *(release)* Publish a GitHub prerelease `v<version>-rc.<n>` for every push
+  to `develop`. Stable releases, crates.io, Homebrew and winget are unchanged
+  ([#589](https://github.com/akiojin/unity-cli/pull/589)).
+
+## [0.20.0] - 2026-12-07
+
+### Behavior changes and migration
+
+- *(input)* With dynamic input updates (the default), a simulated keyboard,
+  mouse or gamepad change sent from the CLI during Play Mode is now applied in
+  the player's next input update instead of inside the Editor tick that ran
+  the command. `InputAction` callbacks therefore arrive with that update, and
+  a change sent while the Editor is paused waits until the game resumes or
+  steps a frame. Fixed and manual update modes, touch, Edit Mode and callers
+  inside the player loop are unchanged
+  ([#570](https://github.com/akiojin/unity-cli/issues/570),
+  [#582](https://github.com/akiojin/unity-cli/pull/582)).
+- *(runtime)* `UnityCliRuntime.AllowInNonDevelopmentBuilds` is `[Obsolete]`
+  and has no effect: the runtime bridge can no longer be enabled in a
+  non-Development build. The `UnityCliRuntime` type exists only in the Editor
+  and in Development builds, so game code that sets `BindHost` / `Port` must
+  be wrapped in `#if DEVELOPMENT_BUILD || UNITY_EDITOR`
+  ([#581](https://github.com/akiojin/unity-cli/issues/581),
+  [#583](https://github.com/akiojin/unity-cli/pull/583)).
+- *(release)* The macOS arm64 binary now targets macOS 13.4 or later, matching
+  the bundled ONNX Runtime; the Intel binary keeps 10.13
+  ([#553](https://github.com/akiojin/unity-cli/issues/553),
+  [#555](https://github.com/akiojin/unity-cli/pull/555)).
+
+### Features
+
+- *(runtime)* Call tools inside a built Player. Define `UNITY_CLI_RUNTIME` and
+  make a Development Build: the Player starts a loopback, token-authenticated
+  runtime bridge and writes a lock file under `~/.unity-cli/players/`.
+  `--target editor|player` (or `UNITY_CLI_TARGET`) selects the endpoint, and
+  the CLI and the MCP adapter share one Player tool catalog. Ten built-in
+  Player tools are available (`ping`, `list_tools`, `get_logs`, `clear_logs`,
+  `get_hierarchy`, `find_gameobject`, `get_gameobject_details`,
+  `get_component_values`, `take_screenshot`, `quit_player`), plus project
+  tools marked for the Player. `eval_csharp` is not available in a Player
+  (`EVAL_NOT_SUPPORTED_IN_PLAYER`). A build stamp reports the bridge, project
+  and Unity versions through `ping`. Without the define, nothing is included
+  in the build. See `docs/design/runtime-player.md`
+  ([#577](https://github.com/akiojin/unity-cli/issues/577),
+  [#579](https://github.com/akiojin/unity-cli/pull/579)).
+- *(package)* `package import` imports a local `.unitypackage` without a
+  dialog, and `list_cached` / `import_cached` select an already downloaded
+  Asset Store package by name or ID. The command waits for the import,
+  compilation and domain reload, and returns the asset list and state as JSON
+  ([#559](https://github.com/akiojin/unity-cli/issues/559),
+  [#563](https://github.com/akiojin/unity-cli/pull/563)).
+- *(package)* Semi-automatic Asset Store acquisition: `asset-store-open` opens
+  My Assets, `asset-store-wait` waits for a package you download by hand to
+  appear in the cache, and `asset-store-import` imports it. The Download click
+  stays manual ([#565](https://github.com/akiojin/unity-cli/issues/565),
+  [#566](https://github.com/akiojin/unity-cli/pull/566)).
+
+### 🐛 Bug Fixes
+
+- *(bridge)* `build_player` no longer stays `queued` forever on a background
+  Editor, which left every later request rejected with `BUILD_BUSY`. An
+  accepted build now starts from `EditorApplication.update`
+  ([#578](https://github.com/akiojin/unity-cli/issues/578),
+  [#580](https://github.com/akiojin/unity-cli/pull/580)).
+- *(runtime)* Keep the runtime bridge out of non-Development builds: with
+  `UNITY_CLI_RUNTIME` defined, a non-Development Player no longer contains
+  `UnityCliBridge.RuntimeBridge.dll` or the build stamp
+  ([#581](https://github.com/akiojin/unity-cli/issues/581),
+  [#583](https://github.com/akiojin/unity-cli/pull/583)).
+- *(input)* Simulated presses and releases are now visible to game code that
+  polls `wasPressedThisFrame` / `wasReleasedThisFrame` in `Update()`
+  ([#570](https://github.com/akiojin/unity-cli/issues/570),
+  [#582](https://github.com/akiojin/unity-cli/pull/582)).
+- *(input)* The virtual mouse, gamepad and touchscreen added for input
+  simulation are removed when Play Mode ends and reused by name, so a second
+  Play session no longer adds `UnityCliVirtualMouse1` and so on
+  ([#584](https://github.com/akiojin/unity-cli/issues/584),
+  [#585](https://github.com/akiojin/unity-cli/pull/585)).
+- *(editor)* On Windows, `editor close` finds the local Editor's PID when the
+  project path contains non-ASCII characters, and an accepted quit is
+  performed after its response is sent, ahead of pending commands
+  ([#545](https://github.com/akiojin/unity-cli/issues/545),
+  [#550](https://github.com/akiojin/unity-cli/pull/550)).
+- *(lsp)* On Windows, the background C# LSP installation starts without a
+  console window, can be retried after a failure, and reports its state,
+  failure reason and recovery command in `lsp doctor` (`autoInstall`)
+  ([#547](https://github.com/akiojin/unity-cli/issues/547),
+  [#561](https://github.com/akiojin/unity-cli/pull/561)).
+- *(lspd)* On Windows, `lspd status` and `lsp doctor` show the port, OS error
+  and recovery steps after a failed bind
+  ([#549](https://github.com/akiojin/unity-cli/issues/549),
+  [#556](https://github.com/akiojin/unity-cli/pull/556)).
+- *(release)* Link the Apple Silicon ONNX Runtime with compiler-rt, which
+  restores the `aarch64-apple-darwin` release build
+  ([#553](https://github.com/akiojin/unity-cli/issues/553),
+  [#555](https://github.com/akiojin/unity-cli/pull/555)).
+
+### 🧪 Testing
+
+- *(perf)* The real Editor performance gate now also runs on Windows, with
+  its own budgets (`editor_windows_*`, `editor_eval_windows`) measured on
+  Unity 6000.3.30f1 and 6000.6.12f1. The macOS budgets are unchanged.
+- *(bridge)* CI fails when the obsolete instance ID APIs are reintroduced in
+  the Bridge ([#546](https://github.com/akiojin/unity-cli/issues/546),
+  [#554](https://github.com/akiojin/unity-cli/pull/554)).
+- *(lspd)* Cover listener survival after a real TCP reset (Windows 10054)
+  ([#549](https://github.com/akiojin/unity-cli/issues/549),
+  [#557](https://github.com/akiojin/unity-cli/pull/557)).
+- *(runtime)* Add EditMode tests for `RuntimeToolRegistry` and the build
+  stamp ([#580](https://github.com/akiojin/unity-cli/pull/580),
+  [#583](https://github.com/akiojin/unity-cli/pull/583)).
+
+### 📚 Documentation
+
+- *(skills)* Complete the first-time setup, prerequisite package and
+  CI / Docker / WSL2 guidance in the distributed skills
+  ([#548](https://github.com/akiojin/unity-cli/issues/548),
+  [#558](https://github.com/akiojin/unity-cli/pull/558)).
+- *(readme)* Sync the skill and tool counts, the configuration guide and the
+  six translations, and document `cargo install unity-cli`
+  ([#571](https://github.com/akiojin/unity-cli/issues/571),
+  [#572](https://github.com/akiojin/unity-cli/pull/572)).
+- *(package)* Record why downloading new Asset Store packages from the CLI is
+  not supported ([#560](https://github.com/akiojin/unity-cli/issues/560),
+  [#564](https://github.com/akiojin/unity-cli/pull/564)).
+- *(lsp)* Reconcile the Windows daemon reset regression evidence
+  ([#562](https://github.com/akiojin/unity-cli/pull/562)).
+
+### ⚙️ Miscellaneous Tasks
+
+- *(deps)* Update cargo (toml_edit, ureq, fastembed, clap, regex) and npm
+  development dependencies
+  ([#568](https://github.com/akiojin/unity-cli/pull/568),
+  [#569](https://github.com/akiojin/unity-cli/pull/569),
+  [#573](https://github.com/akiojin/unity-cli/pull/573),
+  [#574](https://github.com/akiojin/unity-cli/pull/574),
+  [#576](https://github.com/akiojin/unity-cli/pull/576)).
+
+### Acknowledgements
+
+- Thanks to @arghhhhh for reporting
+  [#570](https://github.com/akiojin/unity-cli/issues/570).
+
 ## [0.19.1] - 2026-11-10
 
 ### 🐛 Bug Fixes

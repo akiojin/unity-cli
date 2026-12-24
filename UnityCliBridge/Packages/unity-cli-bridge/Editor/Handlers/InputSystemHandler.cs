@@ -2,7 +2,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Threading;
 using UnityEngine;
 using UnityEditor;
 using Newtonsoft.Json.Linq;
@@ -21,7 +20,7 @@ namespace UnityCliBridge.Handlers
     /// <summary>
     /// Handles Input System simulation operations for LLM control
     /// </summary>
-    public static class InputSystemHandler
+    public static partial class InputSystemHandler
     {
         private const string VirtualMouseName = "UnityCliVirtualMouse";
         private const string VirtualKeyboardName = "UnityCliVirtualKeyboard";
@@ -37,9 +36,25 @@ namespace UnityCliBridge.Handlers
             public double ReleaseTime;
             public int MinimumFrame;
             public Action Callback;
+            public string Sequence;
         }
 
         private static readonly List<ScheduledRelease> scheduledReleases = new List<ScheduledRelease>();
+
+        private sealed class PendingStateChange
+        {
+            public InputDevice Device;
+            public Action<InputUpdateType> Apply;
+        }
+
+        // Keyboard, mouse and gamepad changes waiting for the player's next input update
+        // (see ApplyStateChange).
+        private static readonly List<PendingStateChange> pendingStateChanges = new List<PendingStateChange>();
+        // The state last requested for each device in play mode. A waiting change is not in
+        // the device yet, and the Editor loop reads different state buffers than the game.
+        private static readonly Dictionary<InputDevice, object> requestedDeviceStates = new Dictionary<InputDevice, object>();
+        private static bool isForcingPlayerUpdate;
+        private static bool isHandlingEditorUpdate;
         private sealed class TouchGesture
         {
             public Touchscreen Device;
@@ -52,6 +67,8 @@ namespace UnityCliBridge.Handlers
             public bool Started;
             public bool AtEndpoint;
             public bool Released;
+            public string Sequence;
+            public Action OnStarted;
         }
 
         private static readonly List<TouchGesture> touchGestures = new List<TouchGesture>();
@@ -96,10 +113,14 @@ namespace UnityCliBridge.Handlers
         static InputSystemHandler()
         {
             InputSystem.onDeviceChange += OnDeviceChange;
-            EditorApplication.update -= ProcessScheduledReleases;
-            EditorApplication.update += ProcessScheduledReleases;
+            EditorApplication.update -= ProcessScheduledReleasesOnEditorUpdate;
+            EditorApplication.update += ProcessScheduledReleasesOnEditorUpdate;
             InputSystem.onBeforeUpdate += ProcessTouchGestures;
+            InputSystem.onAfterUpdate += ConfirmQueuedInputs;
+            InputSystem.onBeforeUpdate += DeliverPendingStateChanges;
             EditorApplication.playModeStateChanged += OnTouchPlayModeChanged;
+            EditorApplication.playModeStateChanged += OnPendingStateChangesPlayModeChanged;
+            EditorApplication.playModeStateChanged += OnVirtualDevicesPlayModeChanged;
         }
 
         /// <summary>
@@ -120,7 +141,7 @@ namespace UnityCliBridge.Handlers
 
         private static object HandleKeyboardAction(JObject parameters)
         {
-            EnsureSimulationUpdateContext();
+            EnsureStateChangeContext();
             ProcessScheduledReleases();
             string action = parameters?["action"]?.ToString();
 
@@ -168,7 +189,7 @@ namespace UnityCliBridge.Handlers
 
         private static object HandleMouseAction(JObject parameters)
         {
-            EnsureSimulationUpdateContext();
+            EnsureStateChangeContext();
             ProcessScheduledReleases();
             string action = parameters?["action"]?.ToString();
 
@@ -219,7 +240,7 @@ namespace UnityCliBridge.Handlers
 
         private static object HandleGamepadAction(JObject parameters)
         {
-            EnsureSimulationUpdateContext();
+            EnsureStateChangeContext();
             ProcessScheduledReleases();
             string action = parameters?["action"]?.ToString();
 
@@ -297,107 +318,17 @@ namespace UnityCliBridge.Handlers
             }
         }
 
-        /// <summary>
-        /// Creates a complex input sequence
-        /// </summary>
-        public static object CreateInputSequence(JObject parameters)
+        private static Func<Action> gestureQueued;
+        private static string traceSequence;
+        private static readonly List<long> queuedTraceIds = new List<long>();
+
+        private static void ConfirmQueuedInputs()
         {
-            try
-            {
-                var sequence = parameters["sequence"]?.ToObject<JArray>();
-                int delayBetween = parameters["delayBetween"]?.ToObject<int>() ?? 100;
-                
-                if (sequence == null || sequence.Count == 0)
-                {
-                    return new { error = "sequence is required and must not be empty" };
-                }
-
-                List<object> results = new List<object>();
-                double startedAt = EditorApplication.timeSinceStartup;
-                ProcessScheduledReleases();
-
-                for (int index = 0; index < sequence.Count; index++)
-                {
-                    if (!(sequence[index] is JObject step))
-                    {
-                        results.Add(new
-                        {
-                            index,
-                            success = false,
-                            error = "Invalid sequence step format"
-                        });
-                        continue;
-                    }
-
-                    string inputType = step["type"]?.ToString();
-                    var inputParams = step["params"] as JObject;
-                    
-                    if (string.IsNullOrEmpty(inputType) || inputParams == null)
-                    {
-                        results.Add(new
-                        {
-                            index,
-                            type = inputType ?? string.Empty,
-                            success = false,
-                            error = "Invalid sequence step format"
-                        });
-                        continue;
-                    }
-
-                    object result;
-                    switch (inputType.ToLowerInvariant())
-                    {
-                        case "keyboard":
-                            result = SimulateKeyboardInput(inputParams);
-                            break;
-                        case "mouse":
-                            result = SimulateMouseInput(inputParams);
-                            break;
-                        case "gamepad":
-                            result = SimulateGamepadInput(inputParams);
-                            break;
-                        case "touch":
-                            result = SimulateTouchInput(inputParams);
-                            break;
-                        default:
-                            result = new { error = $"Unknown input type: {inputType}" };
-                            break;
-                    }
-
-                    var resultToken = result == null ? JValue.CreateNull() : JToken.FromObject(result);
-                    results.Add(new
-                    {
-                        index,
-                        type = inputType,
-                        success = resultToken["error"] == null,
-                        result = resultToken
-                    });
-
-                    if (delayBetween > 0 && index < sequence.Count - 1)
-                    {
-                        WaitForMilliseconds(delayBetween);
-                    }
-                }
-
-                ProcessScheduledReleases();
-                bool success = results.All(r => !ResultHasError(r));
-                int totalDurationMs = Mathf.Max(0, Mathf.RoundToInt((float)((EditorApplication.timeSinceStartup - startedAt) * 1000d)));
-
-                return new
-                {
-                    success,
-                    results = results,
-                    totalSteps = sequence.Count,
-                    delayBetween = delayBetween,
-                    totalDurationMs = totalDurationMs
-                };
-            }
-            catch (Exception e)
-            {
-                BridgeLogger.LogError("InputSystemHandler", $"Error in CreateInputSequence: {e.Message}");
-                return new { error = $"Failed to create input sequence: {e.Message}" };
-            }
+            if (Application.isPlaying && InputState.currentUpdateType != GetSimulationUpdateType()) return;
+            foreach (var id in queuedTraceIds) InputObservation.End(id, true);
+            queuedTraceIds.Clear();
         }
+        private static string traceReason = "step";
 
         /// <summary>
         /// Gets the current state of all input devices
@@ -484,17 +415,162 @@ namespace UnityCliBridge.Handlers
             return new KeyboardState(keysArray);
         }
 
-        private static void ApplyStateChange<TState>(InputControl control, TState state)
+        private static void ApplyStateChange<TState>(InputDevice device, TState state)
             where TState : struct
         {
+            if (Application.isPlaying)
+            {
+                requestedDeviceStates[device] = state;
+            }
+
+            if (ShouldDeferStateChanges())
+            {
+                // wasPressedThisFrame / wasReleasedThisFrame compare the input update step in
+                // which a button changed with the step of the frame that reads it. A change made
+                // from the Editor loop belongs to no frame: the player loop starts another input
+                // update before MonoBehaviour.Update runs, so game code polling those properties
+                // would never see the press or the release. Make the change inside the player's
+                // own update instead, where actions are notified as well.
+                pendingStateChanges.Add(new PendingStateChange
+                {
+                    Device = device,
+                    Apply = updateType => InputState.Change(device, state, updateType)
+                });
+                return;
+            }
+
             EnsureSimulationUpdateContext();
-            InputState.Change(control, state, GetSimulationUpdateType());
+            // Changes that are still waiting are older than this one.
+            ApplyPendingStateChanges(GetSimulationUpdateType());
+            if (traceSequence == null)
+            {
+                InputState.Change(device, state, GetSimulationUpdateType());
+                return;
+            }
+            var id = InputObservation.NewId();
+            InputObservation.Begin(id, traceSequence, traceReason, Time.frameCount);
+            bool applied = false;
+            try
+            {
+                InputState.Change(device, state, GetSimulationUpdateType());
+                applied = true;
+            }
+            finally { InputObservation.End(id, applied); }
+        }
+
+        /// <summary>
+        /// Reads the state the next change to a device builds on.
+        /// </summary>
+        private static TState ReadDeviceState<TState>(InputDevice device)
+            where TState : struct, IInputStateTypeInfo
+        {
+            if (Application.isPlaying && requestedDeviceStates.TryGetValue(device, out var requested) &&
+                requested is TState requestedState)
+            {
+                return requestedState;
+            }
+
+            device.CopyState<TState>(out var state);
+            return state;
+        }
+
+        private static bool ShouldDeferStateChanges()
+        {
+            // Fixed and manual update modes keep the immediate path: the game may not run
+            // another input update for several frames, or at all.
+            return Application.isPlaying &&
+                InputSystem.settings.updateMode == InputSettings.UpdateMode.ProcessEventsInDynamicUpdate &&
+                IsCalledFromEditorLoop();
+        }
+
+        private static bool IsCalledFromEditorLoop()
+        {
+            // Bridge commands and scheduled releases run from EditorApplication.update. The
+            // current update type alone does not tell: it is not always Editor there. Callers
+            // inside the player loop (a game script, a PlayMode test) keep the immediate path
+            // and can read the state back in the same frame.
+            return UnityCliBridge.Core.UnityCliBridge.IsProcessingCommandQueue || isHandlingEditorUpdate ||
+                InputState.currentUpdateType == InputUpdateType.Editor;
+        }
+
+        private static void EnsureStateChangeContext()
+        {
+            if (!ShouldDeferStateChanges())
+            {
+                EnsureSimulationUpdateContext();
+            }
+        }
+
+        private static void DeliverPendingStateChanges()
+        {
+            // An update forced by this handler is not a player frame; wait for the real one.
+            if (isForcingPlayerUpdate || !Application.isPlaying)
+            {
+                return;
+            }
+
+            var updateType = InputState.currentUpdateType;
+            if (updateType != InputUpdateType.Dynamic && updateType != InputUpdateType.Fixed &&
+                updateType != InputUpdateType.Manual)
+            {
+                return;
+            }
+
+            ApplyPendingStateChanges(updateType);
+            ProcessScheduledReleases();
+        }
+
+        private static void ApplyPendingStateChanges(InputUpdateType updateType)
+        {
+            if (pendingStateChanges.Count == 0)
+            {
+                return;
+            }
+
+            var changes = pendingStateChanges.ToArray();
+            pendingStateChanges.Clear();
+            foreach (var change in changes)
+            {
+                if (!change.Device.added)
+                {
+                    continue;
+                }
+
+                try
+                {
+                    change.Apply(updateType);
+                }
+                catch (Exception e)
+                {
+                    BridgeLogger.LogError("InputSystemHandler", $"Error applying simulated input state: {e.Message}");
+                }
+            }
+        }
+
+        private static void OnPendingStateChangesPlayModeChanged(PlayModeStateChange state)
+        {
+            pendingStateChanges.Clear();
+            queuedTraceIds.Clear();
+            requestedDeviceStates.Clear();
         }
 
         private static void ApplyStateEvent(InputDevice device, InputEventPtr eventPtr)
         {
             EnsureSimulationUpdateContext();
-            InputState.Change(device, eventPtr, GetSimulationUpdateType());
+            if (traceSequence == null)
+            {
+                InputState.Change(device, eventPtr, GetSimulationUpdateType());
+                return;
+            }
+            long id = InputObservation.NewId();
+            InputObservation.Begin(id, traceSequence, traceReason, Time.frameCount);
+            bool applied = false;
+            try
+            {
+                InputState.Change(device, eventPtr, GetSimulationUpdateType());
+                applied = true;
+            }
+            finally { InputObservation.End(id, applied); }
         }
 
         private static void EnsureSimulationUpdateContext()
@@ -529,19 +605,20 @@ namespace UnityCliBridge.Handlers
         {
             if (Application.isPlaying && InputSystemUpdateWithType != null)
             {
-                InputSystemUpdateWithType.Invoke(null, new object[] { GetSimulationUpdateType() });
+                isForcingPlayerUpdate = true;
+                try
+                {
+                    InputSystemUpdateWithType.Invoke(null, new object[] { GetSimulationUpdateType() });
+                }
+                finally
+                {
+                    isForcingPlayerUpdate = false;
+                }
+
                 return;
             }
 
             InputSystem.Update();
-        }
-
-        private static void FlushQueuedEventsInEditMode()
-        {
-            if (!Application.isPlaying)
-            {
-                InputSystem.Update();
-            }
         }
 
         private static T GetOrCreateDevice<T>(string deviceName) where T : InputDevice
@@ -559,7 +636,12 @@ namespace UnityCliBridge.Handlers
             T device = null;
             if (Application.isPlaying)
             {
-                device = InputSystem.AddDevice<T>(GetVirtualDeviceName<T>(deviceName));
+                // The cache above is lost on a domain reload while the device stays in the
+                // Input System, so look for the device before adding another one (#584).
+                string virtualName = GetVirtualDeviceName<T>(deviceName);
+                device = InputSystem.devices.OfType<T>()
+                             .FirstOrDefault(d => d.added && IsVirtualDeviceNamed(d, virtualName))
+                         ?? InputSystem.AddDevice<T>(virtualName);
                 device.MakeCurrent();
             }
 
@@ -597,6 +679,83 @@ namespace UnityCliBridge.Handlers
             return string.IsNullOrWhiteSpace(deviceName) ? typeof(T).Name : deviceName;
         }
 
+        /// <summary>
+        /// True for a device named <paramref name="virtualName"/>, including the numbered
+        /// names ("UnityCliVirtualMouse1") the Input System gives to duplicates.
+        /// </summary>
+        private static bool IsVirtualDeviceNamed(InputDevice device, string virtualName)
+        {
+            string name = device?.name;
+            if (string.IsNullOrEmpty(name) || !name.StartsWith(virtualName, StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            for (int i = virtualName.Length; i < name.Length; i++)
+            {
+                if (!char.IsDigit(name[i]))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Ends the simulated input of a Play session. The virtual mouse / gamepad /
+        /// touchscreen exist only to feed the running game and would otherwise stay in the
+        /// Input System (#584). Keyboard simulation writes to a keyboard that outlives the
+        /// session, so its held keys are released instead (#596).
+        /// </summary>
+        private static void OnVirtualDevicesPlayModeChanged(PlayModeStateChange state)
+        {
+            if (state != PlayModeStateChange.ExitingPlayMode)
+            {
+                return;
+            }
+
+            // A hold that has not run out belongs to the session that is ending. Left in
+            // place, it would release the same key or button in the next session.
+            scheduledReleases.Clear();
+            ReleaseHeldKeys();
+
+            foreach (var device in InputSystem.devices.ToArray())
+            {
+                if ((device is Mouse && IsVirtualDeviceNamed(device, VirtualMouseName)) ||
+                    (device is Gamepad && IsVirtualDeviceNamed(device, VirtualGamepadName)) ||
+                    (device is Touchscreen && IsVirtualDeviceNamed(device, VirtualTouchscreenName)))
+                {
+                    InputSystem.RemoveDevice(device);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Releases every key the simulation holds down. While a key stays in pressedKeys,
+        /// pressing it again changes nothing, so a key held when Play Mode ended could not
+        /// be pressed in the next session until it was released by hand (#596).
+        /// </summary>
+        private static void ReleaseHeldKeys()
+        {
+            if (pressedKeys.Count == 0)
+            {
+                return;
+            }
+
+            pressedKeys.Clear();
+
+            // Not through ApplyStateChange: it may wait for a player input update, and the
+            // session can end before another one runs.
+            pendingStateChanges.RemoveAll(change => change.Device is Keyboard);
+            EnsureSimulationUpdateContext();
+            foreach (var keyboard in InputSystem.devices.OfType<Keyboard>().Where(k => k.added).ToArray())
+            {
+                requestedDeviceStates.Remove(keyboard);
+                InputState.Change(keyboard, CreateKeyboardState(), GetSimulationUpdateType());
+            }
+        }
+
         private static void OnDeviceChange(InputDevice device, InputDeviceChange change)
         {
             if (change == InputDeviceChange.Removed || change == InputDeviceChange.Disconnected)
@@ -604,6 +763,8 @@ namespace UnityCliBridge.Handlers
                 foreach (var gesture in touchGestures.Where(g => g.Device == device && g.Started && !g.Released))
                     UpdateSimulatedTouch(gesture.Id, gesture.End, UnityEngine.InputSystem.TouchPhase.Canceled);
                 touchGestures.RemoveAll(g => g.Device == device);
+                pendingStateChanges.RemoveAll(change => change.Device == device);
+                requestedDeviceStates.Remove(device);
                 foreach (var key in activeDevices.Where(kvp => kvp.Value == device).Select(kvp => kvp.Key).ToList())
                 {
                     activeDevices.Remove(key);
@@ -725,10 +886,17 @@ namespace UnityCliBridge.Handlers
             // Use QueueTextEvent for text input (better for UI/TMP)
             foreach (char c in text)
             {
+                if (traceSequence != null)
+                {
+                    long id = InputObservation.NewId();
+                    InputObservation.Begin(id, traceSequence, traceReason, Time.frameCount);
+                    InputObservation.End(id, false);
+                    queuedTraceIds.Add(id);
+                }
                 InputSystem.QueueTextEvent(keyboard, c);
             }
             
-            FlushQueuedEvents();
+            if (traceSequence == null || !Application.isPlaying) FlushQueuedEvents();
             
             return new
             {
@@ -810,7 +978,7 @@ namespace UnityCliBridge.Handlers
             
             Vector2 position = new Vector2(x, y);
 
-            mouse.CopyState<MouseState>(out var mouseState);
+            var mouseState = ReadDeviceState<MouseState>(mouse);
             if (absolute)
             {
                 mouseState.position = position;
@@ -847,12 +1015,12 @@ namespace UnityCliBridge.Handlers
 
             for (int i = 0; i < clickCount; i++)
             {
-                mouse.CopyState<MouseState>(out var pressState);
+                var pressState = ReadDeviceState<MouseState>(mouse);
                 pressState = pressState.WithButton(mouseButton, true);
                 ApplyMouseButtonSnapshot(mouseButton, true);
                 ApplyStateChange(mouse, pressState);
 
-                mouse.CopyState<MouseState>(out var releaseState);
+                var releaseState = ReadDeviceState<MouseState>(mouse);
                 releaseState = releaseState.WithButton(mouseButton, false);
                 ApplyMouseButtonSnapshot(mouseButton, false);
                 ApplyStateChange(mouse, releaseState);
@@ -879,7 +1047,7 @@ namespace UnityCliBridge.Handlers
             }
 
             float value = string.Equals(action, "release", StringComparison.OrdinalIgnoreCase) ? 0.0f : 1.0f;
-            mouse.CopyState<MouseState>(out var mouseState);
+            var mouseState = ReadDeviceState<MouseState>(mouse);
             mouseState = mouseState.WithButton(mouseButton, value > 0f);
             ApplyMouseButtonSnapshot(mouseButton, value > 0f);
             ApplyStateChange(mouse, mouseState);
@@ -920,24 +1088,24 @@ namespace UnityCliBridge.Handlers
                 return new { error = $"Invalid mouse button: {button}" };
             }
 
-            mouse.CopyState<MouseState>(out var startState);
+            var startState = ReadDeviceState<MouseState>(mouse);
             startState.position = new Vector2(startX, startY);
             startState.delta = Vector2.zero;
             simulatedMousePosition = startState.position;
             ApplyStateChange(mouse, startState);
 
-            mouse.CopyState<MouseState>(out var pressState);
+            var pressState = ReadDeviceState<MouseState>(mouse);
             pressState = pressState.WithButton(mouseButton, true);
             ApplyMouseButtonSnapshot(mouseButton, true);
             ApplyStateChange(mouse, pressState);
 
-            mouse.CopyState<MouseState>(out var dragState);
+            var dragState = ReadDeviceState<MouseState>(mouse);
             dragState.delta = new Vector2(endX - startX, endY - startY);
             dragState.position = new Vector2(endX, endY);
             simulatedMousePosition = dragState.position;
             ApplyStateChange(mouse, dragState);
 
-            mouse.CopyState<MouseState>(out var releaseState);
+            var releaseState = ReadDeviceState<MouseState>(mouse);
             releaseState = releaseState.WithButton(mouseButton, false);
             ApplyMouseButtonSnapshot(mouseButton, false);
             ApplyStateChange(mouse, releaseState);
@@ -958,7 +1126,7 @@ namespace UnityCliBridge.Handlers
             float deltaX = parameters["deltaX"]?.ToObject<float>() ?? 0;
             float deltaY = parameters["deltaY"]?.ToObject<float>() ?? 0;
 
-            mouse.CopyState<MouseState>(out var mouseState);
+            var mouseState = ReadDeviceState<MouseState>(mouse);
             mouseState.scroll = new Vector2(deltaX, deltaY);
             simulatedMouseScroll = mouseState.scroll;
             ApplyStateChange(mouse, mouseState);
@@ -970,21 +1138,6 @@ namespace UnityCliBridge.Handlers
                 delta = new { x = deltaX, y = deltaY },
                 message = $"Mouse scrolled by ({deltaX}, {deltaY})"
             };
-        }
-
-        private static ButtonControl GetMouseButton(Mouse mouse, string button)
-        {
-            switch (button.ToLower())
-            {
-                case "left":
-                    return mouse.leftButton;
-                case "right":
-                    return mouse.rightButton;
-                case "middle":
-                    return mouse.middleButton;
-                default:
-                    return null;
-            }
         }
 
         private static bool TryParseMouseButton(string button, out MouseButton mouseButton)
@@ -1029,7 +1182,7 @@ namespace UnityCliBridge.Handlers
             }
             
             bool pressed = !string.Equals(action, "release", StringComparison.OrdinalIgnoreCase);
-            gamepad.CopyState<GamepadState>(out var gamepadState);
+            var gamepadState = ReadDeviceState<GamepadState>(gamepad);
             if (TryParseGamepadButton(buttonName, out var gamepadButton))
             {
                 gamepadState = gamepadState.WithButton(gamepadButton, pressed);
@@ -1075,7 +1228,7 @@ namespace UnityCliBridge.Handlers
             Vector2 desired = new Vector2(x, y);
             Vector2 raw = ApplyAxisDeadzoneInverse(desired);
 
-            gamepad.CopyState<GamepadState>(out var state);
+            var state = ReadDeviceState<GamepadState>(gamepad);
             if (stick == "left")
             {
                 state.leftStick = raw;
@@ -1140,7 +1293,7 @@ namespace UnityCliBridge.Handlers
             
             value = Mathf.Clamp01(value);
 
-            gamepad.CopyState<GamepadState>(out var gamepadState);
+            var gamepadState = ReadDeviceState<GamepadState>(gamepad);
             if (trigger == "left")
             {
                 gamepadState.leftTrigger = value;
@@ -1208,7 +1361,7 @@ namespace UnityCliBridge.Handlers
                     return new { error = $"Invalid direction: {direction}" };
             }
             
-            gamepad.CopyState<GamepadState>(out var gamepadState);
+            var gamepadState = ReadDeviceState<GamepadState>(gamepad);
             gamepadState = gamepadState
                 .WithButton(GamepadButton.DpadUp, false)
                 .WithButton(GamepadButton.DpadDown, false)
@@ -1315,6 +1468,7 @@ namespace UnityCliBridge.Handlers
 
             touchGestures.Add(new TouchGesture
             {
+                Sequence = traceSequence, OnStarted = gestureQueued?.Invoke(),
                 Device = device, Id = id, Start = start, End = end, Duration = duration, Swipe = swipe
             });
         }
@@ -1364,6 +1518,8 @@ namespace UnityCliBridge.Handlers
                     gesture.Started = true;
                     gesture.StartedAt = now;
                     QueueGestureTouch(gesture, gesture.Start, UnityEngine.InputSystem.TouchPhase.Began);
+                    gesture.OnStarted?.Invoke();
+                    gesture.OnStarted = null;
                 }
                 else if (gesture.AtEndpoint || (!gesture.Swipe && now - gesture.StartedAt >= gesture.Duration))
                 {
@@ -1384,6 +1540,15 @@ namespace UnityCliBridge.Handlers
         {
             // Native touch processing supplies press, primaryTouch, delta and start state.
             // CLI ids remain zero-based; Input System requires nonzero touch identifiers.
+            if (gesture.Sequence != null)
+            {
+                long id = InputObservation.NewId();
+                InputObservation.Begin(id, gesture.Sequence,
+                    phase == UnityEngine.InputSystem.TouchPhase.Began ? "step" :
+                    phase == UnityEngine.InputSystem.TouchPhase.Moved ? "gesture" : "automaticRelease", Time.frameCount);
+                InputObservation.End(id, false);
+                queuedTraceIds.Add(id);
+            }
             InputSystem.QueueStateEvent(gesture.Device, new TouchState
             {
                 touchId = gesture.Id + 1, position = position, phase = phase
@@ -1538,55 +1703,6 @@ namespace UnityCliBridge.Handlers
             };
         }
 
-        private static Key CharToKey(char c)
-        {
-            // Simple character to key mapping
-            if (char.IsLetter(c))
-            {
-                string keyName = char.ToUpper(c).ToString();
-                if (Enum.TryParse<Key>(keyName, out Key key))
-                {
-                    return key;
-                }
-            }
-            else if (char.IsDigit(c))
-            {
-                string keyName = "Digit" + c;
-                if (Enum.TryParse<Key>(keyName, out Key key))
-                {
-                    return key;
-                }
-            }
-            else
-            {
-                switch (c)
-                {
-                    case ' ':
-                        return Key.Space;
-                    case '.':
-                        return Key.Period;
-                    case ',':
-                        return Key.Comma;
-                    case ';':
-                        return Key.Semicolon;
-                    case '/':
-                        return Key.Slash;
-                    case '\\':
-                        return Key.Backslash;
-                    case '-':
-                        return Key.Minus;
-                    case '=':
-                        return Key.Equals;
-                    case '\n':
-                        return Key.Enter;
-                    case '\t':
-                        return Key.Tab;
-                }
-            }
-            
-            return Key.None;
-        }
-
         private static object HandleBatchedActions(JObject parameters, Func<JObject, object> handler, string actionLabel)
         {
             var actionsArray = parameters?["actions"] as JArray;
@@ -1682,28 +1798,21 @@ namespace UnityCliBridge.Handlers
             {
                 ReleaseTime = EditorApplication.timeSinceStartup + delaySeconds,
                 MinimumFrame = Application.isPlaying ? Time.frameCount + 1 : 0,
-                Callback = releaseAction
+                Sequence = traceSequence, Callback = releaseAction
             });
         }
 
-        private static void WaitForMilliseconds(int delayMs)
+        private static void ProcessScheduledReleasesOnEditorUpdate()
         {
-            if (delayMs <= 0)
+            isHandlingEditorUpdate = true;
+            try
             {
                 ProcessScheduledReleases();
-                return;
             }
-
-            double target = EditorApplication.timeSinceStartup + (delayMs / 1000.0d);
-            while (EditorApplication.timeSinceStartup < target)
+            finally
             {
-                ProcessScheduledReleases();
-
-                int remainingMs = Mathf.Max(1, Mathf.CeilToInt((float)((target - EditorApplication.timeSinceStartup) * 1000d)));
-                Thread.Sleep(Math.Min(remainingMs, 5));
+                isHandlingEditorUpdate = false;
             }
-
-            ProcessScheduledReleases();
         }
 
         private static void ProcessScheduledReleases()
@@ -1716,6 +1825,7 @@ namespace UnityCliBridge.Handlers
             double now = EditorApplication.timeSinceStartup;
             for (int i = scheduledReleases.Count - 1; i >= 0; i--)
             {
+                if (scheduledReleases[i].Sequence != null && ShouldDeferStateChanges()) continue;
                 if (Application.isPlaying && Time.frameCount < scheduledReleases[i].MinimumFrame)
                 {
                     continue;
@@ -1728,8 +1838,12 @@ namespace UnityCliBridge.Handlers
                     try
                     {
                         // Release callbacks also read device state before changing it.
-                        EnsureSimulationUpdateContext();
-                        scheduledReleases[i].Callback?.Invoke();
+                        EnsureStateChangeContext();
+                        var old = traceSequence;
+                        traceSequence = scheduledReleases[i].Sequence;
+                        traceReason = "automaticRelease";
+                        try { scheduledReleases[i].Callback?.Invoke(); }
+                        finally { traceSequence = old; traceReason = "step"; }
                     }
                     catch (Exception e)
                     {

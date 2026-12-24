@@ -2,7 +2,8 @@
     "name": "UnityCliBridge.PlayModeTests",
     "rootNamespace": "UnityCliBridge.Tests.PlayMode",
     "references": [
-        "Unity.InputSystem"
+        "Unity.InputSystem",
+        "UnityCliBridge.Runtime"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

@@ -41,7 +41,7 @@ namespace UnityCliBridge.Handlers
                 
                 if (!string.IsNullOrEmpty(path))
                 {
-                    targetObject = GameObject.Find(path);
+                    targetObject = GameObjectHandler.FindGameObjectByPath(path);
                 }
                 else if (!string.IsNullOrEmpty(gameObjectName))
                 {
@@ -65,7 +65,7 @@ namespace UnityCliBridge.Handlers
                 // Build the result
                 var result = new Dictionary<string, object>();
                 result["name"] = targetObject.name;
-                result["path"] = GetGameObjectPath(targetObject);
+                result["path"] = GameObjectHandler.GetGameObjectPath(targetObject);
                 result["isActive"] = targetObject.activeSelf;
                 result["isStatic"] = targetObject.isStatic;
                 result["tag"] = targetObject.tag;
@@ -299,7 +299,7 @@ namespace UnityCliBridge.Handlers
         {
             var childData = new Dictionary<string, object>();
             childData["name"] = child.name;
-            childData["path"] = GetGameObjectPath(child);
+            childData["path"] = GameObjectHandler.GetGameObjectPath(child);
             childData["isActive"] = child.activeSelf;
 
             if (includeComponents)
@@ -329,23 +329,6 @@ namespace UnityCliBridge.Handlers
             }
 
             return childData;
-        }
-
-        /// <summary>
-        /// Gets the full path of a GameObject
-        /// </summary>
-        private static string GetGameObjectPath(GameObject obj)
-        {
-            var path = "/" + obj.name;
-            var parent = obj.transform.parent;
-            
-            while (parent != null)
-            {
-                path = "/" + parent.name + path;
-                parent = parent.parent;
-            }
-            
-            return path;
         }
 
         /// <summary>
@@ -391,7 +374,7 @@ namespace UnityCliBridge.Handlers
                         type = "GameObject", 
                         name = go.name, 
                         instanceId = UnityCliBridge.Helpers.ObjectIdentity.GetInstanceId(go),
-                        path = GetGameObjectPath(go)
+                        path = GameObjectHandler.GetGameObjectPath(go)
                     };
                     
                 case Transform transform:
@@ -1157,7 +1140,7 @@ namespace UnityCliBridge.Handlers
                         {
                             var result = new Dictionary<string, object>();
                             result["gameObject"] = go.name;
-                            result["path"] = GetGameObjectPath(go);
+                            result["path"] = GameObjectHandler.GetGameObjectPath(go);
                             result["componentCount"] = components.Length;
                             result["isActive"] = go.activeInHierarchy;
 
@@ -1368,7 +1351,7 @@ namespace UnityCliBridge.Handlers
 
                 if (!isPrefab)
                 {
-                    targetPath = GetGameObjectPath(targetObject);
+                    targetPath = GameObjectHandler.GetGameObjectPath(targetObject);
                 }
 
                 // Lists to store references
@@ -1409,7 +1392,7 @@ namespace UnityCliBridge.Handlers
                         {
                             var refData = new Dictionary<string, object>();
                             refData["gameObject"] = go.name;
-                            refData["path"] = GetGameObjectPath(go);
+                            refData["path"] = GameObjectHandler.GetGameObjectPath(go);
                             refData["component"] = component.GetType().Name;
                             refData["property"] = reference.propertyName;
                             refData["referenceType"] = reference.referenceType;
@@ -1491,7 +1474,7 @@ namespace UnityCliBridge.Handlers
                         {
                             var refData = new Dictionary<string, object>();
                             refData["gameObject"] = referencedGO.name;
-                            refData["path"] = GetGameObjectPath(referencedGO);
+                            refData["path"] = GameObjectHandler.GetGameObjectPath(referencedGO);
                             refData["component"] = component.GetType().Name;
                             refData["property"] = field.Name;
                             refData["referenceType"] = "direct";
@@ -1509,7 +1492,7 @@ namespace UnityCliBridge.Handlers
                         {
                             var refData = new Dictionary<string, object>();
                             refData["gameObject"] = referencedComp.gameObject.name;
-                            refData["path"] = GetGameObjectPath(referencedComp.gameObject);
+                            refData["path"] = GameObjectHandler.GetGameObjectPath(referencedComp.gameObject);
                             refData["component"] = component.GetType().Name;
                             refData["property"] = field.Name;
                             refData["referenceType"] = referencedComp is Transform ? "transform" : "component";
@@ -1546,7 +1529,7 @@ namespace UnityCliBridge.Handlers
                     {
                         var refData = new Dictionary<string, object>();
                         refData["gameObject"] = targetObject.transform.parent.name;
-                        refData["path"] = GetGameObjectPath(targetObject.transform.parent.gameObject);
+                        refData["path"] = GameObjectHandler.GetGameObjectPath(targetObject.transform.parent.gameObject);
                         refData["component"] = "Transform";
                         refData["property"] = "parent";
                         refData["referenceType"] = "hierarchy";
@@ -1559,7 +1542,7 @@ namespace UnityCliBridge.Handlers
                     {
                         var refData = new Dictionary<string, object>();
                         refData["gameObject"] = child.name;
-                        refData["path"] = GetGameObjectPath(child.gameObject);
+                        refData["path"] = GameObjectHandler.GetGameObjectPath(child.gameObject);
                         refData["component"] = "Transform";
                         refData["property"] = "child";
                         refData["referenceType"] = "hierarchy";

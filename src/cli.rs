@@ -7,6 +7,55 @@ mod test_command_tests {
     use super::*;
 
     #[test]
+    fn package_commands_accept_local_and_cached_imports() {
+        for args in [
+            vec!["package", "import", "C:/packages/small.unitypackage"],
+            vec!["package", "cache-list", "--cache-path", "C:/cache"],
+            vec![
+                "package",
+                "cache-import",
+                "Small",
+                "--cache-path",
+                "C:/cache",
+            ],
+            vec!["package", "import-status", "request-123"],
+            vec!["package", "asset-store-open"],
+            vec!["package", "asset-store-open", "12345"],
+            vec![
+                "package",
+                "asset-store-wait",
+                "Small",
+                "--download-timeout-ms",
+                "1000",
+            ],
+            vec![
+                "package",
+                "asset-store-import",
+                "12345",
+                "--cache-path",
+                "C:/cache",
+            ],
+        ] {
+            assert!(Cli::try_parse_from(std::iter::once("unity-cli").chain(args)).is_ok());
+        }
+    }
+
+    #[test]
+    fn asset_store_download_timeout_is_bounded() {
+        for timeout in ["0", "-1", "86400001", "invalid"] {
+            assert!(Cli::try_parse_from([
+                "unity-cli",
+                "package",
+                "asset-store-wait",
+                "Small",
+                "--download-timeout-ms",
+                timeout
+            ])
+            .is_err());
+        }
+    }
+
+    #[test]
     fn test_command_accepts_report_output_without_changing_global_output() {
         use clap::{CommandFactory, FromArgMatches};
         let matches = Cli::command()
@@ -26,6 +75,23 @@ mod test_command_tests {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum TargetKind {
+    Editor,
+    Player,
+    Device,
+}
+
+impl TargetKind {
+    pub fn endpoint_kind(&self) -> crate::core::endpoint::EndpointKind {
+        match self {
+            Self::Editor => crate::core::endpoint::EndpointKind::Editor,
+            Self::Player => crate::core::endpoint::EndpointKind::Player,
+            Self::Device => crate::core::endpoint::EndpointKind::Device,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, ValueEnum, Default)]
 pub enum OutputFormat {
     #[default]
@@ -36,7 +102,7 @@ pub enum OutputFormat {
 #[derive(Debug, Parser)]
 #[command(
     name = "unity-cli",
-    version,
+    version = crate::core::bridge::cli_version(),
     about = "Rust CLI for Unity Editor automation over Unity TCP protocol",
     arg_required_else_help = true
 )]
@@ -49,6 +115,28 @@ pub struct Cli {
 
     #[arg(long, global = true)]
     pub port: Option<u16>,
+
+    /// Target an Editor (default), local Player, or USB device (UNITY_CLI_TARGET).
+    // clap's `env` feature is not enabled in this crate, so UNITY_CLI_TARGET
+    // is honoured by EndpointKind::from_env during endpoint resolution.
+    #[arg(long, global = true, value_enum)]
+    pub target: Option<TargetKind>,
+
+    /// Select an Android USB serial or iOS UDID. Implies --target device (UNITY_CLI_DEVICE).
+    #[arg(long, global = true, value_name = "SERIAL", value_parser = clap::builder::NonEmptyStringValueParser::new())]
+    pub device: Option<String>,
+
+    /// Android package to select for this command only (requires --device-port).
+    #[arg(long, global = true, requires = "device_port", value_parser = clap::builder::NonEmptyStringValueParser::new())]
+    pub device_package: Option<String>,
+
+    /// Android Player's listening port, not the local adb port.
+    #[arg(long, global = true, requires = "device_package", value_parser = clap::value_parser!(u16).range(6400..=6420))]
+    pub device_port: Option<u16>,
+
+    // Discovery and execution may open separate connections within one command.
+    #[arg(skip)]
+    pub device_selection: std::sync::OnceLock<crate::core::device_transport::Selection>,
 
     /// Target the Unity Editor that has this project open (default: the
     /// project containing the current directory). Also read from UNITY_PROJECT_ROOT.
@@ -93,6 +181,16 @@ pub enum Command {
     Scene {
         #[command(subcommand)]
         command: SceneCommand,
+    },
+    /// Import local .unitypackage files or downloaded Asset Store packages.
+    Package {
+        #[command(subcommand)]
+        command: PackageCommand,
+    },
+    /// List USB phones and last observations, or forget a device.
+    Devices {
+        #[command(subcommand)]
+        command: Option<DevicesCommand>,
     },
     Instances {
         #[command(subcommand)]
@@ -150,6 +248,46 @@ pub enum Command {
         #[arg(long)]
         stdin: bool,
     },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum PackageCommand {
+    /// Import a .unitypackage without a dialog and wait for compilation/reload.
+    Import { path: PathBuf },
+    /// List downloaded .unitypackage files on the Editor's machine.
+    CacheList {
+        #[arg(long)]
+        cache_path: Option<PathBuf>,
+    },
+    /// Import one cached package by exact name or the ID returned by cache-list.
+    CacheImport {
+        name_or_id: String,
+        #[arg(long)]
+        cache_path: Option<PathBuf>,
+    },
+    /// Read an import's saved state without restarting it.
+    ImportStatus { request_id: String },
+    /// Open My Assets and request a selection. Download remains manual.
+    AssetStoreOpen {
+        name_or_id: Option<String>,
+        #[arg(long)]
+        cache_path: Option<PathBuf>,
+    },
+    /// Wait for a complete downloaded package without opening or importing it.
+    AssetStoreWait(AssetStoreDownloadArgs),
+    /// Open My Assets, wait for manual Download, then import automatically.
+    AssetStoreImport(AssetStoreDownloadArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct AssetStoreDownloadArgs {
+    /// Exact Asset Store product ID or cached title/filename (without extension).
+    pub name_or_id: String,
+    #[arg(long)]
+    pub cache_path: Option<PathBuf>,
+    /// Maximum manual-download wait, separate from --timeout-ms for import.
+    #[arg(long, default_value_t = 600_000, value_parser = clap::value_parser!(u64).range(1..=86_400_000))]
+    pub download_timeout_ms: u64,
 }
 
 #[derive(Debug, Subcommand)]
@@ -239,7 +377,7 @@ pub struct ToolListArgs {
     #[arg(long, value_name = "TEXT")]
     pub query: Option<String>,
 
-    /// docs/tools.md category heading or slug (e.g. `scenes`, `playback-testing`).
+    /// Tool category name or slug (e.g. `scenes`, `playback-testing`).
     #[arg(long, value_name = "NAME")]
     pub category: Option<String>,
 
@@ -337,6 +475,12 @@ pub enum SceneCommand {
         #[arg(long, default_value_t = false)]
         add_to_build_settings: bool,
     },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum DevicesCommand {
+    /// Remove only the local observation. Retain build credentials.
+    Forget { serial: String },
 }
 
 #[derive(Debug, Subcommand)]

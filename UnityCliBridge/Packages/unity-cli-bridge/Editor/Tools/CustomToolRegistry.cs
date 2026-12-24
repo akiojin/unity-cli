@@ -40,6 +40,9 @@ namespace UnityCliBridge.Tools
             var reserved = new HashSet<string>(reservedNames, StringComparer.OrdinalIgnoreCase);
             var candidates = methods.Select(method => new { Method = method, Attribute = method.GetCustomAttribute<UnityCliToolAttribute>() })
                 .Where(candidate => candidate.Attribute != null)
+                // Issue #577: the Editor registry only serves Editor-targeted
+                // tools; Player-only tools belong to the runtime registry.
+                .Where(candidate => (candidate.Attribute.Targets & ToolTargets.Editor) != 0)
                 .GroupBy(candidate => candidate.Attribute.Name ?? "", StringComparer.OrdinalIgnoreCase)
                 .OrderBy(group => group.Key, StringComparer.Ordinal);
             foreach (var group in candidates)

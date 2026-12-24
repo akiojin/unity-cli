@@ -27,8 +27,8 @@
 
 Use `editor eval --mode statements` for small synchronous Editor API operations.
 URP namespaces are not implicit; use fully qualified names. Evaluate only after
-the package has compiled. Check `state:"completed"` and diagnostics, even if the
-CLI exit code is zero. Give mutations unique `--request-id` values; query
+the package has compiled. Check `state:"completed"` and diagnostics; CLI v0.22.0
+and older exit zero even when the evaluation failed. Give mutations unique `--request-id` values; query
 `editor eval-status` after a timeout before deciding to retry.
 
 Create a `UnityEngine.Rendering.VolumeProfile` asset and add

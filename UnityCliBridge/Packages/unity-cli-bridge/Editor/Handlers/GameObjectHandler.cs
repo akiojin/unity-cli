@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using UnityEngine.SceneManagement;
 using UnityEngine;
 using UnityEditor;
 using UnityCliBridge.Logging;
@@ -191,55 +192,61 @@ namespace UnityCliBridge.Handlers
         /// Finds a GameObject by path, supporting both scene and prefab mode
         /// </summary>
         public static GameObject FindGameObjectByPath(string path)
+            => ResolvePath(path);
+
+        internal static GameObject ResolvePath(string path, bool includeInactive = true,
+            Scene? scene = null, bool usePrefabStage = true, bool rejectAmbiguous = false,
+            List<string> warnings = null)
         {
             if (string.IsNullOrEmpty(path)) return null;
-            
-            // Check if we're in prefab mode
-            var prefabStage = UnityEditor.SceneManagement.PrefabStageUtility.GetCurrentPrefabStage();
-            if (prefabStage != null)
+            var parts = path.Split(new[] { '/' }, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length == 0) return null;
+
+            var stage = usePrefabStage && !scene.HasValue
+                ? UnityEditor.SceneManagement.PrefabStageUtility.GetCurrentPrefabStage() : null;
+            var candidates = new List<GameObject>();
+            var depth = 1;
+            if (stage != null)
             {
-                // In prefab mode, search from prefab root
-                GameObject prefabRoot = prefabStage.prefabContentsRoot;
-                
-                // If the path is the root itself
-                if (path == "/" + prefabRoot.name || path == prefabRoot.name)
-                {
-                    return prefabRoot;
-                }
-                
-                // If the path starts with the root name, strip it
-                string searchPath = path;
-                if (searchPath.StartsWith("/"))
-                {
-                    searchPath = searchPath.Substring(1);
-                }
-                
-                // If path starts with prefab root name, get the relative path
-                string rootPrefix = prefabRoot.name + "/";
-                if (searchPath.StartsWith(rootPrefix))
-                {
-                    searchPath = searchPath.Substring(rootPrefix.Length);
-                    Transform found = prefabRoot.transform.Find(searchPath);
-                    return found != null ? found.gameObject : null;
-                }
-                else if (searchPath == prefabRoot.name)
-                {
-                    return prefabRoot;
-                }
-                else
-                {
-                    // Try direct search under prefab root
-                    Transform found = prefabRoot.transform.Find(searchPath);
-                    return found != null ? found.gameObject : null;
-                }
+                var root = stage.prefabContentsRoot;
+                if (root == null) return null;
+                candidates.Add(root);
+                if (parts[0] != root.name) depth = 0;
             }
             else
             {
-                // In scene mode, use regular GameObject.Find
-                return GameObject.Find(path);
+                // Preserve Unity's relative lookup for active descendants.
+                if (!scene.HasValue && !path.StartsWith("/", StringComparison.Ordinal) && !rejectAmbiguous)
+                {
+                    var active = GameObject.Find(path);
+                    if (active != null) return active;
+                }
+                var count = scene.HasValue ? 1 : SceneManager.sceneCount;
+                for (int i = 0; i < count; i++)
+                {
+                    var current = scene ?? SceneManager.GetSceneAt(i);
+                    if (!current.isLoaded) continue;
+                    candidates.AddRange(current.GetRootGameObjects().Where(root => root.name == parts[0]));
+                }
             }
+
+            for (; depth < parts.Length && candidates.Count > 0; depth++)
+            {
+                var children = new List<GameObject>();
+                foreach (var parent in candidates)
+                    foreach (Transform child in parent.transform)
+                        if (child.name == parts[depth]) children.Add(child.gameObject);
+                candidates = children;
+            }
+            if (!includeInactive) candidates.RemoveAll(go => !go.activeInHierarchy);
+            if (candidates.Count > 1)
+            {
+                warnings?.Add($"Multiple GameObjects match '{path}'");
+                if (rejectAmbiguous) return null;
+            }
+            return candidates.FirstOrDefault(go => go.activeInHierarchy) ?? candidates.FirstOrDefault();
         }
-        
+
         /// <summary>
         /// Modifies an existing GameObject
         /// </summary>

@@ -1,144 +1,150 @@
 #!/usr/bin/env node
 
-/**
- * update-versions.mjs
- *
- * Updates release version files:
- * - package.json
- * - UnityCliBridge/Packages/unity-cli-bridge/package.json
- * - Cargo.toml package.version
- *
- * Usage:
- *   node scripts/release/update-versions.mjs <new-version>
- *
- * Example:
- *   node scripts/release/update-versions.mjs 4.2.0
- */
+// --bump patch|minor|major [--dry-run] prepares a release from Cargo.toml.
+// --check-tag vX.Y.Z verifies a tagged checkout before publishing.
+// An explicit X.Y.Z retains the original three-manifest sync interface.
+import { execFileSync, spawnSync } from 'node:child_process'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-import { readFileSync, writeFileSync, existsSync } from 'fs'
-import { resolve, dirname } from 'path'
-import { fileURLToPath } from 'url'
+const script = fileURLToPath(import.meta.url)
+const packages = ['package.json', 'UnityCliBridge/Packages/unity-cli-bridge/package.json']
+const readmes = ['', '.de', '.es', '.fr', '.it', '.ja', '.zh'].map(lang => 'README' + lang + '.md')
+const read = (root, file) => readFileSync(resolve(root, file), 'utf8')
 
-const __filename = fileURLToPath(import.meta.url)
-const __dirname = dirname(__filename)
-const ROOT = resolve(__dirname, '../..')
-
-const PACKAGE_JSON_FILES = ['package.json', 'UnityCliBridge/Packages/unity-cli-bridge/package.json']
-const CARGO_TOML = 'Cargo.toml'
-
-function parseVersion(version) {
-  const match = version.match(/^v?(\d+)\.(\d+)\.(\d+)$/)
-  if (!match) {
-    throw new Error(`Invalid version format: ${version}. Expected: X.Y.Z or vX.Y.Z`)
+function stable(version) {
+  if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version)) {
+    throw new Error('Expected stable X.Y.Z version, got ' + version)
   }
-  return {
-    major: parseInt(match[1], 10),
-    minor: parseInt(match[2], 10),
-    patch: parseInt(match[3], 10),
-    toString() {
-      return `${this.major}.${this.minor}.${this.patch}`
-    }
+  return version
+}
+
+export function nextVersion(current, bump) {
+  const [major, minor, patch] = stable(current).split('.').map(BigInt)
+  switch (bump) {
+    case 'patch':
+      return [major, minor, patch + 1n].join('.')
+    case 'minor':
+      return [major, minor + 1n, 0].join('.')
+    case 'major':
+      return [major + 1n, 0, 0].join('.')
+    default:
+      throw new Error('Expected patch, minor or major')
   }
 }
 
-function readPackageJson(filePath) {
-  const fullPath = resolve(ROOT, filePath)
-  if (!existsSync(fullPath)) {
-    return null
-  }
-  const content = readFileSync(fullPath, 'utf-8')
-  return JSON.parse(content)
-}
-
-function writePackageJson(filePath, pkg) {
-  const fullPath = resolve(ROOT, filePath)
-  const content = JSON.stringify(pkg, null, 2) + '\n'
-  writeFileSync(fullPath, content)
-}
-
-function updateCargoToml(filePath, versionStr) {
-  const fullPath = resolve(ROOT, filePath)
-  if (!existsSync(fullPath)) {
-    throw new Error(`Required file not found: ${filePath}`)
-  }
-
-  const content = readFileSync(fullPath, 'utf-8')
-  const lines = content.split('\n')
+function cargoPackage(root) {
+  const text = read(root, 'Cargo.toml')
+  const lines = text.split('\n')
   let inPackage = false
-  let oldVersion = null
-
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]
-    if (/^\[package\]\s*$/.test(line)) {
-      inPackage = true
-      continue
-    }
-    if (/^\[.+\]\s*$/.test(line)) {
-      inPackage = false
-    }
-    if (inPackage) {
-      const match = line.match(/^(\s*version\s*=\s*")([^"]+)(".*)$/)
-      if (match) {
-        oldVersion = match[2]
-        lines[i] = `${match[1]}${versionStr}${match[3]}`
-        break
+  for (const [i, line] of lines.entries()) {
+    if (/^\s*\[/.test(line)) inPackage = /^\s*\[package\]\s*(?:#.*)?$/.test(line)
+    if (!inPackage) continue
+    const match = line.match(/^\s*version\s*=\s*"([^"]+)"/)
+    if (match) {
+      const current = stable(match[1])
+      return {
+        current,
+        replace(next) {
+          lines[i] = line.replace(current, next)
+          return lines.join('\n')
+        }
       }
     }
   }
-
-  if (!oldVersion) {
-    throw new Error(`Cargo package version not found: ${filePath}`)
-  }
-
-  writeFileSync(fullPath, lines.join('\n'), 'utf-8')
-  return { file: filePath, oldVersion, newVersion: versionStr }
+  throw new Error('Missing [package] version in Cargo.toml')
 }
 
-function updateVersion(newVersion) {
-  const version = parseVersion(newVersion)
-  const versionStr = version.toString()
-  const results = []
+function tagExists(root, tag) {
+  const result = spawnSync('git', ['show-ref', '--verify', '--quiet', 'refs/tags/' + tag], {
+    cwd: root
+  })
+  if (result.error) throw result.error
+  if (result.status === 1) return false
+  if (result.status !== 0) throw new Error('Could not check tag ' + tag)
+  return true
+}
 
-  // Update required package files
-  for (const filePath of PACKAGE_JSON_FILES) {
-    const pkg = readPackageJson(filePath)
-    if (!pkg) {
-      throw new Error(`Required file not found: ${filePath}`)
+export function releasePlan(root, bump, exists = tag => tagExists(root, tag)) {
+  const { current } = cargoPackage(root)
+  const next = nextVersion(current, bump)
+  if (exists('v' + next)) throw new Error('Tag v' + next + ' already exists')
+  return { current, next }
+}
+
+export function replaceReadmePin(text, current, next) {
+  const pin = /UNITY_CLI_VERSION=v\d+\.\d+\.\d+(?![\w.+-])/g
+  let matched = false
+  const updated = text.replace(pin, value => {
+    if (value !== 'UNITY_CLI_VERSION=v' + current) return value
+    matched = true
+    return 'UNITY_CLI_VERSION=v' + next
+  })
+  if (!matched) throw new Error('Missing installer pin for v' + current)
+  return updated
+}
+
+export function verifyTag(root, tag) {
+  const { current } = cargoPackage(root)
+  if (tag !== 'v' + current) throw new Error('Expected tag v' + current + ', got ' + tag)
+  for (const file of packages) {
+    if (JSON.parse(read(root, file)).version !== current) {
+      throw new Error(file + ' does not match ' + tag)
     }
-    const oldVersion = pkg.version
-    pkg.version = versionStr
-    writePackageJson(filePath, pkg)
-    results.push({ file: filePath, oldVersion, newVersion: versionStr })
   }
-
-  results.push(updateCargoToml(CARGO_TOML, versionStr))
-
-  return results
+  return current
 }
 
-function main() {
-  const args = process.argv.slice(2)
+function syncManifests(root, next) {
+  const files = packages.map(file => {
+    const pkg = JSON.parse(read(root, file))
+    pkg.version = next
+    return [file, JSON.stringify(pkg, null, 2) + '\n']
+  })
+  files.push(['Cargo.toml', cargoPackage(root).replace(next)])
+  for (const [file, text] of files) writeFileSync(resolve(root, file), text)
+}
 
-  if (args.length === 0) {
-    console.error('Usage: node scripts/release/update-versions.mjs <new-version>')
-    console.error('Example: node scripts/release/update-versions.mjs 4.2.0')
-    process.exit(1)
+function prepare(root, { current, next }) {
+  const pins = readmes.map(file => [file, replaceReadmePin(read(root, file), current, next)])
+  // The previous stable tag may be on main's merge commit, outside develop's ancestry.
+  const notes = execFileSync('git-cliff', ['--tag', 'v' + next, 'v' + current + '..HEAD'], {
+    cwd: root,
+    encoding: 'utf8'
+  }).trim()
+  if (!notes.startsWith('## [' + next + ']')) throw new Error('Missing release notes for ' + next)
+  const changelog = notes + '\n\n' + read(root, 'CHANGELOG.md')
+  syncManifests(root, next)
+  execFileSync('cargo', ['update', '-w'], { cwd: root, stdio: ['ignore', 'pipe', 'inherit'] })
+  for (const [file, text] of pins) writeFileSync(resolve(root, file), text)
+  writeFileSync(resolve(root, 'CHANGELOG.md'), changelog)
+  verifyTag(root, 'v' + next)
+}
+
+function main(root, args) {
+  const [mode, value, flag] = args
+  if (mode === '--check-tag' && args.length === 2) return verifyTag(root, value)
+  if (mode === '--bump' && (args.length === 2 || (args.length === 3 && flag === '--dry-run'))) {
+    const plan = releasePlan(root, value)
+    if (!flag) prepare(root, plan)
+    return plan.next
   }
+  if (args.length === 1) {
+    const next = stable(mode.replace(/^v/, ''))
+    syncManifests(root, next)
+    return next
+  }
+  throw new Error(
+    'Usage: update-versions.mjs --bump patch|minor|major [--dry-run] | --check-tag vX.Y.Z | X.Y.Z'
+  )
+}
 
-  const newVersion = args[0]
-
+if (process.argv[1] && resolve(process.argv[1]) === script) {
   try {
-    const results = updateVersion(newVersion)
-
-    console.log('Version update results:')
-    for (const result of results) {
-      console.log(`  ${result.file}: ${result.oldVersion} -> ${result.newVersion}`)
-    }
-    console.log('\nVersion update completed successfully.')
+    console.log(main(resolve(dirname(script), '../..'), process.argv.slice(2)))
   } catch (error) {
-    console.error(`Error: ${error.message}`)
-    process.exit(1)
+    console.error(error.message)
+    process.exitCode = 1
   }
 }
-
-main()

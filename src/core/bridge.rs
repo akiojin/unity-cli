@@ -10,8 +10,45 @@ pub const BRIDGE_PACKAGE: &str = "com.akiojin.unity-cli-bridge";
 pub const OPENUPM_URL: &str = "https://package.openupm.com";
 pub const OPENUPM_REGISTRY_NAME: &str = "package.openupm.com";
 
+/// Git URL of the bridge package inside this repository. A release-candidate
+/// CLI appends `#v<version>`: OpenUPM only carries stable versions.
+pub const BRIDGE_GIT_URL: &str =
+    "https://github.com/akiojin/unity-cli.git?path=UnityCliBridge/Packages/unity-cli-bridge";
+
+/// The version this binary reports. `release-rc.yml` builds candidates with
+/// `UNITY_CLI_BUILD_VERSION=X.Y.Z-rc.N`; every other build uses `Cargo.toml`.
 pub fn cli_version() -> &'static str {
-    env!("CARGO_PKG_VERSION")
+    match option_env!("UNITY_CLI_BUILD_VERSION") {
+        Some(version) if !version.is_empty() => version,
+        _ => env!("CARGO_PKG_VERSION"),
+    }
+}
+
+/// A semver prerelease such as `0.21.1-rc.5`.
+pub fn is_prerelease(version: &str) -> bool {
+    version.contains('-')
+}
+
+/// The `manifest.json` dependency value that installs the bridge matching a
+/// CLI version: the registry version for a stable CLI, the Git URL at the
+/// CLI's own tag for a prerelease.
+pub fn dependency_spec_for(version: &str) -> String {
+    if is_prerelease(version) {
+        format!("{BRIDGE_GIT_URL}#v{version}")
+    } else {
+        version.to_string()
+    }
+}
+
+/// The version a dependency value written by this CLI stands for: a registry
+/// version, or the tag of the bridge Git URL. `None` for any other source.
+fn spec_version(spec: &str) -> Option<&str> {
+    if is_registry_version(spec) {
+        return Some(spec);
+    }
+    spec.strip_prefix(BRIDGE_GIT_URL)?
+        .strip_prefix("#v")
+        .filter(|version| is_registry_version(version))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -75,9 +112,14 @@ fn read_manifest(root: &Path) -> Result<Value> {
 /// scoped registry. The manifest is written only when its content changes,
 /// so repeated runs leave the file byte-identical.
 pub fn apply(root: &Path, action: BridgeAction, dry_run: bool) -> Result<Value> {
+    apply_for(root, action, dry_run, cli_version())
+}
+
+fn apply_for(root: &Path, action: BridgeAction, dry_run: bool, version: &str) -> Result<Value> {
     let mut manifest = read_manifest(root)?;
     let before = manifest.clone();
-    let target = cli_version();
+    let target = dependency_spec_for(version);
+    let target = target.as_str();
     let embedded = embedded_package_dir(root);
     let mut notes = Vec::new();
 
@@ -90,7 +132,7 @@ pub fn apply(root: &Path, action: BridgeAction, dry_run: bool) -> Result<Value> 
         let current = dependency_spec(&manifest);
         match (action, current.as_deref()) {
             (_, None) => set_dependency(&mut manifest, target)?,
-            (BridgeAction::Upgrade, Some(spec)) if is_registry_version(spec) => {
+            (BridgeAction::Upgrade, Some(spec)) if spec_version(spec).is_some() => {
                 if spec != target {
                     set_dependency(&mut manifest, target)?;
                 }
@@ -99,7 +141,7 @@ pub fn apply(root: &Path, action: BridgeAction, dry_run: bool) -> Result<Value> 
                 "Dependency uses a custom source ({spec}); update it manually to change versions"
             )),
             (BridgeAction::Install, Some(spec)) if spec != target => notes.push(format!(
-                "Bridge {spec} is already declared; run `unity-cli bridge upgrade` to pin {target}"
+                "Bridge {spec} is already declared; run `unity-cli bridge upgrade` to pin {version}"
             )),
             (BridgeAction::Install, Some(_)) => {}
         }
@@ -207,14 +249,15 @@ fn status_from(root: &Path, manifest: &Value, embedded: Option<&Path>) -> Value 
         match declared.as_deref() {
             None => "missing",
             Some(spec) if is_registry_version(spec) => "registry",
+            Some(spec) if spec_version(spec).is_some() => "git",
             Some(_) => "custom",
         }
     };
-    // Prefer the Package Manager resolution; fall back to the declared semver.
+    // Prefer the Package Manager resolution; fall back to the declared version.
     let effective = resolved.clone().or_else(|| {
         declared
             .as_deref()
-            .filter(|spec| is_registry_version(spec))
+            .and_then(spec_version)
             .map(str::to_owned)
     });
     json!({
@@ -367,7 +410,7 @@ fn locked_version(root: &Path) -> Option<String> {
     value
         .pointer(&format!("/dependencies/{BRIDGE_PACKAGE}/version"))?
         .as_str()
-        .filter(|v| is_registry_version(v))
+        .and_then(spec_version)
         .map(str::to_owned)
 }
 
@@ -481,6 +524,91 @@ mod tests {
         assert_eq!(manifest_text(&dir), manifest);
         assert_eq!(report["source"], "custom");
         assert_eq!(report["versionCheck"]["status"], "unknown");
+    }
+
+    const RC: &str = "0.21.1-rc.5";
+    const RC_SPEC: &str = "https://github.com/akiojin/unity-cli.git?path=UnityCliBridge/Packages/unity-cli-bridge#v0.21.1-rc.5";
+
+    fn declared(dir: &TempDir) -> Value {
+        let manifest: Value = serde_json::from_str(&manifest_text(dir)).unwrap();
+        manifest["dependencies"][BRIDGE_PACKAGE].clone()
+    }
+
+    #[test]
+    fn dependency_spec_switches_to_git_tag_only_for_prereleases() {
+        assert!(!is_prerelease("0.21.1"));
+        assert!(is_prerelease(RC));
+        assert_eq!(dependency_spec_for("0.21.1"), "0.21.1");
+        assert_eq!(dependency_spec_for(RC), RC_SPEC);
+        // This test binary is a stable build, so `apply` pins the registry.
+        assert_eq!(dependency_spec_for(cli_version()), cli_version());
+    }
+
+    #[test]
+    fn rc_cli_installs_bridge_from_git_tag_without_registry() {
+        let dir = project(NEW_PROJECT_MANIFEST);
+        let report = apply_for(dir.path(), BridgeAction::Install, false, RC).unwrap();
+
+        let manifest: Value = serde_json::from_str(&manifest_text(&dir)).unwrap();
+        assert_eq!(manifest["dependencies"][BRIDGE_PACKAGE], RC_SPEC);
+        assert!(manifest.get("scopedRegistries").is_none());
+        assert_eq!(report["declared"], RC_SPEC);
+        assert_eq!(report["source"], "git");
+        assert_eq!(report["manifestChanged"], true);
+        // The check itself stays an exact comparison with the declared tag.
+        assert_eq!(report["versionCheck"]["bridgeVersion"], RC);
+
+        let first = manifest_text(&dir);
+        let second = apply_for(dir.path(), BridgeAction::Install, false, RC).unwrap();
+        assert_eq!(manifest_text(&dir), first);
+        assert_eq!(second["manifestChanged"], false);
+    }
+
+    #[test]
+    fn rc_cli_upgrade_replaces_registry_pin_and_older_rc_tag() {
+        let dir = project(&format!(
+            r#"{{"dependencies":{{"{BRIDGE_PACKAGE}":"0.21.0"}}}}"#
+        ));
+        let install = apply_for(dir.path(), BridgeAction::Install, false, RC).unwrap();
+        assert_eq!(install["declared"], "0.21.0");
+        assert!(install["notes"][0].as_str().unwrap().contains(RC));
+
+        apply_for(dir.path(), BridgeAction::Upgrade, false, RC).unwrap();
+        assert_eq!(declared(&dir), RC_SPEC);
+
+        apply_for(dir.path(), BridgeAction::Upgrade, false, "0.21.1-rc.6").unwrap();
+        assert_eq!(declared(&dir), RC_SPEC.replace("rc.5", "rc.6"));
+    }
+
+    #[test]
+    fn stable_cli_upgrade_returns_rc_git_tag_to_registry_pin() {
+        let dir = project(&format!(
+            r#"{{"dependencies":{{"{BRIDGE_PACKAGE}":"{RC_SPEC}"}}}}"#
+        ));
+        let report = apply_for(dir.path(), BridgeAction::Upgrade, false, "0.21.1").unwrap();
+
+        let manifest: Value = serde_json::from_str(&manifest_text(&dir)).unwrap();
+        assert_eq!(manifest["dependencies"][BRIDGE_PACKAGE], "0.21.1");
+        assert_eq!(manifest["scopedRegistries"][0]["url"], OPENUPM_URL);
+        assert_eq!(report["source"], "registry");
+    }
+
+    #[test]
+    fn status_reads_version_from_locked_git_tag() {
+        let dir = project(&format!(
+            r#"{{"dependencies":{{"{BRIDGE_PACKAGE}":"{RC_SPEC}"}}}}"#
+        ));
+        fs::write(
+            dir.path().join("Packages/packages-lock.json"),
+            format!(
+                r#"{{"dependencies":{{"{BRIDGE_PACKAGE}":{{"version":"{RC_SPEC}","source":"git","hash":"abc"}}}}}}"#
+            ),
+        )
+        .unwrap();
+        let report = status(dir.path()).unwrap();
+        assert_eq!(report["source"], "git");
+        assert_eq!(report["resolvedVersion"], RC);
+        assert_eq!(report["versionCheck"]["status"], "mismatch");
     }
 
     #[test]

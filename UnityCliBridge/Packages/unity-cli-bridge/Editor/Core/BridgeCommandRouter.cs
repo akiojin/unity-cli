@@ -19,6 +19,11 @@ namespace UnityCliBridge.Core
         private static DateTime lastEditorStateQueryTime = DateTime.MinValue;
         private static object lastEditorStateData = null;
 
+        static BridgeCommandRouter()
+        {
+            PlayModeHandler.StateChanged += () => lastEditorStateData = null;
+        }
+
         private delegate Task<string> CommandHandler(Command command);
 
         private static readonly IReadOnlyDictionary<string, CommandHandler> Handlers =
@@ -27,6 +32,7 @@ namespace UnityCliBridge.Core
                 ["list_tools"] = command => Success(command, new { tools = CustomToolRegistry.Current.Describe() }),
                 ["build_player"] = command => Task.FromResult(PlayerBuildHandler.Start(command)),
                 ["get_build_status"] = command => Task.FromResult(PlayerBuildHandler.Status(command)),
+                ["cancel_build"] = command => Task.FromResult(PlayerBuildHandler.Cancel(command)),
                 ["ping"] = command => Success(command, new
                 {
                     message = "pong",
@@ -89,6 +95,7 @@ namespace UnityCliBridge.Core
                 ["manage_control_schemes"] = command => Success(command, InputActionsHandler.ManageControlSchemes(command.Parameters)),
                 ["play_game"] = command => Success(command, PlayModeHandler.HandleCommand("play_game", command.Parameters)),
                 ["pause_game"] = command => Success(command, PlayModeHandler.HandleCommand("pause_game", command.Parameters)),
+                ["step_game"] = command => Success(command, PlayModeHandler.HandleCommand("step_game", command.Parameters)),
                 ["stop_game"] = command => Success(command, PlayModeHandler.HandleCommand("stop_game", command.Parameters)),
                 ["get_editor_state"] = HandleGetEditorState,
                 ["find_ui_elements"] = command => Success(command, UIInteractionHandler.FindUIElements(command.Parameters)),
@@ -101,7 +108,7 @@ namespace UnityCliBridge.Core
                 ["input_mouse"] = command => Success(command, InputSystemHandler.SimulateMouseInput(command.Parameters)),
                 ["input_gamepad"] = command => Success(command, InputSystemHandler.SimulateGamepadInput(command.Parameters)),
                 ["input_touch"] = command => Success(command, InputSystemHandler.SimulateTouchInput(command.Parameters)),
-                ["create_input_sequence"] = command => Success(command, InputSystemHandler.CreateInputSequence(command.Parameters)),
+                ["create_input_sequence"] = HandleInputSequence,
                 ["get_current_input_state"] = command => Success(command, InputSystemHandler.GetCurrentInputState(command.Parameters)),
 #endif
                 ["create_animator_controller"] = command => Success(command, AssetManagementHandler.CreateAnimatorController(command.Parameters)),
@@ -226,6 +233,23 @@ namespace UnityCliBridge.Core
             ));
         }
 
+        private static async Task<string> HandleInputSequence(Command command)
+        {
+            try
+            {
+                var result = await InputSystemHandler.CreateInputSequence(command.Parameters);
+                return Response.SuccessResult(command.Id, result);
+            }
+            catch (ArgumentException ex)
+            {
+                return Response.ErrorResult(command.Id, ex.Message, "INVALID_ARGUMENT", null);
+            }
+            catch (InvalidOperationException ex)
+            {
+                return Response.ErrorResult(command.Id, ex.Message, "INPUT_UNAVAILABLE", null);
+            }
+        }
+
         private static Task<string> Success(Command command, object result) =>
             Task.FromResult(Response.SuccessResult(command.Id, result));
 
@@ -282,7 +306,7 @@ namespace UnityCliBridge.Core
                 var assetsPath = Path.Combine(projectRoot, "Assets").Replace('\\', '/');
                 var packagesPath = Path.Combine(projectRoot, "Packages").Replace('\\', '/');
                 var workspaceRoot = ResolveWorkspaceRoot(projectRoot);
-                var codeIndexRoot = Path.Combine(workspaceRoot, ".unity", "cache", "code-index").Replace('\\', '/');
+                var codeIndexRoot = Path.Combine(workspaceRoot, ".unity", "cache", "unity-cli").Replace('\\', '/');
                 var info = new
                 {
                     projectRoot,

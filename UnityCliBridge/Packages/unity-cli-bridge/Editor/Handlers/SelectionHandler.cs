@@ -63,7 +63,7 @@ namespace UnityCliBridge.Handlers
                     {
                         selection.Add(new
                         {
-                            path = GetGameObjectPath(go),
+                            path = GameObjectHandler.GetGameObjectPath(go),
                             name = go.name
                         });
                     }
@@ -101,7 +101,7 @@ namespace UnityCliBridge.Handlers
 
                 foreach (var path in objectPaths)
                 {
-                    var go = GameObject.Find(path.TrimStart('/'));
+                    var go = GameObjectHandler.FindGameObjectByPath(path);
                     if (go != null)
                     {
                         selectedObjects.Add(go);
@@ -125,7 +125,7 @@ namespace UnityCliBridge.Handlers
                     { "success", true },
                     { "action", "set" },
                     { "selection", selectedObjects.Select(go => new {
-                        path = GetGameObjectPath(go),
+                        path = GameObjectHandler.GetGameObjectPath(go),
                         name = go.name
                     }).ToList() },
                     { "count", selectedObjects.Count }
@@ -267,7 +267,7 @@ namespace UnityCliBridge.Handlers
 
             var result = new Dictionary<string, object>
             {
-                { "path", GetGameObjectPath(go) },
+                { "path", GameObjectHandler.GetGameObjectPath(go) },
                 { "name", go.name },
                 { "instanceId", UnityCliBridge.Helpers.ObjectIdentity.GetInstanceId(go) },
                 { "tag", go.tag },
@@ -304,7 +304,7 @@ namespace UnityCliBridge.Handlers
             // Parent information
             if (go.transform.parent != null)
             {
-                result["parentPath"] = GetGameObjectPath(go.transform.parent.gameObject);
+                result["parentPath"] = GameObjectHandler.GetGameObjectPath(go.transform.parent.gameObject);
             }
             else
             {
@@ -312,25 +312,6 @@ namespace UnityCliBridge.Handlers
             }
 
             return result;
-        }
-
-        /// <summary>
-        /// Get the full path of a GameObject in the hierarchy
-        /// </summary>
-        private static string GetGameObjectPath(GameObject go)
-        {
-            if (go == null) return "";
-
-            string path = go.name;
-            Transform parent = go.transform.parent;
-
-            while (parent != null)
-            {
-                path = parent.name + "/" + path;
-                parent = parent.parent;
-            }
-
-            return "/" + path;
         }
     }
 }

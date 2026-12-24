@@ -1,7 +1,7 @@
 //! Resolve credentials separately from discovery output so tokens never appear
 //! in instance listings, target errors, or Debug/Serialize implementations.
 use anyhow::{Context, Result};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::config::RuntimeConfig;
 use crate::core::editor_discovery;
@@ -16,22 +16,67 @@ pub(crate) fn warn_unauthenticated() {
     }
 }
 
-pub(crate) fn read_token(path: &Path) -> Result<Option<String>> {
+pub(crate) enum TokenFile {
+    Explicit(PathBuf),
+    Editor {
+        path: PathBuf,
+        pid: u32,
+        host: String,
+        port: u16,
+    },
+}
+
+impl TokenFile {
+    pub(crate) fn reload(&self) -> Result<Option<String>> {
+        match self {
+            Self::Explicit(path) => read_token(path),
+            Self::Editor {
+                path,
+                pid,
+                host,
+                port,
+            } => {
+                let value = read_lockfile(path)?;
+                // The same PID file may now advertise a different endpoint.
+                if value["pid"] != *pid || value["host"] != host.as_str() || value["port"] != *port
+                {
+                    return Ok(None);
+                }
+                Ok(token_from(&value))
+            }
+        }
+    }
+}
+
+fn read_lockfile(path: &Path) -> Result<serde_json::Value> {
     // Do not attach the file contents to any error or diagnostic.
     let bytes = std::fs::read(path).context("Unable to read Editor authentication file")?;
-    let value: serde_json::Value =
-        serde_json::from_slice(&bytes).context("Editor authentication file is not valid JSON")?;
-    Ok(value
+    serde_json::from_slice(&bytes).context("Editor authentication file is not valid JSON")
+}
+
+pub(crate) fn read_token(path: &Path) -> Result<Option<String>> {
+    Ok(token_from(&read_lockfile(path)?))
+}
+
+fn token_from(value: &serde_json::Value) -> Option<String> {
+    value
         .get("authToken")
         .and_then(|value| value.as_str())
         .filter(|token| !token.is_empty())
-        .map(str::to_owned))
+        .map(str::to_owned)
 }
 
 pub(crate) fn token_for(config: &RuntimeConfig) -> Result<Option<String>> {
     if let Some(path) = std::env::var_os("UNITY_CLI_AUTH_TOKEN_FILE") {
         return read_token(Path::new(&path));
     }
+    Ok(discover_token(config)?.0)
+}
+
+/// Only Editor credentials can rotate during a Domain Reload.
+pub(crate) fn discover_token(
+    config: &RuntimeConfig,
+) -> Result<(Option<String>, Option<TokenFile>)> {
     let host = if config.host == "localhost" {
         "127.0.0.1"
     } else {
@@ -45,11 +90,30 @@ pub(crate) fn token_for(config: &RuntimeConfig) -> Result<Option<String>> {
         })
         .collect();
     if matches.len() == 1 {
-        return read_token(&matches[0].lockfile);
+        let editor = matches[0];
+        let source = TokenFile::Editor {
+            path: editor.lockfile.clone(),
+            pid: editor.lock.pid,
+            host: editor.lock.host.clone(),
+            port: editor.lock.port,
+        };
+        return Ok((source.reload()?, Some(source)));
+    }
+    // Issue #577: a Player endpoint carries its token in its own lockfile
+    // (`~/.unity-cli/players/`), with the same endpoint-scoped rule.
+    let players = crate::core::player_discovery::discover_players();
+    let player_matches: Vec<_> = players
+        .iter()
+        .filter(|player| {
+            player.is_live() && player.lock.port == config.port && player.lock.host == host
+        })
+        .collect();
+    if player_matches.len() == 1 {
+        return Ok((read_token(&player_matches[0].lockfile)?, None));
     }
     // The Bridge rejects a missing credential. Keeping this on the wire also
     // preserves its structured UNAUTHORIZED response and the opt-out handshake.
-    Ok(None)
+    Ok((None, None))
 }
 
 #[cfg(test)]
@@ -125,6 +189,8 @@ mod tests {
         config.port = 6541;
         assert!(token_for(&config).unwrap().is_none());
         config.port = 6540;
+        let (_, source) = discover_token(&config).unwrap();
+        let source = source.unwrap();
         assert_eq!(
             token_for(&config).unwrap().as_deref(),
             Some("private-secret")
@@ -141,6 +207,10 @@ mod tests {
         std::fs::write(directory.join("duplicate.json"), value.to_string()).unwrap();
         assert!(token_for(&config).unwrap().is_none());
         std::fs::remove_file(directory.join("duplicate.json")).unwrap();
+        value["port"] = serde_json::json!(6541);
+        std::fs::write(&file, value.to_string()).unwrap();
+        assert!(source.reload().unwrap().is_none());
+        value["port"] = serde_json::json!(6540);
         value["pid"] = serde_json::json!(0);
         std::fs::write(&file, value.to_string()).unwrap();
         assert!(token_for(&config).unwrap().is_none());

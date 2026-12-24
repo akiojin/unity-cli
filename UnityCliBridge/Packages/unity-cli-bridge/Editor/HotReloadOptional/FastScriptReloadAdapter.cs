@@ -347,7 +347,9 @@ namespace UnityCliBridge.HotReload
                 EditorApplication.playModeStateChanged += stopped;
                 EditorApplication.isPlaying = false;
             }
-            else EditorApplication.delayCall += () => request();
+            // Not delayCall: a background Editor does not pump it, and recovery
+            // must not wait for the Editor window to be focused.
+            else UnityCliBridge.Helpers.EditorUpdateScheduler.OnNextUpdate(request);
         }
 
         static void CaptureCompilation()

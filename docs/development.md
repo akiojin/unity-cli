@@ -10,7 +10,7 @@ This document covers internal development workflow for `unity-cli`.
 - Unity bridge package: `UnityCliBridge/Packages/unity-cli-bridge`
 - Unity test project: `UnityCliBridge`
 - C# LSP: `lsp/`
-- Spec workflow: GitHub Issue-first (`gwt-spec`) only
+- Follow the [development principles](../specs/core/constitution.md). Change [migrated specifications](../specs/README.md) by PR. Use `gwt-spec` Issues for areas awaiting migration.
 
 ## Prerequisites
 
@@ -74,6 +74,7 @@ Unity setting path: `Edit -> Project Settings -> Unity CLI Bridge`
 
 - `Host`: bind/listen host
 - `Port`: TCP port (must match `UNITY_CLI_PORT`)
+- `Log connections`: log client connections to the Console (off by default)
 - `Apply & Restart`: restarts Unity listener
 
 For Docker, WSL2, and multi-instance examples, see
@@ -150,7 +151,7 @@ Tool catalog sources:
 
 - Rust catalog: `src/tooling/tool_catalog.rs`
 - Local tool implementation: `src/tooling/local_tools.rs`
-- Snapshot list: `docs/tools.md` (`Tool Catalog`)
+- [Tool specifications](../specs/README.md#tool-catalog)
 
 ## Local Commands
 
@@ -172,6 +173,13 @@ unity -batchmode -nographics -projectPath UnityCliBridge -runTests -testPlatform
 ./scripts/switch-unity-manifest.sh 2022
 unity -batchmode -nographics -projectPath UnityCliBridge -runTests -testPlatform editmode -testResults test-results/editmode-unity2022.xml
 ```
+
+The Player runtime bridge tests (`UnityCliBridge.RuntimeBridge.Tests`, under
+`Tests/Editor/RuntimeBridge/`) compile only when the project defines
+`UNITY_CLI_RUNTIME` for the active build target, the same constraint as the
+`UnityCliBridge.RuntimeBridge` assembly they test. Without the define they are
+absent rather than skipped, so run them in a project that sets it:
+`-testFilter UnityCliBridge.Tests.RuntimeBridge`.
 
 Rust coverage gate is enforced at repository level (all Rust targets, line >= 90%).
 
@@ -285,6 +293,15 @@ Unity E2E is not executed in CI. Use it only for local validation against a runn
 2. Ensure the Unity CLI Bridge package is loaded.
 3. Confirm the listener is active on `UNITY_CLI_HOST` / `UNITY_CLI_PORT` (default `127.0.0.1:6400`).
 
+Input simulation needs the player loop to run. In dynamic update mode a simulated
+keyboard, mouse or gamepad change is applied in the player's next input update, so
+when the game stops updating the change never arrives and the E2E waits until it
+times out. `UnityCliBridge` has **Run In Background** enabled (Player Settings >
+Resolution and Presentation), which keeps Play Mode running while the Editor is
+not the foreground window. In another project, enable it before entering Play Mode
+or keep the Editor focused: turning it on during a Play session did not restart
+the loop in the report on Issue #570.
+
 ### Execution
 
 ```bash
@@ -326,6 +343,17 @@ scripts/e2e-reference-resolution.sh --port 6400 --project-root UnityCliBridge
 # Player build: relevant EditMode tests, real build/report, polling, failures,
 # restart recovery, and headless launch (isolated project copy on macOS)
 python3 scripts/e2e-player-build.py --launch --editmode
+
+# Runtime bridge only in Development Builds (#581): builds release / dev / no-define
+# Players per Editor and backend (Mono, IL2CPP), scans the shipped files and the
+# IL2CPP C++ for bridge and stamp markers, and with --run starts each Player.
+python3 scripts/e2e-runtime-strip.py --editor "<Hub Editor dir>" --work <scratch dir>   --run --cli target/release/unity-cli
+
+# CLI settings kept in EditorPrefs (auto-update on/off): a real Editor stores the
+# value, a real unity-cli reads it with and without the Editor running, the env
+# override wins, and the update check is really skipped. Restores the original value.
+python3 scripts/e2e-cli-settings.py --unity "<Unity executable>" --project <project> \
+  --cli target/debug/unity-cli --out <scratch dir>
 
 # unityd reconnect after Editor restart (#384; defaults: 6000.3.25f1, port 6471, 5 cycles)
 # Kill -> restart on the same port -> ping -> reads -> create_gameobject; the mutating
@@ -634,6 +662,7 @@ CI is defined in `.github/workflows/lint.yml`, `.github/workflows/test.yml`, `.g
 | Job                            | Trigger                 | Description                                                                           |
 | ------------------------------ | ----------------------- | ------------------------------------------------------------------------------------- |
 | Skill Contract Lint (required) | push / PR               | `cargo run -- skills lint --severity error` (Skill Contract v1; SPEC #160)            |
+| Dependency Policy              | push / PR               | `cargo deny check` (licenses, advisories, duplicates, sources; policy: `deny.toml`)   |
 | Rust Tests (required)          | push / PR               | `cargo test`                                                                          |
 | LSP Tests (required)           | push / PR               | `dotnet test lsp/Server.Tests.csproj`                                                 |
 | LSP Performance (required)     | push / PR               | `scripts/lsp-perf-check.sh` (full cases + history artifact)                           |
@@ -645,9 +674,7 @@ Skill Contract Check, Rust Tests, LSP Tests, LSP Performance, and CLI Latency ar
 
 ## Capability Catalog
 
-The full current capability list (typed command groups + Unity Tool APIs) is maintained in `docs/tools.md` under:
-
-- `Tool Catalog`
+See the [command guide](../README.md#tool-guide) and [tool specifications](../specs/README.md#tool-catalog).
 
 Regenerate command examples:
 
@@ -669,6 +696,8 @@ Percentiles use the nearest rank; failed operations never count as fast samples.
 | CLI Latency (required) | Linux CI, deterministic loopback TCP Bridge | 50 after 3 warmups                                      | `cli-latency` artifact: normal and injected-delay JSON |
 | Editor `perf` suite    | macOS GUI, 6000.3.25f1 and 2022.3.62f3      | 30 after 3 complete warmup cycles, each focus condition | `matrix.json`, `perf.json`, `perf.log`                 |
 | `editor_eval`          | macOS GUI, Editor frontmost                 | 100 after 3 warmups                                     | `bench-eval.py --budget editor_eval` JSON              |
+| Editor `perf` suite    | Windows 11 GUI, 6000.3.30f1 and 6000.6.12f1 | 30 after 3 complete warmup cycles, each focus condition | `matrix.json`, `perf.json`, `perf.log`                 |
+| `editor_eval`          | Windows 11 GUI, Editor foreground           | 100 after 3 warmups                                     | `bench-eval.py --budget editor_eval_windows` JSON      |
 
 CI measures startup, tool list, and ping/state/batch-of-five over both direct TCP
 and a warm unityd connection. Direct mode exercises the existing daemon-unavailable
@@ -714,6 +743,46 @@ The original failing verification is preserved; the baseline JSON records the
 observations and calibration rationale. Frontmost and all p95 budgets are unchanged.
 This leaves initial host variance headroom while the separate history gate still rejects p50 degradation
 greater than 20%. Existing `editor_eval` and mock CLI budgets are unchanged.
+
+### Windows
+
+The same suite runs on Windows 11 (v0.20.0 release decision). The operations,
+sample counts, discard rules, history rule and 20% threshold are identical;
+only these macOS-specific parts differ:
+
+| Part                 | macOS                                | Windows                                                     |
+| -------------------- | ------------------------------------ | ----------------------------------------------------------- |
+| Frontmost PID        | `lsappinfo front`                    | owner of `GetForegroundWindow()`                            |
+| Bring Editor forward | System Events `set frontmost`        | `SetForegroundWindow` on the Editor main window             |
+| Background condition | Finder is frontmost                  | the Explorer desktop (`GetShellWindow()`) is the foreground |
+| Listener PID         | `lsof`                               | `netstat -ano`                                              |
+| `os` in conditions   | product version (`26.5`)             | build (`10.0.26300`)                                        |
+| Budget keys          | `editor_<focus>_<op>`, `editor_eval` | `editor_windows_<focus>_<op>`, `editor_eval_windows`        |
+
+Windows refuses a foreground change requested by a process that did not receive
+the last input, so the first activation may send one synthetic Alt tap before
+`SetForegroundWindow`. It happens outside every timed interval. The run needs an
+unlocked interactive desktop (a connected console or RDP session); without one no
+foreground window exists, every cycle is discarded and the run fails. In the
+background condition the Editor window stays visible but is not the foreground window.
+
+macOS budgets are never applied to a Windows run and the reverse. The Windows
+budgets come from one complete calibration run of the release candidate on both
+Editors ([`perf-baseline-0.20.0-windows.json`](verification/perf-baseline-0.20.0-windows.json)),
+with the Issue #394 formula above: the larger measurement across the two Editors,
+p50 x 1.5 (background: at least the calibration p95), p95 x 2, rounded up to 5 ms.
+`two_phase_p50` declarations for Windows carry an `os` condition; none is declared
+until history shows both phases for an unchanged binary. History rows are partitioned
+by host and OS, so Windows runs build their own five-run relative baseline.
+
+```bash
+cargo build --release --bin unity-cli
+UNITY_CLI_PERF_REGRESSION_PERCENT=20 python scripts/e2e-matrix.py --suites perf --perf-focus both \
+  --unity-cli "$PWD/target/release/unity-cli.exe" \
+  --editor "C:/Program Files/Unity/Hub/Editor/6000.3.30f1/Editor/Unity.exe" \
+  --editor "C:/Program Files/Unity/Hub/Editor/6000.6.12f1/Editor/Unity.exe" \
+  --output <new evidence directory>
+```
 
 ### Run
 
@@ -867,7 +936,7 @@ Current thresholds:
 
 ## Release Flow
 
-1. Run `./scripts/publish.sh <major|minor|patch>`
+1. Dispatch Version Release with `bump` and `perf_gate` after the performance matrix passes
 2. Confirm the new `vX.Y.Z` tag was pushed
 3. Verify `.github/workflows/release.yml` uploaded the release binaries
 4. Verify the crate is available on crates.io
@@ -876,15 +945,15 @@ Detailed steps: `RELEASE.md`.
 
 ## Documentation Consistency Checks
 
-Periodically verify that docs and issue-first workflow references match the current implementation.
+Periodically verify that documentation and specification references match the current implementation.
 
 ### Check Targets
 
 | Directory / File                                        | Contents                           |
 | ------------------------------------------------------- | ---------------------------------- |
-| `docs/architecture.md`                                  | Architecture overview              |
+| `specs/core/architecture.md`                            | Architecture overview              |
 | `docs/migration-notes.md`                               | Migration and deprecation notes    |
-| `docs/`                                                 | Development guide and constitution |
+| `specs/core/constitution.md`                            | Development principles             |
 | `README.md`                                             | Project overview                   |
 | `UnityCliBridge/Packages/unity-cli-bridge/README.md`    | UPM package docs (EN)              |
 | `UnityCliBridge/Packages/unity-cli-bridge/README.ja.md` | UPM package docs (JA)              |
@@ -906,7 +975,7 @@ Periodically verify that docs and issue-first workflow references match the curr
    grep -oE 'UNITY_CLI_[A-Z_]+' docs/development.md | sort -u
    ```
 
-3. **Source file structure**: Verify `docs/architecture.md` file list matches actual sources.
+3. **Source file structure**: Verify `specs/core/architecture.md` file list matches actual sources.
 
    ```bash
    ls src/*.rs
@@ -936,7 +1005,7 @@ The Unity-side codebase uses `unity-mcp-server` as its base copy. Differences ar
 - Unity連携パッケージ: `UnityCliBridge/Packages/unity-cli-bridge`
 - Unityテストプロジェクト: `UnityCliBridge`
 - C# LSP: `lsp/`
-- Specワークフロー: GitHub Issue-first（`gwt-spec`）のみ
+- [開発憲章](../specs/core/constitution.md) に従い、[移行済みの仕様](../specs/README.md) は PR で変更する。未移行領域では `gwt-spec` Issue を使う。
 
 ## 前提条件
 
@@ -1000,6 +1069,7 @@ Unity 側設定: `Edit -> Project Settings -> Unity CLI Bridge`
 
 - `Host`: 待受ホスト
 - `Port`: TCP ポート（`UNITY_CLI_PORT` と一致させる）
+- `Log connections`: クライアントの接続と切断を Console に記録（既定はオフ）
 - `Apply & Restart`: Unity 側リスナー再起動
 
 Docker、WSL2、複数インスタンスの設定例は
@@ -1075,7 +1145,7 @@ unity-cli tool call find_refs --json '{"name":"MyClass","pageSize":20}'
 
 - Rustツールカタログ: `src/tooling/tool_catalog.rs`
 - ローカルツール実装: `src/tooling/local_tools.rs`
-- スナップショット一覧: `docs/tools.md`（`Tool Catalog`）
+- [ツール仕様一覧](../specs/README.md#tool-catalog)
 
 ## ローカル実行コマンド
 
@@ -1095,6 +1165,13 @@ unity -batchmode -nographics -projectPath UnityCliBridge -runTests -testPlatform
 ./scripts/switch-unity-manifest.sh 2022
 unity -batchmode -nographics -projectPath UnityCliBridge -runTests -testPlatform editmode -testResults test-results/editmode-unity2022.xml
 ```
+
+Player ランタイムブリッジのテスト（`Tests/Editor/RuntimeBridge/` の
+`UnityCliBridge.RuntimeBridge.Tests`）は、対象の `UnityCliBridge.RuntimeBridge`
+アセンブリと同じく、アクティブなビルドターゲットに `UNITY_CLI_RUNTIME` を定義した
+プロジェクトでだけコンパイルされます。定義が無い場合はスキップではなく存在しない扱いに
+なるため、定義済みのプロジェクトで `-testFilter UnityCliBridge.Tests.RuntimeBridge` を
+指定して実行します。
 
 ### プッシュ前フック
 
@@ -1129,6 +1206,14 @@ Unity ログ・CLI 応答・集計 `summary.json` は出力された一時ディ
 1. `UnityCliBridge` プロジェクトを Unity Editor で開く
 2. Unity CLI Bridge パッケージが読み込まれていることを確認する
 3. `UNITY_CLI_HOST` / `UNITY_CLI_PORT` の listener が起動していることを確認する
+
+入力シミュレーションはプレイヤーループが動いていることを前提にします。動的更新モードでは、
+シミュレートしたキーボード・マウス・ゲームパッドの変更をプレイヤーの次の入力更新で
+適用するため、ゲームの更新が止まると変更が届かず、E2E はタイムアウトまで待ちます。
+`UnityCliBridge` は **Run In Background**（Player Settings > Resolution and Presentation）を
+有効にしてあり、Editor が前面でなくても Play Mode が進みます。別のプロジェクトでは、
+Play Mode に入る前に有効にするか、Editor を前面にしてください。Issue #570 の報告では、
+Play 中に有効化してもループは再開しませんでした。
 
 ### 実行
 
@@ -1299,6 +1384,7 @@ CI は `.github/workflows/lint.yml` / `.github/workflows/test.yml` / `.github/wo
 | ジョブ                         | トリガー                | 内容                                                                                   |
 | ------------------------------ | ----------------------- | -------------------------------------------------------------------------------------- |
 | Skill Contract Lint (required) | push / PR               | `cargo run -- skills lint --severity error` (Skill Contract v1; SPEC #160)             |
+| Dependency Policy              | push / PR               | `cargo deny check`（ライセンス・脆弱性・重複・取得元、方針は `deny.toml`）             |
 | Rust Tests (required)          | push / PR               | `cargo test`                                                                           |
 | LSP Tests (required)           | push / PR               | `dotnet test lsp/Server.Tests.csproj`                                                  |
 | LSP Performance (required)     | push / PR               | `scripts/lsp-perf-check.sh`（全ケース実行 + 履歴artifact）                             |
@@ -1310,9 +1396,7 @@ Skill Contract Check / Rust Tests / LSP Tests / LSP Performance / CLI Latency �
 
 ## 機能カタログ
 
-最新の全機能一覧（typed コマンド群 + Unity Tool API 一覧）は `docs/tools.md` の以下を正本とします。
-
-- `Tool Catalog`
+[コマンドガイド](../README.md#tool-guide)と[ツール仕様一覧](../specs/README.md#tool-catalog)を参照。
 
 再生成コマンド例:
 
@@ -1469,7 +1553,7 @@ cargo run -- skills lint --severity error
 
 ## リリースフロー
 
-1. `./scripts/publish.sh <major|minor|patch>` を実行
+1. 性能ゲートの合格後に `bump` と `perf_gate` を指定して Version Release を実行
 2. 新しい `vX.Y.Z` タグが push されたことを確認
 3. `.github/workflows/release.yml` でバイナリが公開されたことを確認
 4. crates.io で crate が公開されたことを確認
@@ -1478,15 +1562,15 @@ cargo run -- skills lint --severity error
 
 ## ドキュメント整合チェック
 
-ドキュメントと Issue-first 運用が現行の実装と矛盾していないことを定期的に確認します。
+ドキュメントと仕様への参照が現行の実装と矛盾していないことを定期的に確認します。
 
 ### チェック対象
 
 | ディレクトリ / ファイル                                 | 内容                                 |
 | ------------------------------------------------------- | ------------------------------------ |
-| `docs/architecture.md`                                  | アーキテクチャ概要                   |
+| `specs/core/architecture.md`                            | アーキテクチャ概要                   |
 | `docs/migration-notes.md`                               | 移行と廃止の記録                     |
-| `docs/`                                                 | 開発ガイドと憲章                     |
+| `specs/core/constitution.md`                            | 開発憲章                             |
 | `README.md`                                             | プロジェクト概要                     |
 | `UnityCliBridge/Packages/unity-cli-bridge/README.md`    | UPM パッケージドキュメント（英語）   |
 | `UnityCliBridge/Packages/unity-cli-bridge/README.ja.md` | UPM パッケージドキュメント（日本語） |
@@ -1506,7 +1590,7 @@ cargo run -- skills lint --severity error
    grep -oE 'UNITY_CLI_[A-Z_]+' docs/development.md | sort -u
    ```
 
-3. **ソースファイル構成の確認**: `docs/architecture.md` のソースファイル一覧と実際のファイルを比較します。
+3. **ソースファイル構成の確認**: `specs/core/architecture.md` のソースファイル一覧と実際のファイルを比較します。
 
    ```bash
    ls src/*.rs

@@ -31,6 +31,13 @@ namespace UnityCliBridge.Handlers
             {
                 switch (action.ToLower())
                 {
+                    case "import":
+                    case "list_cached":
+                    case "import_cached":
+                    case "import_status":
+                    case "open_asset_store":
+                    case "wait_download":
+                        return UnityPackageHandler.HandleCommand(action.ToLowerInvariant(), parameters);
                     case "search":
                         return SearchPackages(parameters);
                     case "list":

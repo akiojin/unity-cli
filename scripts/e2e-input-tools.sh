@@ -143,7 +143,31 @@ status_value() {
   local key="$1"
   local text
   text="$(status_text)"
-  awk -F= -v key="${key}" '$1 == key { print substr($0, length(key) + 2) }' <<<"${text}" | tail -n 1
+  # The harness status uses CRLF line endings; a trailing CR breaks integer comparisons.
+  awk -F= -v key="${key}" '$1 == key { print substr($0, length(key) + 2) }' <<<"${text}" | tr -d '\r' | tail -n 1
+}
+
+# Wait until a harness counter (polled in MonoBehaviour.Update) reaches exactly the expected value.
+assert_status_count() {
+  local key="$1"
+  local expected="$2"
+  local description="$3"
+  local actual=""
+  local i
+
+  printf "  %-55s " "assert: ${description}"
+  for ((i=0; i<25; i++)); do
+    actual="$(status_value "${key}")"
+    if [[ "${actual}" == "${expected}" ]]; then
+      echo "PASS"
+      return 0
+    fi
+    sleep 0.2
+  done
+
+  echo "FAIL"
+  echo "${key}: expected ${expected}, got '${actual}'" >&2
+  exit 1
 }
 
 wait_for_condition() {
@@ -224,10 +248,15 @@ echo "--- Keyboard ---" | tee -a "${LOG}"
 run_tool "input_keyboard" '{"action":"press","key":"space"}'
 state="$(invoke_tool get_current_input_state '{}')"
 assert_json "${state}" '.keyboard.pressedKeys | index("space") != null' "keyboard press reflected in current state"
+# Game code polling wasPressedThisFrame / wasReleasedThisFrame in Update() must see each edge once (#570).
+assert_status_count "KeyboardPresses" 1 "keyboard press polled once by game code"
+assert_status_count "KeyboardReleases" 0 "keyboard release not polled before release"
 
 run_tool "input_keyboard" '{"action":"release","key":"space"}'
+assert_status_count "KeyboardReleases" 1 "keyboard release polled once by game code"
 state="$(invoke_tool get_current_input_state '{}')"
 assert_json "${state}" '.keyboard.pressedKeys | index("space") == null' "keyboard release reflected in current state"
+assert_status_count "KeyboardPresses" 1 "keyboard press still polled once"
 
 run_tool "input_keyboard" '{"action":"type","text":"Hi"}'
 wait_for_condition \
@@ -241,6 +270,13 @@ wait_for_condition \
   "state=\"\$(invoke_tool get_current_input_state '{}')\" && jq -e '.mouse != null and (.activeDevices | index(\"mouse\") != null) and (.mouse.deviceCount >= 1)' >/dev/null <<<\"\${state}\""
 
 run_tool "input_mouse" '{"action":"click","button":"left","clickCount":1}'
+assert_status_count "MousePolledPresses" 1 "mouse click press polled once by game code"
+assert_status_count "MousePolledReleases" 1 "mouse click release polled once by game code"
+
+run_tool "input_mouse" '{"action":"button","button":"left","buttonAction":"press"}'
+assert_status_count "MousePolledPresses" 2 "mouse button press polled once by game code"
+run_tool "input_mouse" '{"action":"button","button":"left","buttonAction":"release"}'
+assert_status_count "MousePolledReleases" 2 "mouse button release polled once by game code"
 
 run_tool "input_mouse" '{"action":"button","button":"left","buttonAction":"press","holdSeconds":0.1}'
 sleep 0.15
@@ -251,6 +287,13 @@ wait_for_condition \
 run_tool "input_mouse" '{"action":"scroll","deltaX":0,"deltaY":10}'
 
 echo "--- Gamepad ---" | tee -a "${LOG}"
+run_tool "input_gamepad" '{"action":"button","button":"a","buttonAction":"press"}'
+assert_status_count "GamepadPolledPresses" 1 "gamepad button press polled once by game code"
+run_tool "input_gamepad" '{"action":"button","button":"a","buttonAction":"release"}'
+assert_status_count "GamepadPolledReleases" 1 "gamepad button release polled once by game code"
+
+# The harness also polls the handler from Update(), so a release scheduled by holdSeconds
+# may be applied inside the player loop; its edge is covered by InputPollingEdgePlayModeTests.
 run_tool "input_gamepad" '{"action":"button","button":"a","buttonAction":"press","holdSeconds":0.1}'
 sleep 0.15
 wait_for_condition \

@@ -8,13 +8,14 @@ use tracing_subscriber::EnvFilter;
 use super::output::{self, FailureKind};
 use crate::cli::{
     BridgeCommand, Cli, CliCommand, Command, DoctorArgs, EditorCommand, EvalMode, InstancesCommand,
-    LspCommand, LspdCommand, OutputFormat, RawArgs, ReferenceCommand, SceneCommand, SkillFormat,
-    SkillSeverity, SkillsCommand, SystemCommand, ToolCommand, UnitydCommand,
+    LspCommand, LspdCommand, OutputFormat, PackageCommand, RawArgs, ReferenceCommand, SceneCommand,
+    SkillFormat, SkillSeverity, SkillsCommand, SystemCommand, ToolCommand, UnitydCommand,
 };
 use crate::config::{RuntimeConfig, RuntimeOverrides};
 use crate::core::command_stats::{self, CliCommandTiming};
 use crate::core::contracts::BatchItem;
 use crate::core::editor_discovery::TargetError;
+use crate::core::endpoint::EndpointKind;
 use crate::instances::{list_instances, set_active_instance};
 use crate::tool_catalog::{get_tool_spec, is_known_tool};
 use crate::tool_index::{filter_tools, ToolListFilter};
@@ -104,6 +105,29 @@ async fn run_command(cli: Cli) -> Result<()> {
 async fn run_command_named(cli: Cli, command: &str) -> Result<()> {
     let print_value = |value: &Value, format| output::print_result(command, value, format);
     init_tracing(cli.verbose)?;
+    if (cli.device_package.is_some() || cli.device_port.is_some())
+        && (cli.device_package.is_none()
+            || cli.device_port.is_none()
+            || !automatic_device(&cli)
+            || !matches!(
+                cli.command,
+                Command::System { .. }
+                    | Command::Tool { .. }
+                    | Command::Raw(_)
+                    | Command::Batch { .. }
+            ))
+    {
+        return Err(anyhow::anyhow!("Use --device-package and --device-port together for Android USB with --target device and no direct endpoint").context(FailureKind::Usage));
+    }
+    if cli.device.is_some()
+        && cli
+            .target
+            .is_some_and(|t| t != crate::cli::TargetKind::Device)
+    {
+        return Err(
+            anyhow::anyhow!("--device requires --target device").context(FailureKind::Usage)
+        );
+    }
 
     // `--project-path` and UNITY_PROJECT_ROOT are the same setting; local
     // tools (script read/search, index) read the project root from the env.
@@ -139,6 +163,49 @@ async fn run_command_named(cli: Cli, command: &str) -> Result<()> {
     match &cli.command {
         Command::Mcp { .. } => unreachable!("MCP handled before self-update"),
         Command::Test(args) => return super::test_runner::run(&cli, args).await,
+        Command::Package { command } => {
+            let mut params = match command {
+                PackageCommand::Import { path } => json!({"action":"import", "path":path}),
+                PackageCommand::CacheList { cache_path } => {
+                    json!({"action":"list_cached", "cachePath":cache_path})
+                }
+                PackageCommand::CacheImport {
+                    name_or_id,
+                    cache_path,
+                } => {
+                    json!({"action":"import_cached", "nameOrId":name_or_id, "cachePath":cache_path})
+                }
+                PackageCommand::ImportStatus { request_id } => {
+                    json!({"action":"import_status", "requestId":request_id})
+                }
+                PackageCommand::AssetStoreOpen {
+                    name_or_id,
+                    cache_path,
+                } => {
+                    json!({"action":"open_asset_store", "nameOrId":name_or_id, "cachePath":cache_path})
+                }
+                PackageCommand::AssetStoreWait(args) | PackageCommand::AssetStoreImport(args) => {
+                    let action = if matches!(command, PackageCommand::AssetStoreImport(_)) {
+                        "acquire"
+                    } else {
+                        "wait_download"
+                    };
+                    json!({"action":action, "nameOrId":args.name_or_id,
+                        "cachePath":args.cache_path, "downloadTimeoutMs":args.download_timeout_ms})
+                }
+            };
+            if params["cachePath"].is_null() {
+                params.as_object_mut().unwrap().remove("cachePath");
+            }
+            if params["nameOrId"].is_null() {
+                params.as_object_mut().unwrap().remove("nameOrId");
+            }
+            if super::package::is_import(&params) || super::package::is_download_flow(&params) {
+                params["timeoutMs"] = json!(cli.timeout_ms.unwrap_or(180_000));
+            }
+            let value = execute_tool(&cli, "package_manager", params).await?;
+            print_value(&value, cli.output)?;
+        }
         Command::Editor { command } => {
             let (tool, params) = match command {
                 EditorCommand::Eval {
@@ -206,6 +273,7 @@ async fn run_command_named(cli: Cli, command: &str) -> Result<()> {
                     json!({
                         "name": tool.name,
                         "description": summaries.iter().find(|entry| entry.name == tool.name)
+                            .filter(|_| tool.target != Some(EndpointKind::Player))
                             .map(|entry| entry.description).unwrap_or(&tool.description)
                     })
                 };
@@ -236,7 +304,9 @@ async fn run_command_named(cli: Cli, command: &str) -> Result<()> {
             }
             ToolCommand::Schema { tool_name } => {
                 let value = if let Some(name) = tool_name {
-                    let spec = if let Some(spec) = get_tool_spec(name) {
+                    let spec = if endpoint_kind(&cli) == EndpointKind::Player {
+                        find_discovered_tool(&discover_for_cli(&cli).await?, name)?
+                    } else if let Some(spec) = get_tool_spec(name) {
                         DiscoveredTool::from(spec)
                     } else {
                         find_discovered_tool(&discover_for_cli(&cli).await?, name)?
@@ -292,6 +362,17 @@ async fn run_command_named(cli: Cli, command: &str) -> Result<()> {
                 print_value(&value, cli.output)?;
             }
         },
+        Command::Devices { command } => {
+            use crate::core::device;
+            let dir = device::directory("devices")?;
+            let value = match command {
+                None => device::inventory(&dir, crate::usbmux::list())?,
+                Some(crate::cli::DevicesCommand::Forget { serial }) => {
+                    json!({"serial":serial,"dryRun":cli.dry_run,"removed":!cli.dry_run && device::forget(&dir,serial)?})
+                }
+            };
+            print_value(&value, cli.output)?;
+        }
         Command::Instances { command } => match command {
             InstancesCommand::List {
                 ports,
@@ -782,6 +863,42 @@ fn build_reference_call(command: &ReferenceCommand) -> (&'static str, Value) {
 
 async fn run_doctor(cli: &Cli, args: &DoctorArgs) -> Result<Value> {
     use crate::core::doctor;
+    if requested_route(cli).or_else(EndpointKind::from_env) == Some(EndpointKind::Device) {
+        let devices = crate::usbmux::list();
+        let android = crate::device::android_discovery();
+        let adb = match &android {
+            Ok((_, path)) => json!({"available":true,"path":path}),
+            Err(err) => json!({"available":false,"diagnostic":err.to_string()}),
+        };
+        let usbmuxd = json!({"available":devices.is_ok(),
+            "diagnostic":devices.as_ref().err().map(|e|e.to_string())});
+        let rows = crate::device::inventory_with_android(
+            &crate::device::directory("devices")?,
+            devices,
+            android,
+        )?;
+        let selected = cli
+            .device
+            .clone()
+            .or_else(|| crate::config::read_env(&["UNITY_CLI_DEVICE"]));
+        let use_adb = rows.as_array().is_some_and(|items| {
+            items.iter().any(|row| {
+                row["platform"] == "android"
+                    && selected
+                        .as_ref()
+                        .map_or_else(|| row["connected"] == true, |s| row["serial"] == s.as_str())
+            })
+        });
+        let (transport, info) = if use_adb {
+            ("adb", &adb)
+        } else {
+            ("usbmuxd", &usbmuxd)
+        };
+        return Ok(json!({
+            "transport":transport, "available":info["available"], "diagnostic":info["diagnostic"],
+            "adb":adb, "usbmuxd":usbmuxd, "devices":rows
+        }));
+    }
 
     let project_path = doctor::resolve_project_path(args.project_path.as_deref());
     let explicit_port = cli
@@ -831,13 +948,24 @@ async fn execute_raw(cli: &Cli, args: &RawArgs) -> Result<Value> {
     execute_tool(cli, &args.tool_name, params).await
 }
 
-async fn discover_for_cli(cli: &Cli) -> Result<Vec<DiscoveredTool>> {
+pub(crate) fn automatic_device(cli: &Cli) -> bool {
+    requested_route(cli).or_else(EndpointKind::from_env) == Some(EndpointKind::Device)
+        && crate::core::endpoint::explicit_endpoint(cli.host.clone(), cli.port).is_none()
+}
+
+pub(crate) async fn discover_for_cli(cli: &Cli) -> Result<Vec<DiscoveredTool>> {
+    let kind = endpoint_kind(cli);
+    if automatic_device(cli) {
+        let mut conn = crate::core::device_transport::connect(cli).await?;
+        return discovery::discover_on_client(&mut conn.client, kind).await;
+    }
     let mut config = match RuntimeConfig::from_overrides(&runtime_overrides_from_cli(cli)) {
         Err(error)
-            if matches!(
-                error.downcast_ref::<TargetError>(),
-                Some(TargetError::NotFound { .. })
-            ) =>
+            if kind == EndpointKind::Editor
+                && matches!(
+                    error.downcast_ref::<TargetError>(),
+                    Some(TargetError::NotFound { .. })
+                ) =>
         {
             // An unopened, explicitly selected project still has the offline
             // builtin catalog. Ambiguous selection and invalid config remain errors.
@@ -850,7 +978,7 @@ async fn discover_for_cli(cli: &Cli) -> Result<Vec<DiscoveredTool>> {
     if cli.timeout_ms.is_none() {
         config.timeout = config.timeout.min(std::time::Duration::from_secs(2));
     }
-    match discovery::discover_tool_specs(&config).await {
+    match discovery::discover_tool_specs_for_kind(&config, kind).await {
         Ok(tools) => Ok(tools),
         Err(error)
             if matches!(
@@ -858,6 +986,10 @@ async fn discover_for_cli(cli: &Cli) -> Result<Vec<DiscoveredTool>> {
                 Some(FailureKind::Unreachable)
             ) =>
         {
+            // A Player has no offline builtin catalog (design §4.6).
+            if kind == EndpointKind::Player {
+                return Ok(Vec::new());
+            }
             Ok(discovery::builtin_tool_specs())
         }
         Err(error) => Err(error),
@@ -866,12 +998,17 @@ async fn discover_for_cli(cli: &Cli) -> Result<Vec<DiscoveredTool>> {
 
 fn find_discovered_tool(tools: &[DiscoveredTool], name: &str) -> Result<DiscoveredTool> {
     tools.iter().find(|tool| tool.name == name).cloned()
-        .ok_or_else(|| anyhow!("Unknown tool `{name}`. Use `unity-cli tool list` with the target Editor connected to see supported names."))
+        .ok_or_else(|| anyhow!("Unknown tool `{name}`. Use `unity-cli tool list` with the target connected to see supported names."))
         .context(FailureKind::Usage)
 }
 
 async fn execute_custom_tool(cli: &Cli, name: &str, params: Value) -> Result<Value> {
     let spec = find_discovered_tool(&discover_for_cli(cli).await?, name)?;
+    execute_discovered_tool(cli, &spec, params).await
+}
+
+async fn execute_discovered_tool(cli: &Cli, spec: &DiscoveredTool, params: Value) -> Result<Value> {
+    let name = &spec.name;
     validate_value_against_schema(&params, &spec.params_schema, "$")
         .with_context(|| format!("Invalid parameters for tool `{name}`"))
         .context(FailureKind::Usage)?;
@@ -879,19 +1016,58 @@ async fn execute_custom_tool(cli: &Cli, name: &str, params: Value) -> Result<Val
         return Ok(json!({"dryRun":true, "executed":false, "tool":name,
             "reason":"mutating_tool_blocked_by_dry_run", "params":params}));
     }
+    if automatic_device(cli) {
+        let mut conn = crate::core::device_transport::connect(cli).await?;
+        let value = conn.client.call_tool(name, params).await?;
+        if name == "ping" {
+            discovery::check_player_ping(&value)?;
+        }
+        return Ok(value);
+    }
     let config = RuntimeConfig::from_overrides(&runtime_overrides_from_cli(cli))?;
-    // User methods can have arbitrary side effects. A lost response must never
-    // cause the daemon fallback path to invoke the method a second time.
+    // A lost response must never replay a remote method with side effects.
     let (value, timing) = call_remote_tool_direct(&config, name, params).await?;
     if let Some(timing) = timing {
         command_stats::record_cli_tool_call(name, timing);
     }
+    if spec.target == Some(EndpointKind::Player) && name == "ping" {
+        discovery::check_player_ping(&value)?;
+    }
     Ok(value)
 }
 
+fn requested_route(cli: &Cli) -> Option<EndpointKind> {
+    cli.target
+        .map(|target| target.endpoint_kind())
+        .or_else(|| cli.device.as_ref().map(|_| EndpointKind::Device))
+}
+
+pub(crate) fn endpoint_kind(cli: &Cli) -> EndpointKind {
+    match requested_route(cli)
+        .or_else(EndpointKind::from_env)
+        .unwrap_or_default()
+    {
+        EndpointKind::Device => EndpointKind::Player,
+        kind => kind,
+    }
+}
+
 pub(crate) async fn execute_tool(cli: &Cli, tool_name: &str, mut params: Value) -> Result<Value> {
+    let kind = endpoint_kind(cli);
+    discovery::ensure_tool_allowed_for_kind(tool_name, kind).context(FailureKind::Usage)?;
+    if kind == EndpointKind::Player {
+        if tool_name == "ping" {
+            let spec =
+                crate::tool_catalog::get_player_tool_spec("ping").expect("Player ping exists");
+            return execute_discovered_tool(cli, &spec.into(), params).await;
+        }
+        return execute_custom_tool(cli, tool_name, params).await;
+    }
     if !is_known_tool(tool_name) {
         return execute_custom_tool(cli, tool_name, params).await;
+    }
+    if tool_name == "package_manager" {
+        super::package::apply_cache_override(&mut params);
     }
     validate_tool_params(tool_name, &params).context(FailureKind::Usage)?;
 
@@ -915,6 +1091,12 @@ pub(crate) async fn execute_tool(cli: &Cli, tool_name: &str, mut params: Value) 
     }
 
     let config = RuntimeConfig::from_overrides(&runtime_overrides_from_cli(cli))?;
+    if tool_name == "package_manager" && super::package::is_download_flow(&params) {
+        return super::package::download_and_wait(&config, params).await;
+    }
+    if tool_name == "package_manager" && super::package::is_import(&params) {
+        return super::package::import_and_wait(&config, params).await;
+    }
     let eval_id = if tool_name == "eval_csharp" {
         if params.get("requestId").is_none() {
             static NEXT_EVAL_ID: std::sync::atomic::AtomicU64 =
@@ -945,6 +1127,8 @@ pub(crate) async fn execute_tool(cli: &Cli, tool_name: &str, mut params: Value) 
         call => call,
     };
     let (mut value, timing) = match eval_id {
+        // A returned evaluation result is final; only a lost answer leaves it unknown.
+        Some(_) if matches!(&call, Err(error) if is_failed_evaluation(error)) => call?,
         Some(id) => call.with_context(|| format!(
             "Evaluation may still be running (requestId={id}). Query `unity-cli editor eval-status {id}` on the same endpoint; do not automatically rerun"
         ))?,
@@ -957,6 +1141,12 @@ pub(crate) async fn execute_tool(cli: &Cli, tool_name: &str, mut params: Value) 
         command_stats::record_cli_tool_call(tool_name, timing);
     }
     Ok(value)
+}
+
+fn is_failed_evaluation(error: &anyhow::Error) -> bool {
+    error
+        .downcast_ref::<UnityCommandError>()
+        .is_some_and(|failure| crate::core::failure::eval_failure(&failure.response).is_some())
 }
 
 async fn call_remote_tool_with_timing(
@@ -1010,7 +1200,9 @@ async fn call_remote_tool_with_timing(
                 }),
             ));
         }
-        Err(error) if error.is_transport() => {
+        Err(error)
+            if error.can_fallback(get_tool_spec(tool_name).is_some_and(|spec| !spec.mutating)) =>
+        {
             tracing::warn!(
                 error = %format!("{error:#}"),
                 host = %config.host,
@@ -1080,6 +1272,40 @@ async fn execute_batch(cli: &Cli, json_str: Option<&str>, use_stdin: bool) -> Re
         return Ok(json!([]));
     }
 
+    if endpoint_kind(cli) == EndpointKind::Player {
+        let catalog = discover_for_cli(cli).await?;
+        let mut results = Vec::with_capacity(commands.len());
+        for item in &commands {
+            discovery::ensure_tool_allowed_for_kind(&item.tool, EndpointKind::Player)
+                .context(FailureKind::Usage)?;
+            let spec = find_discovered_tool(&catalog, &item.tool)?;
+            validate_value_against_schema(&item.params, &spec.params_schema, "$")
+                .with_context(|| {
+                    format!("Batch command validation failed for tool `{}`", item.tool)
+                })
+                .context(FailureKind::Usage)?;
+        }
+        for item in commands {
+            let spec = find_discovered_tool(&catalog, &item.tool)?;
+            results.push(
+                match execute_discovered_tool(cli, &spec, item.params).await {
+                    Ok(value) if value["dryRun"] == true && value["executed"] == false => {
+                        json!({ "ok": true, "skipped": true, "result": value })
+                    }
+                    Ok(value) => json!({ "ok": true, "result": value }),
+                    Err(error)
+                        if automatic_device(cli)
+                            && crate::failure::classify(&error).code == "UNAUTHORIZED" =>
+                    {
+                        return Err(error)
+                    }
+                    Err(error) => crate::core::failure::batch_error(&error),
+                },
+            );
+        }
+        return Ok(Value::Array(results));
+    }
+
     let has_custom = commands.iter().any(|item| !is_known_tool(&item.tool));
     let custom_catalog = if has_custom {
         discover_for_cli(cli).await?
@@ -1098,11 +1324,24 @@ async fn execute_batch(cli: &Cli, json_str: Option<&str>, use_stdin: bool) -> Re
             .context(FailureKind::Usage)?;
     }
 
-    if !cli.dry_run && !has_custom && !commands.iter().any(|item| item.tool == "eval_csharp") {
+    if !cli.dry_run
+        && !has_custom
+        && !commands.iter().any(|item| {
+            !get_tool_spec(&item.tool)
+                .is_some_and(|spec| spec.executor == crate::tool_catalog::ToolExecutor::Remote)
+                || item.tool == "eval_csharp"
+                || (item.tool == "package_manager"
+                    && (super::package::is_import(&item.params)
+                        || super::package::is_download_flow(&item.params)))
+        })
+    {
         let config = RuntimeConfig::from_overrides(&runtime_overrides_from_cli(cli))?;
+        let read_only = commands
+            .iter()
+            .all(|item| get_tool_spec(&item.tool).is_some_and(|spec| !spec.mutating));
         match unityd::try_batch(commands, &config).await {
             Ok(value) => return Ok(value),
-            Err(error) if error.is_transport() => {
+            Err(error) if error.can_fallback(read_only) => {
                 tracing::warn!(
                     error = %format!("{error:#}"),
                     host = %config.host,
@@ -1138,7 +1377,10 @@ async fn execute_batch(cli: &Cli, json_str: Option<&str>, use_stdin: bool) -> Re
             Ok(value) if value["dryRun"] == true && value["executed"] == false => {
                 results.push(json!({ "ok": true, "skipped": true, "result": value }));
             }
-            Ok(value) => results.push(json!({ "ok": true, "result": value })),
+            Ok(value) => match crate::core::failure::check_response(&value) {
+                Ok(()) => results.push(json!({ "ok": true, "result": value })),
+                Err(error) => results.push(crate::core::failure::batch_error(&error)),
+            },
             Err(error) => results.push(crate::core::failure::batch_error(&error)),
         }
     }
@@ -1184,6 +1426,7 @@ pub(crate) fn runtime_overrides_from_cli(cli: &Cli) -> RuntimeOverrides {
         timeout_ms: cli.timeout_ms,
         dry_run: cli.dry_run,
         project_root: cli.project_path.clone(),
+        target: requested_route(cli),
     }
 }
 
@@ -1553,7 +1796,6 @@ fn run_skills_lint_output(
     let outcome = lint(&LintOptions {
         root: skills_root,
         repo_root,
-        severity: sev,
     })?;
 
     if matches!(output_format, OutputFormat::Json) {
@@ -1686,6 +1928,70 @@ mod tests {
         .unwrap();
         assert_eq!(value["fallback"], "os");
         server.abort();
+    }
+
+    #[test]
+    fn lost_unityd_responses_never_replay_mutations() {
+        use std::io::{BufRead, Write};
+        let guard = crate::test_env::env_lock()
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        let _environment = crate::test_env::TestEnvironment::new(&guard);
+        let temp = tempfile::tempdir().unwrap();
+        let _tools = EnvVarGuard::set("UNITY_CLI_TOOLS_ROOT", temp.path().to_str().unwrap());
+        #[cfg(unix)]
+        let listener = std::os::unix::net::UnixListener::bind(
+            crate::daemon::runtime::DaemonRuntimePaths::new("unityd")
+                .unwrap()
+                .socket_file()
+                .unwrap(),
+        )
+        .unwrap();
+        #[cfg(not(unix))]
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        #[cfg(not(unix))]
+        let _port = EnvVarGuard::set(
+            "UNITY_CLI_UNITYD_PORT",
+            &listener.local_addr().unwrap().port().to_string(),
+        );
+
+        let daemon = std::thread::spawn(move || {
+            let mut creates = 0;
+            for reply in ["", "invalid\n"] {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut line = String::new();
+                std::io::BufReader::new(&stream)
+                    .read_line(&mut line)
+                    .unwrap();
+                creates += line.matches("create_gameobject").count();
+                stream.write_all(reply.as_bytes()).unwrap();
+            }
+            creates
+        });
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let (single, batch, direct_calls) = runtime.block_on(async {
+            let (port, server) = spawn_mock_bridge(1).await;
+            let mut cli = cli_for(Command::System {
+                command: SystemCommand::Ping { message: None },
+            });
+            cli.host = Some("127.0.0.1".into());
+            cli.port = Some(port);
+            let single = execute_tool(&cli, "create_gameobject", json!({"name":"Once"})).await;
+            let batch = super::execute_batch(&cli,
+                Some(r#"[{"tool":"ping","params":{}},{"tool":"create_gameobject","params":{"name":"Once"}}]"#),
+                false).await;
+            let direct_calls = server.is_finished();
+            server.abort();
+            (single, batch, direct_calls)
+        });
+        assert!(!direct_calls, "a request was replayed via direct TCP");
+        for result in [single, batch] {
+            assert!(result.unwrap_err().to_string().contains("outcome unknown"));
+        }
+        assert_eq!(daemon.join().unwrap(), 2);
     }
 
     #[cfg(unix)]
@@ -1839,6 +2145,11 @@ mod tests {
             host: Some("127.0.0.1".to_string()),
             port: Some(9),
             project_path: None,
+            target: None,
+            device: None,
+            device_package: None,
+            device_port: None,
+            device_selection: Default::default(),
             timeout_ms: Some(20),
             verbose: 0,
             dry_run: false,
@@ -2020,6 +2331,37 @@ mod tests {
             Some("before")
         );
         std::env::remove_var("UNITY_CLI_TEST_GUARD");
+    }
+
+    #[test]
+    fn usb_device_environment_and_help() {
+        let guard = crate::test_env::env_lock().lock().unwrap();
+        let _env = crate::test_env::TestEnvironment::new(&guard);
+        let cli = Cli::try_parse_from(["unity-cli", "system", "ping"]).unwrap();
+        std::env::set_var("UNITY_CLI_DEVICE", "phone");
+        assert_eq!(super::endpoint_kind(&cli), super::EndpointKind::Player);
+        std::env::set_var("UNITY_CLI_TARGET", "device");
+        assert_eq!(
+            super::EndpointKind::from_env(),
+            Some(super::EndpointKind::Device)
+        );
+        let help = Cli::try_parse_from(["unity-cli", "--help"])
+            .unwrap_err()
+            .to_string();
+        assert!(help.contains("--device") && help.contains("UDID"));
+    }
+
+    #[test]
+    fn usb_device_selects_player_execution() {
+        for flags in [vec!["--target", "device"], vec!["--device", "test-phone"]] {
+            let cli = Cli::try_parse_from(["unity-cli", "system", "ping"].into_iter().chain(flags))
+                .unwrap();
+            assert_eq!(super::endpoint_kind(&cli), super::EndpointKind::Player);
+            assert_eq!(
+                runtime_overrides_from_cli(&cli).target.unwrap().as_str(),
+                "device"
+            );
+        }
     }
 
     #[test]
@@ -2692,6 +3034,38 @@ mod tests {
     }
 
     #[test]
+    fn validate_frame_input_contract() {
+        for value in [
+            json!({"sequence":[{"type":"keyboard","params":{"key":"J","action":"press"}}],"delayBetween":80}),
+            json!({"sequence":[{"frameOffset":0,"type":"keyboard","params":{"key":"J","action":"release"}}],"clock":"render"}),
+            json!({"operation":"status","sequenceId":"id"}),
+            json!({"operation":"cancel","sequenceId":"id"}),
+        ] {
+            validate_tool_params("create_input_sequence", &value).unwrap();
+        }
+        for value in [
+            json!({}),
+            json!({"operation":"cancel"}),
+            json!({"sequenceId":"id"}),
+        ] {
+            assert!(validate_tool_params("create_input_sequence", &value).is_err());
+        }
+        for name in [
+            "input_keyboard",
+            "input_touch",
+            "input_gamepad",
+            "input_mouse",
+            "create_input_sequence",
+        ] {
+            assert!(
+                crate::tool_catalog::get_player_tool_spec(name)
+                    .unwrap()
+                    .mutating
+            );
+        }
+    }
+
+    #[test]
     fn validate_tool_params_accepts_input_keyboard_batch_actions() {
         validate_tool_params(
             "input_keyboard",
@@ -3158,6 +3532,31 @@ mod tests {
     }
 
     #[tokio::test(flavor = "current_thread")]
+    async fn batch_local_routing_preserves_order() {
+        let cli = cli_for(Command::Batch {
+            json: None,
+            stdin: false,
+        });
+        let local = r#"{"tool":"get_index_status","params":{}}"#;
+        let remote = r#"{"tool":"ping","params":{}}"#;
+        for input in [format!("[{local}]"), format!("[{local},{remote},{local}]")] {
+            let rows = super::execute_batch(&cli, Some(&input), false)
+                .await
+                .unwrap();
+            assert_eq!(rows[0]["ok"], true);
+            if input.contains("ping") {
+                assert_eq!(rows[1]["ok"], false);
+                assert_eq!(rows[2]["ok"], true);
+            }
+        }
+        assert!(
+            super::execute_batch(&cli, Some(&format!("[{remote}]")), false)
+                .await
+                .is_err()
+        );
+    }
+
+    #[tokio::test(flavor = "current_thread")]
     async fn run_with_cli_handles_local_tool_and_batch_paths() {
         run_with_cli(cli_for(Command::Tool {
             command: ToolCommand::List(Default::default()),
@@ -3233,6 +3632,33 @@ mod tests {
 
         assert_eq!(value["dryRun"], true);
         assert_eq!(value["executed"], false);
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    #[allow(clippy::await_holding_lock)]
+    async fn batch_reports_failed_search_and_keeps_dry_run_skip() {
+        let guard = crate::test_env::env_lock()
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        let _environment = crate::test_env::TestEnvironment::new(&guard);
+        let dir = tempfile::tempdir().unwrap();
+        std::env::set_var("UNITY_PROJECT_ROOT", dir.path());
+        let mode = std::env::var_os("UNITY_CLI_LSP_MODE");
+        std::env::set_var("UNITY_CLI_LSP_MODE", "off");
+        let cli = cli_for_dry_run(Command::Batch {
+            json: None,
+            stdin: false,
+        });
+        let result = super::execute_batch(&cli, Some(r#"[{"tool":"find_symbol","params":{"name":"X"}},{"tool":"create_scene","params":{"sceneName":"Main"}}]"#), false).await;
+        match mode {
+            Some(value) => std::env::set_var("UNITY_CLI_LSP_MODE", value),
+            None => std::env::remove_var("UNITY_CLI_LSP_MODE"),
+        }
+        let rows = result.unwrap();
+        assert_eq!(rows[0]["ok"], false);
+        assert!(rows[0].to_string().contains("index_not_ready"));
+        assert_eq!(rows[1]["skipped"], true);
+        assert!(crate::core::failure::check_response(&rows).is_err());
     }
 
     #[tokio::test(flavor = "current_thread")]

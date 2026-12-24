@@ -45,6 +45,13 @@ namespace UnityCliBridge.Settings
             EditorGUILayout.PropertyField(_serializedSettings.FindProperty("port"), new GUIContent("Port"));
             EditorGUILayout.LabelField("", "CLI env: UNITY_CLI_PORT", EditorStyles.miniLabel);
 
+            EditorGUILayout.PropertyField(
+                _serializedSettings.FindProperty("logConnections"),
+                new GUIContent(
+                    "Log connections",
+                    "Write a Console entry whenever a client connects or disconnects. " +
+                    "Every CLI call opens a connection, so leave this off unless you are debugging one."));
+
             EditorGUILayout.Space();
 
             EditorGUILayout.HelpBox(
@@ -53,6 +60,8 @@ namespace UnityCliBridge.Settings
                 "Only UNITY_CLI_* environment variables are supported.",
                 MessageType.Info);
 
+            EditorGUILayout.Space();
+            DrawCliUserSettings();
             EditorGUILayout.Space();
             DrawCliEnvironmentVariables();
             EditorGUILayout.Space();
@@ -69,6 +78,42 @@ namespace UnityCliBridge.Settings
                     UnityCliBridge.Core.UnityCliBridge.Restart();
                     TriggerReimport();
                 }
+            }
+        }
+
+        private static void DrawCliUserSettings()
+        {
+            EditorGUILayout.LabelField("unity-cli (This Computer)", EditorStyles.boldLabel);
+            EditorGUILayout.HelpBox(
+                "These settings belong to unity-cli on this computer, not to the project.\n" +
+                "They are saved in EditorPrefs for your user account, apply to every project, " +
+                "and take effect at once (no Apply needed).",
+                MessageType.None);
+
+            EditorGUI.BeginChangeCheck();
+            var autoUpdate = EditorGUILayout.Toggle(
+                new GUIContent(
+                    "Auto-update unity-cli",
+                    "Let unity-cli replace itself with a newer release in the background."),
+                UnityCliUserSettings.AutoUpdate);
+            if (EditorGUI.EndChangeCheck())
+            {
+                UnityCliUserSettings.AutoUpdate = autoUpdate;
+            }
+
+            if (UnityCliUserSettings.AutoUpdateDisabledByEnvironment)
+            {
+                EditorGUILayout.HelpBox(
+                    UnityCliUserSettings.AutoUpdateOptOutEnv + "=1 is set in this Editor's environment. " +
+                    "Where it is set, auto-update is off whatever this setting says.",
+                    MessageType.Warning);
+            }
+            else
+            {
+                EditorGUILayout.LabelField(
+                    "",
+                    "CLI env: " + UnityCliUserSettings.AutoUpdateOptOutEnv + "=1 turns it off regardless",
+                    EditorStyles.miniLabel);
             }
         }
 
@@ -126,7 +171,7 @@ namespace UnityCliBridge.Settings
             return new UnityCliBridgeSettingsProvider(SettingsPath, SettingsScope.Project)
             {
                 label = "Unity CLI Bridge",
-                keywords = new HashSet<string>(new[] { "Unity", "CLI", "Bridge", "TCP", "Host", "Port" })
+                keywords = new HashSet<string>(new[] { "Unity", "CLI", "Bridge", "TCP", "Host", "Port", "Log", "Connections" })
             };
         }
 

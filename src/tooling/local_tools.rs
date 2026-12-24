@@ -12,6 +12,8 @@ use serde_json::{json, Value};
 use walkdir::{DirEntry, WalkDir};
 
 use crate::config::{RuntimeConfig, RuntimeOverrides};
+use crate::lsp::normalize_rel_or_abs_path;
+use crate::lsp::normalize_rel_path;
 use crate::transport::UnityClient;
 
 const INDEX_REL_PATH: &str = ".unity/cache/unity-cli/symbol-index.json";
@@ -41,6 +43,8 @@ struct IndexedFile {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct SymbolIndex {
+    #[serde(default)]
+    partial: bool,
     version: u32,
     generated_at_epoch_ms: u64,
     files: BTreeMap<String, IndexedFile>,
@@ -49,6 +53,7 @@ struct SymbolIndex {
 impl Default for SymbolIndex {
     fn default() -> Self {
         Self {
+            partial: false,
             version: INDEX_VERSION,
             generated_at_epoch_ms: 0,
             files: BTreeMap::new(),
@@ -107,8 +112,7 @@ fn local_read(params: &Value) -> Result<Value> {
         .clamp(1, 1000);
 
     let root = project_root()?;
-    let rel = normalize_rel_path(path)
-        .ok_or_else(|| anyhow!("path must start with Assets/ or Packages/"))?;
+    let rel = normalize_rel_or_abs_path(&root, path)?;
     let abs = resolve_existing_project_path(&root, &rel)?;
     let content = fs::read_to_string(&abs)
         .with_context(|| format!("Failed to read file: {}", abs.display()))?;
@@ -146,8 +150,7 @@ fn local_search(params: &Value) -> Result<Value> {
     let search_root = params.get("path").and_then(Value::as_str);
 
     let roots = if let Some(raw_rel) = search_root {
-        let rel = normalize_rel_path(raw_rel)
-            .ok_or_else(|| anyhow!("path must start with Assets/ or Packages/"))?;
+        let rel = normalize_rel_or_abs_path(&root, raw_rel)?;
         vec![resolve_candidate_project_path(&root, &rel)?]
     } else {
         vec![root.join("Assets"), root.join("Packages")]
@@ -258,6 +261,23 @@ fn local_symbol_search(tool_name: &str, params: &Value) -> Result<Value> {
         crate::lsp::SearchRoute::Index(fallback) => fallback,
     };
     let mut value = index_search(params)?;
+    if tool_name == "build_index" {
+        if let Some(output) = params
+            .get("outputPath")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+        {
+            let target = root.join(output);
+            if let Some(parent) = target.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            let source = index_file_path(&root);
+            if !target.exists() || target.canonicalize()? != source.canonicalize()? {
+                fs::copy(source, &target)?;
+            }
+            value["outputPath"] = json!(to_rel_project_path(&root, &target));
+        }
+    }
     fallback.annotate(&mut value);
     Ok(value)
 }
@@ -268,8 +288,7 @@ fn local_get_symbols(params: &Value) -> Result<Value> {
         .get("path")
         .and_then(Value::as_str)
         .ok_or_else(|| anyhow!("get_symbols requires `path`"))?;
-    let rel = normalize_rel_path(path)
-        .ok_or_else(|| anyhow!("path must start with Assets/ or Packages/"))?;
+    let rel = normalize_rel_or_abs_path(&root, path)?;
 
     if !rel.to_ascii_lowercase().ends_with(".cs") {
         return Err(anyhow!("Only .cs files are supported"));
@@ -287,7 +306,11 @@ fn local_get_symbols(params: &Value) -> Result<Value> {
 }
 
 fn local_build_index(params: &Value) -> Result<Value> {
-    let root = project_root()?;
+    build_search_cache(project_root()?, params)
+}
+
+// The v1 files map remains authoritative. Legacy Roslyn entries are export-only.
+pub(crate) fn build_search_cache(root: PathBuf, params: &Value) -> Result<Value> {
     let exclude_package_cache = params
         .get("excludePackageCache")
         .and_then(Value::as_bool)
@@ -302,7 +325,7 @@ fn local_build_index(params: &Value) -> Result<Value> {
         "assets" => vec![root.join("Assets")],
         "packages" => vec![root.join("Packages")],
         "embedded" => vec![root.join("Packages")],
-        "library" => vec![root.join("Library/PackageCache")],
+        "library" => Vec::new(),
         _ => vec![root.join("Assets"), root.join("Packages")],
     };
     if !exclude_package_cache && scope != "assets" && scope != "embedded" {
@@ -336,6 +359,7 @@ fn local_build_index(params: &Value) -> Result<Value> {
     }
 
     index.generated_at_epoch_ms = now_epoch_ms();
+    index.partial = !skipped.is_empty();
     let index_path = save_index(&root, &index)?;
 
     Ok(json!({
@@ -391,8 +415,16 @@ fn local_update_index(params: &Value) -> Result<Value> {
     let root = project_root()?;
     let mut index = match load_index_if_exists(&root) {
         Ok(Some(index)) => index,
-        Ok(None) => SymbolIndex::default(),
-        Err(_) => SymbolIndex::default(),
+        Ok(None) => SymbolIndex {
+            partial: true,
+            ..Default::default()
+        },
+        Err(error) => {
+            return Ok(json!({
+                "success": false, "error": "index_corrupted",
+                "message": format!("Rebuild with build_index before updating: {error}")
+            }))
+        }
     };
 
     let mut dedup = BTreeSet::new();
@@ -425,7 +457,11 @@ fn local_update_index(params: &Value) -> Result<Value> {
         let rel = rel_path.expect("relative path should exist");
         let abs = resolve_candidate_project_path(&root, &rel)?;
 
-        if !abs.exists() {
+        if !abs.try_exists()? {
+            if index.files.remove(&rel).is_some() {
+                updated += 1;
+                continue;
+            }
             skipped.push(json!({ "path": requested_path, "reason": "missing" }));
             failures.push(json!({ "path": requested_path, "reason": "missing" }));
             continue;
@@ -541,6 +577,20 @@ fn local_find_symbol(params: &Value) -> Result<Value> {
     }))
 }
 
+// A legacy bare path resumes after the entire file.
+pub(crate) fn reference_offset(cursor: Option<&str>, path: &str) -> Option<usize> {
+    let Some(cursor) = cursor else { return Some(0) };
+    let (file, offset) = cursor
+        .rsplit_once('#')
+        .and_then(|(file, n)| n.parse().ok().map(|offset| (file, offset)))
+        .unwrap_or((cursor, usize::MAX));
+    match path.cmp(file) {
+        std::cmp::Ordering::Less => None,
+        std::cmp::Ordering::Equal => Some(offset),
+        std::cmp::Ordering::Greater => Some(0),
+    }
+}
+
 fn local_find_refs(params: &Value) -> Result<Value> {
     let name = params
         .get("name")
@@ -588,56 +638,51 @@ fn local_find_refs(params: &Value) -> Result<Value> {
             }));
         }
     };
-    drop(index);
-
     let name_regex = Regex::new(&format!(r"\b{}\b", regex::escape(name)))
         .with_context(|| format!("Invalid identifier for references search: {name}"))?;
 
-    let dirs = match scope.as_str() {
-        "assets" => vec![root.join("Assets")],
-        "packages" => vec![root.join("Packages"), root.join("Library/PackageCache")],
-        "embedded" => vec![root.join("Packages")],
-        "library" => vec![root.join("Library/PackageCache")],
-        _ => vec![
-            root.join("Assets"),
-            root.join("Packages"),
-            root.join("Library/PackageCache"),
-        ],
-    };
-
-    let files = collect_cs_files(&root, &dirs);
     let mut results = Vec::new();
     let mut total = 0usize;
     let mut bytes = 0usize;
     let mut truncated = false;
     let mut last_path: Option<String> = None;
 
-    for (path, abs) in files {
-        if let Some(cursor) = start_after {
-            if path.as_str() <= cursor {
-                continue;
-            }
-        }
-        if let Some(filter) = path_filter {
-            if !path.contains(filter) {
-                continue;
-            }
+    // The index defines membership and cursor order. Read current source for references.
+    for path in index.files.keys() {
+        let Some(offset) = reference_offset(start_after, path) else {
+            continue;
+        };
+        if offset >= max_matches_per_file
+            || !path_matches_scope(path, &scope)
+            || path_filter.is_some_and(|filter| !path.contains(filter))
+            || !is_csharp_file(Path::new(path))
+            || normalize_rel_path(path).as_ref() != Some(path)
+        {
+            continue;
         }
 
+        let Ok(abs) = resolve_existing_project_path(&root, path) else {
+            continue;
+        };
         let text = match fs::read_to_string(&abs) {
             Ok(text) => text,
             Err(_) => continue,
         };
         let lines = text.lines().collect::<Vec<_>>();
         let mut refs = Vec::new();
+        let mut seen = 0;
 
         for (idx, line) in lines.iter().enumerate() {
-            if refs.len() >= max_matches_per_file {
+            if seen >= max_matches_per_file {
                 break;
             }
             for found in name_regex.find_iter(line) {
-                if refs.len() >= max_matches_per_file {
+                if seen >= max_matches_per_file {
                     break;
+                }
+                seen += 1;
+                if seen <= offset {
+                    continue;
                 }
                 if total >= page_size {
                     truncated = true;
@@ -648,7 +693,7 @@ fn local_find_refs(params: &Value) -> Result<Value> {
                     build_snippet(&lines, idx, snippet_context, MAX_SNIPPET_CHARS);
                 let mut item = json!({
                     "line": idx + 1,
-                    "column": found.start() + 1,
+                    "column": line[..found.start()].encode_utf16().count() + 1,
                     "snippet": snippet
                 });
                 if snippet_truncated {
@@ -658,7 +703,7 @@ fn local_find_refs(params: &Value) -> Result<Value> {
                 let item_bytes = serde_json::to_vec(&item)
                     .context("Failed to encode find_refs result item")?
                     .len();
-                if bytes + item_bytes > max_bytes {
+                if total > 0 && bytes + item_bytes > max_bytes {
                     truncated = true;
                     break;
                 }
@@ -673,7 +718,7 @@ fn local_find_refs(params: &Value) -> Result<Value> {
         }
 
         if !refs.is_empty() {
-            last_path = Some(path.clone());
+            last_path = Some(format!("{path}#{}", offset + refs.len()));
             results.push(json!({ "path": path, "references": refs }));
         }
 
@@ -853,12 +898,25 @@ async fn call_remote_tool(config: &RuntimeConfig, tool_name: &str, params: Value
 }
 
 async fn wait_for_compile_state(config: &RuntimeConfig) -> Result<Value> {
-    tokio::time::timeout(Duration::from_secs(60), poll_compile_state(config))
-        .await
-        .context("Timed out waiting for Unity compilation after saving files")?
+    wait_for_compile_state_within(config, Duration::from_secs(60)).await
 }
 
-async fn poll_compile_state(config: &RuntimeConfig) -> Result<Value> {
+async fn wait_for_compile_state_within(config: &RuntimeConfig, limit: Duration) -> Result<Value> {
+    let mut rejected = None;
+    let outcome = tokio::time::timeout(limit, poll_compile_state(config, &mut rejected)).await;
+    match (outcome, rejected) {
+        (Ok(result), _) => result,
+        // A credential that never became valid is the failure to report.
+        (Err(_), Some(error)) => Err(error),
+        (Err(elapsed), None) => Err(anyhow::Error::new(elapsed)
+            .context("Timed out waiting for Unity compilation after saving files")),
+    }
+}
+
+async fn poll_compile_state(
+    config: &RuntimeConfig,
+    rejected: &mut Option<anyhow::Error>,
+) -> Result<Value> {
     loop {
         let state = call_remote_tool(
             config,
@@ -868,6 +926,20 @@ async fn poll_compile_state(config: &RuntimeConfig) -> Result<Value> {
         .await;
         let state = match state {
             Ok(state) => state,
+            Err(error)
+                if error
+                    .downcast_ref::<crate::transport::UnityCommandError>()
+                    .is_some_and(|failure| failure.response["code"] == "UNAUTHORIZED") =>
+            {
+                // Issue #600: a Domain Reload gives the Editor a new token. A
+                // connection opened while the listener was down can present the
+                // previous one. The Bridge rejected this read without running
+                // it; the next attempt reconnects and reads the token again.
+                tracing::debug!("compile wait: read rejected as UNAUTHORIZED; retrying");
+                *rejected = Some(error);
+                tokio::time::sleep(Duration::from_millis(250)).await;
+                continue;
+            }
             Err(error)
                 if error
                     .downcast_ref::<crate::transport::UnityCommandError>()
@@ -882,6 +954,8 @@ async fn poll_compile_state(config: &RuntimeConfig) -> Result<Value> {
                 continue;
             }
         };
+        // An accepted read means a later timeout is a slow compilation.
+        *rejected = None;
         let is_compiling = state
             .get("isCompiling")
             .and_then(Value::as_bool)
@@ -932,12 +1006,9 @@ fn local_create_class(params: &Value) -> Result<Value> {
     let root = project_root()?;
 
     let rel_path = if let Some(p) = path_override {
-        let normalized = normalize_rel_path(p)
-            .ok_or_else(|| anyhow!("path must start with Assets/ or Packages/"))?;
-        normalized
+        normalize_rel_or_abs_path(&root, p)?
     } else {
-        let normalized_folder = normalize_rel_path(folder)
-            .ok_or_else(|| anyhow!("folder must start with Assets/ or Packages/"))?;
+        let normalized_folder = normalize_rel_or_abs_path(&root, folder)?;
         format!("{normalized_folder}/{name}.cs")
     };
 
@@ -1040,59 +1111,6 @@ fn resolve_candidate_project_path(root: &Path, rel: &str) -> Result<PathBuf> {
         return Err(anyhow!("path must not include `..`"));
     }
     Ok(root.join(rel_path))
-}
-
-fn normalize_rel_or_abs_path(root: &Path, raw: &str) -> Result<String> {
-    let path = Path::new(raw);
-    if path.is_absolute() {
-        let root_canon = root
-            .canonicalize()
-            .with_context(|| format!("Failed to resolve project root: {}", root.display()))?;
-
-        let rel = if let Ok(canon_path) = path.canonicalize() {
-            canon_path.strip_prefix(&root_canon).ok().map(PathBuf::from)
-        } else {
-            path.strip_prefix(&root_canon).ok().map(PathBuf::from)
-        }
-        .ok_or_else(|| anyhow!("path must be under project root"))?;
-
-        let rel_text = rel.to_string_lossy().replace('\\', "/");
-        return normalize_rel_path(&rel_text)
-            .ok_or_else(|| anyhow!("path must start with Assets/ or Packages/"));
-    }
-
-    normalize_rel_path(raw).ok_or_else(|| anyhow!("path must start with Assets/ or Packages/"))
-}
-
-fn normalize_rel_path(raw: &str) -> Option<String> {
-    let mut normalized = raw.trim().replace('\\', "/");
-    while normalized.starts_with("./") {
-        normalized = normalized[2..].to_string();
-    }
-    normalized = normalized.trim_start_matches('/').to_string();
-
-    let prefixes = ["Assets/", "Packages/", "Library/PackageCache/"];
-    if let Some(start) = prefixes
-        .iter()
-        .filter_map(|prefix| normalized.find(prefix))
-        .min()
-    {
-        normalized = normalized[start..].to_string();
-    }
-
-    if !prefixes.iter().any(|prefix| normalized.starts_with(prefix)) {
-        return None;
-    }
-
-    let parts = normalized
-        .split('/')
-        .filter(|part| !part.is_empty())
-        .collect::<Vec<_>>();
-    if parts.contains(&"..") {
-        return None;
-    }
-
-    Some(parts.join("/"))
 }
 
 fn collect_cs_files(root: &Path, dirs: &[PathBuf]) -> Vec<(String, PathBuf)> {
@@ -1435,10 +1453,11 @@ fn save_index(root: &Path, index: &SymbolIndex) -> Result<PathBuf> {
 }
 
 fn index_is_ready(index: &SymbolIndex) -> bool {
-    index
-        .files
-        .values()
-        .any(|file| !file.symbols.is_empty() || !file.signature.is_empty())
+    !index.partial
+        && index
+            .files
+            .values()
+            .any(|file| !file.symbols.is_empty() || !file.signature.is_empty())
 }
 
 fn index_not_ready_response() -> Value {
@@ -1538,9 +1557,10 @@ mod tests {
         resolve_candidate_project_path, strip_csharp_comments, symbol_name_matches, IndexedFile,
         SymbolIndex,
     };
-    use serde_json::json;
+    use serde_json::{json, Value};
     use std::path::{Path, PathBuf};
     use std::sync::{Mutex, OnceLock};
+    use std::time::Duration;
 
     fn env_lock() -> &'static Mutex<()> {
         static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
@@ -1574,6 +1594,108 @@ mod tests {
             std::fs::create_dir_all(parent).expect("parent directory should be created");
         }
         std::fs::write(path, content).expect("file should be written");
+    }
+
+    /// Answers one framed request per connection, as the Bridge does around a reload.
+    fn compile_state_bridge(
+        responses: Vec<Value>,
+        repeat_last: bool,
+    ) -> (crate::config::RuntimeConfig, std::thread::JoinHandle<usize>) {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let config = crate::config::RuntimeConfig {
+            host: "127.0.0.1".into(),
+            port: listener.local_addr().unwrap().port(),
+            timeout: Duration::from_secs(5),
+        };
+        listener.set_nonblocking(true).unwrap();
+        let task = std::thread::spawn(move || {
+            let deadline = std::time::Instant::now() + Duration::from_secs(10);
+            let mut served = 0;
+            while repeat_last || served < responses.len() {
+                let mut socket = match listener.accept() {
+                    Ok((socket, _)) => socket,
+                    Err(_) if std::time::Instant::now() < deadline => {
+                        std::thread::sleep(Duration::from_millis(5));
+                        continue;
+                    }
+                    Err(_) => break,
+                };
+                socket.set_nonblocking(false).unwrap();
+                let mut size = [0; 4];
+                socket.read_exact(&mut size).unwrap();
+                let mut request = vec![0; i32::from_be_bytes(size) as usize];
+                socket.read_exact(&mut request).unwrap();
+                let request: Value = serde_json::from_slice(&request).unwrap();
+                assert_eq!(request["type"], "get_compilation_state");
+                let data = serde_json::to_vec(&responses[served.min(responses.len() - 1)]).unwrap();
+                socket
+                    .write_all(&(data.len() as i32).to_be_bytes())
+                    .unwrap();
+                socket.write_all(&data).unwrap();
+                served += 1;
+            }
+            served
+        });
+        (config, task)
+    }
+
+    fn unauthorized() -> Value {
+        json!({"status":"error","code":"UNAUTHORIZED","error":"Missing or invalid authentication token"})
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    #[allow(clippy::await_holding_lock)]
+    async fn compile_wait_retries_a_read_rejected_while_the_reload_rotates_the_token() {
+        let guard = crate::test_env::env_lock()
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        let _environment = crate::test_env::TestEnvironment::new(&guard);
+        let (config, bridge) = compile_state_bridge(
+            vec![
+                unauthorized(),
+                json!({"status":"success","result":{"isCompiling":true,"isUpdating":false}}),
+                json!({"status":"success","result":{"isCompiling":false,"isUpdating":false,"errorCount":0}}),
+            ],
+            false,
+        );
+        let state = super::wait_for_compile_state(&config).await.unwrap();
+        assert_eq!(state["errorCount"], 0);
+        assert_eq!(bridge.join().unwrap(), 3);
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    #[allow(clippy::await_holding_lock)]
+    async fn compile_wait_reports_the_rejection_when_the_token_never_becomes_valid() {
+        let guard = crate::test_env::env_lock()
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        let _environment = crate::test_env::TestEnvironment::new(&guard);
+        let (config, bridge) = compile_state_bridge(vec![unauthorized()], true);
+        let error = super::wait_for_compile_state_within(&config, Duration::from_millis(700))
+            .await
+            .unwrap_err();
+        let failure = error
+            .downcast_ref::<crate::transport::UnityCommandError>()
+            .expect("the Bridge's rejection, not a bare timeout");
+        assert_eq!(failure.response["code"], "UNAUTHORIZED");
+        assert!(bridge.join().unwrap() >= 2, "the read is retried");
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    #[allow(clippy::await_holding_lock)]
+    async fn compile_wait_does_not_retry_other_command_failures() {
+        let guard = crate::test_env::env_lock()
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        let _environment = crate::test_env::TestEnvironment::new(&guard);
+        let (config, bridge) = compile_state_bridge(
+            vec![json!({"status":"error","error":"compilation state unavailable"})],
+            false,
+        );
+        let error = super::wait_for_compile_state(&config).await.unwrap_err();
+        assert!(format!("{error:#}").contains("compilation state unavailable"));
+        assert_eq!(bridge.join().unwrap(), 1);
     }
 
     #[tokio::test(flavor = "current_thread")]
@@ -1773,6 +1895,29 @@ mod tests {
     }
 
     #[test]
+    fn build_index_exports_scoped_files() {
+        let _guard = env_lock().lock().unwrap_or_else(|p| p.into_inner());
+        let _off = ScopedEnv::set("UNITY_CLI_LSP_MODE", "off");
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let _root = ScopedEnv::set("UNITY_PROJECT_ROOT", root.to_str().unwrap());
+        let call = |name, args| maybe_execute_local_tool(name, &args).unwrap().unwrap();
+
+        write_file(
+            &root.join("Assets/A.cs"),
+            "public class A {}\npublic class B {}",
+        );
+        write_file(&root.join("Library/PackageCache/P.cs"), "class P {}");
+        let result = call(
+            "build_index",
+            json!({"scope":"assets","excludePackageCache":true,"outputPath":"Library/wanted.json"}),
+        );
+        assert_eq!(result["indexedFiles"], 1);
+        assert_eq!(result["indexedSymbols"], 2);
+        assert!(root.join("Library/wanted.json").is_file());
+    }
+
+    #[test]
     fn build_index_and_find_symbol_roundtrip() {
         let _guard = env_lock().lock().expect("lock should succeed");
         let _lsp_off = ScopedEnv::set("UNITY_CLI_LSP_MODE", "off");
@@ -1823,6 +1968,37 @@ mod tests {
     }
 
     #[test]
+    fn incremental_index_preserves_corruption_and_removes_moved_symbols() {
+        let _guard = env_lock().lock().unwrap_or_else(|p| p.into_inner());
+        let _off = ScopedEnv::set("UNITY_CLI_LSP_MODE", "off");
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let _root = ScopedEnv::set("UNITY_PROJECT_ROOT", root.to_str().unwrap());
+        let call = |name, args| maybe_execute_local_tool(name, &args).unwrap().unwrap();
+
+        write_file(&root.join("Assets/A.cs"), "public class A {}");
+        write_file(&root.join("Assets/B.cs"), "public class B {}");
+        let update = || call("update_index", json!({"paths":["Assets/A.cs"]}));
+        update();
+        assert_eq!(call("get_index_status", json!({}))["ready"], false);
+        let cache = super::index_file_path(root);
+        write_file(&cache, "broken");
+        assert_eq!(update()["error"], "index_corrupted");
+        assert_eq!(std::fs::read_to_string(cache).unwrap(), "broken");
+        call("build_index", json!({}));
+        std::fs::rename(root.join("Assets/A.cs"), root.join("Assets/C.cs")).unwrap();
+        let moved = call(
+            "update_index",
+            json!({"paths":["Assets/A.cs","Assets/C.cs"]}),
+        );
+        assert_eq!(moved["success"], true);
+        assert_eq!(call("get_index_status", json!({}))["indexedFiles"], 2);
+        let hits = call("find_symbol", json!({"name":"A","exact":true}));
+        assert_eq!(hits["total"], 1);
+        assert!(hits.to_string().contains("Assets/C.cs"));
+    }
+
+    #[test]
     fn update_index_refreshes_symbol_names() {
         let _guard = env_lock().lock().expect("lock should succeed");
         let _lsp_off = ScopedEnv::set("UNITY_CLI_LSP_MODE", "off");
@@ -1858,6 +2034,63 @@ mod tests {
         assert!(after["total"].as_u64().expect("total should be number") >= 1);
 
         std::env::remove_var("UNITY_PROJECT_ROOT");
+    }
+
+    #[test]
+    fn find_refs_reads_live_text_only_from_indexed_files() {
+        let _guard = env_lock().lock().unwrap_or_else(|p| p.into_inner());
+        let _off = ScopedEnv::set("UNITY_CLI_LSP_MODE", "off");
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let _root = ScopedEnv::set("UNITY_PROJECT_ROOT", root.to_str().unwrap());
+        let call = |name, args| maybe_execute_local_tool(name, &args).unwrap().unwrap();
+        let refs = || call("find_refs", json!({"name":"Target"}));
+        assert_eq!(refs()["error"], "index_not_ready");
+        write_file(&root.join("Assets/A.cs"), "class A {}");
+        write_file(&root.join("Packages/B.cs"), "class B { Target t; }");
+        call("build_index", json!({"scope":"assets"}));
+        write_file(&root.join("Assets/A.cs"), "class A { Target t; }");
+        write_file(&root.join("Assets/C.cs"), "class C { Target t; }");
+        let page = refs();
+        assert_eq!(page["total"], 1);
+        assert_eq!(page["results"][0]["path"], "Assets/A.cs");
+        call("update_index", json!({"paths":["Assets/C.cs"]}));
+        assert_eq!(refs()["total"], 2);
+        std::fs::remove_file(root.join("Assets/A.cs")).unwrap();
+        assert_eq!(refs()["results"][0]["path"], "Assets/C.cs");
+    }
+
+    #[test]
+    fn refs_resume_within_file() {
+        let _guard = env_lock().lock().unwrap_or_else(|p| p.into_inner());
+        let _off = ScopedEnv::set("UNITY_CLI_LSP_MODE", "off");
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let _root = ScopedEnv::set("UNITY_PROJECT_ROOT", root.to_str().unwrap());
+        let call = |name, args| maybe_execute_local_tool(name, &args).unwrap().unwrap();
+
+        write_file(
+            &root.join("Assets/A.cs"),
+            "public class A { int value; int F() => value + value; }",
+        );
+        call("build_index", json!({}));
+        let all = call("find_refs", json!({"name":"value"}));
+        for (size, bytes) in [(1, 65536), (50, 128)] {
+            let mut rows = Vec::<Value>::new();
+            let mut args = json!({"name":"value","pageSize":size,"maxBytes":bytes});
+            for _ in 0..4 {
+                let page = call("find_refs", args.clone());
+                for group in page["results"].as_array().unwrap() {
+                    rows.extend(group["references"].as_array().unwrap().iter().cloned());
+                }
+                if page["truncated"] == false {
+                    break;
+                }
+                args["startAfter"] = page["cursor"].clone();
+            }
+            assert_eq!(rows.len(), 3);
+            assert_eq!(json!(rows), all["results"][0]["references"]);
+        }
     }
 
     #[test]
@@ -1979,6 +2212,25 @@ mod tests {
     }
 
     #[test]
+    fn rejects_misleading_file_paths() {
+        let project = tempfile::tempdir().unwrap();
+        let other = tempfile::tempdir().unwrap();
+        for root in [project.path(), other.path()] {
+            write_file(&root.join("Assets/First.cs"), "class First {}");
+        }
+        let resolve = |path: &std::path::Path| {
+            normalize_rel_or_abs_path(project.path(), path.to_str().unwrap())
+        };
+        assert!(resolve(&other.path().join("Assets/First.cs")).is_err());
+        assert_eq!(
+            resolve(&project.path().join("Assets/New.cs")).unwrap(),
+            "Assets/New.cs"
+        );
+        assert!(normalize_rel_path("OtherAssets/First.cs").is_none());
+        assert!(normalize_rel_path("Other/Library/PackageCache/X.cs").is_none());
+    }
+
+    #[test]
     fn helper_path_normalization_and_resolution_cover_edge_cases() {
         let root = tempfile::tempdir().expect("temp dir should be created");
         let root_path = root.path();
@@ -2033,6 +2285,24 @@ mod tests {
             "packages"
         ));
         assert!(!path_matches_scope("Assets/Scripts/A.cs", "packages"));
+    }
+
+    #[test]
+    fn reference_utf16_context() {
+        let _guard = env_lock().lock().unwrap_or_else(|p| p.into_inner());
+        let _off = ScopedEnv::set("UNITY_CLI_LSP_MODE", "off");
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let _root = ScopedEnv::set("UNITY_PROJECT_ROOT", root.to_str().unwrap());
+        let call = |name, args| maybe_execute_local_tool(name, &args).unwrap().unwrap();
+
+        let source = "class A {\n int F() { /*例😀*/ return value; }\n}";
+        write_file(&root.join("Assets/A.cs"), source);
+        call("build_index", json!({}));
+        let page = call("find_refs", json!({"name":"value","snippetContext":1}));
+        let hit = &page["results"][0]["references"][0];
+        assert_eq!(hit["column"], 27);
+        assert_eq!(hit["snippet"], source);
     }
 
     #[test]

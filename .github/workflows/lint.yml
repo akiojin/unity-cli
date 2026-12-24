@@ -25,6 +25,22 @@ jobs:
       - name: Run clippy
         run: cargo clippy --all-targets -- -D warnings
 
+  dependencies:
+    name: Dependency Policy
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Install cargo-deny
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny@0.22.3
+      - name: Check licenses, advisories, duplicates and sources
+        run: cargo deny --locked check
+
   skill-contract:
     name: Skill Contract Lint
     runs-on: ubuntu-latest
@@ -89,6 +105,12 @@ jobs:
           docs/configuration.md
           docs/development.md
           docs/tools.md
+          docs/architecture.md
+          docs/constitution.md
+          docs/design/runtime-player.md
+          docs/ios-device.md
+          specs/README.md
+          "specs/*/*.md"
           docs/benchmark-results.md
           docs/benchmark-results.ja.md
           docs/troubleshooting/README.md

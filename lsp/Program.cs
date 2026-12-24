@@ -35,8 +35,8 @@ sealed class LspServer
             if (msg is null) break;
             try
             {
-                var json = JsonDocument.Parse(msg);
-                var root = json.RootElement;
+                using var json = JsonDocument.Parse(msg);
+                var root = json.RootElement.Clone();
                 var method = root.TryGetProperty("method", out var m) ? m.GetString() : null;
                 if (method is not null)
                 {
@@ -91,7 +91,27 @@ sealed class LspServer
 
     private async Task<bool> DispatchAsync(JsonElement root)
     {
-        var result = await _router.HandleAsync(root);
+        LspRouterResult result;
+        try
+        {
+            result = await _router.HandleAsync(root);
+        }
+        catch (Exception ex)
+        {
+            LspLogger.Error($"Request failed: {ex}");
+            if (root.TryGetProperty("id", out var id))
+            {
+                var invalid = ex is KeyNotFoundException or JsonException or FormatException
+                    || (ex is InvalidOperationException && ex.TargetSite?.DeclaringType?.Assembly == typeof(JsonElement).Assembly);
+                var error = new
+                {
+                    code = invalid ? -32602 : -32603,
+                    message = invalid ? "Invalid params" : "Internal error"
+                };
+                await WriteMessageAsync(new { jsonrpc = "2.0", id, error });
+            }
+            return false;
+        }
         if (result.HasResponse)
         {
             await WriteMessageAsync(result.Payload!);

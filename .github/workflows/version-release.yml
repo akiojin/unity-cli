@@ -1,0 +1,131 @@
+name: Version Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Version increment from develop's Cargo.toml
+        required: true
+        type: choice
+        options: [patch, minor, major]
+      perf_gate:
+        description: Confirm the performance gate passed and include the evidence or log URL
+        required: true
+        type: string
+
+concurrency:
+  group: version-release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.push.outputs.tag }}
+      commit: ${{ steps.push.outputs.commit }}
+    steps:
+      - name: Require performance gate attestation
+        env:
+          PERF_GATE: ${{ inputs.perf_gate }}
+        run: |
+          if [[ ! "$PERF_GATE" =~ [^[:space:]] ]]; then
+            echo "::error::perf_gate must include a performance gate attestation"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v7
+        with:
+          ref: develop
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: kenji-miyake/setup-git-cliff@v2
+
+      - name: Test version updates
+        run: node --test tests/scripts/update-versions-test.mjs
+
+      - name: Prepare release commit
+        id: prepare
+        env:
+          BUMP: ${{ inputs.bump }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          # main requires an up-to-date PR. Record its merge history only when
+          # that leaves the tested develop tree unchanged.
+          git merge --no-ff --no-commit origin/main
+          git diff --cached --quiet || {
+            echo "::error::Reconcile main into develop and repeat the performance gate first"
+            exit 1
+          }
+
+          version=$(node scripts/release/update-versions.mjs --bump "$BUMP")
+          tag="v$version"
+          node scripts/release/update-versions.mjs --check-tag "$tag"
+          git add Cargo.toml Cargo.lock package.json UnityCliBridge/Packages/unity-cli-bridge/package.json \
+            README.md README.{de,es,fr,it,ja,zh}.md CHANGELOG.md
+          git commit -m "chore(release): $tag"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Push develop and release tag together
+        id: push
+        env:
+          # A PAT lets both push events start their downstream workflows.
+          GH_TOKEN: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
+          TAG: ${{ steps.prepare.outputs.tag }}
+        run: |
+          set -euo pipefail
+          : "${GH_TOKEN:?PERSONAL_ACCESS_TOKEN is required}"
+          gh auth setup-git
+          git tag -a "$TAG" -m "$TAG"
+          git push --atomic origin HEAD:refs/heads/develop "refs/tags/$TAG"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  sync-main:
+    needs: version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.version.outputs.commit }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Create or update develop to main PR and enable auto-merge
+        env:
+          GH_TOKEN: ${{ secrets.PERSONAL_ACCESS_TOKEN }}
+          TAG: ${{ needs.version.outputs.tag }}
+          PERF_GATE: ${{ inputs.perf_gate }}
+        run: |
+          set -euo pipefail
+          title="chore(release): $TAG"
+          body="$RUNNER_TEMP/release-pr.md"
+          {
+            printf '## Summary\n\nSync develop to main for %s.\n\n' "$TAG"
+            printf '## Performance gate\n\n%s\n\n' "$PERF_GATE"
+            printf '## Closing Issues\n\n'
+            bash scripts/release/collect-closing-issues.sh --range origin/main..HEAD
+          } > "$body"
+
+          pr=$(gh pr list --base main --head develop --state open --json number --jq '.[0].number // empty')
+          if [[ -z "$pr" ]]; then
+            pr=$(gh pr create --base main --head develop --title "$title" --body-file "$body")
+          else
+            gh pr edit "$pr" --title "$title" --body-file "$body"
+          fi
+          needs_merge=$(gh pr view "$pr" --json autoMergeRequest --jq '.autoMergeRequest == null')
+          if [[ "$needs_merge" == true ]]; then
+            gh pr merge "$pr" --auto --merge --match-head-commit "$(git rev-parse HEAD)"
+          fi

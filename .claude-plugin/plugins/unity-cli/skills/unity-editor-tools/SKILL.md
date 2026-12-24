@@ -78,6 +78,12 @@ Use `status` (`stopped`, `starting`, `compiling`, `safe_mode`, `ready`) and
 `Logs/unity-cli-editor.log` to diagnose startup.
 
 `--headless` runs `-batchmode -nographics` with the Bridge enabled and no `-quit`.
+When launching Unity directly in batchmode / CI instead, set
+`UNITY_CLI_ALLOW_BATCH_HOST=1` in the Editor process environment before startup
+or the Bridge skips its TCP listener. `editor open --headless` sets this automatically.
+The opt-in never enables TCP for `-runTests` or AssetImportWorker processes;
+use `unity-cli test` for CLI-managed tests, or a persistent batch host without
+`-runTests` / `-quit` for Bridge operations.
 `close` waits for process exit and refuses dirty scenes with `UNSAVED_SCENES`.
 Save the scenes first; use `close --force` only when discarding unsaved changes
 is intended. Legacy `raw quit_editor` without `force` does not provide this guard.
@@ -97,6 +103,9 @@ unity-cli raw update_project_settings --json '{"confirmChanges":true,"player":{"
 unity-cli raw profiler_start --json '{}'
 unity-cli raw profiler_stop --json '{}'
 ```
+
+`read_console` keeps the stack trace out of `message`. Pass `"includeStackTrace":true`
+to get it as `stackTrace` (every format except `plain`). `filterText` matches both.
 
 ## Examples
 
@@ -160,12 +169,15 @@ Replace scene/output paths and the returned IDs below with values for your proje
 ```bash
 unity-cli raw build_player --json '{"target":"StandaloneOSX","scenes":["Assets/Scenes/Generated/E2E/Level.unity"],"outputPath":"/private/tmp/unity-cli-skill-build/Player.app","development":true}'
 unity-cli raw get_build_status --json '{"buildId":"<returned-build-id>"}'
+unity-cli raw cancel_build --json '{"buildId":"<returned-build-id>"}'
 unity-cli raw start_scene_bake --json '{"target":"navmesh-surface","scenePath":"Assets/Scenes/Generated/E2E/Level.unity","surfacePath":"/BakeSurface"}'
 unity-cli raw get_scene_bake_status --json '{"jobId":"<returned-job-id>"}'
 ```
 
 For Windows use `StandaloneWindows64` and an `.exe` output. Poll `get_build_status`
-until `state` is `succeeded`, `failed`, or `interrupted`; only `succeeded` is a pass.
+until `state` is `succeeded`, `failed`, `interrupted`, or `cancelled`; only `succeeded` is a pass.
+`cancel_build` stops a queued build at once; a running build stops at Unity's next
+build checkpoint (`cancelRequested: true`), so keep polling after cancelling.
 Inspect the report, artifacts and `changedProjectSettings` on completion.
 Output ancestors must not be symbolic links; on macOS use `/private/tmp`, not `/tmp`.
 
@@ -187,8 +199,11 @@ unity-cli editor eval-status create-probe --output json
 unity-cli editor eval-stats --output json
 ```
 
-Inspect `state`: only `completed` means execution and value conversion succeeded.
-`compile_error`, `runtime_error`, and `serialization_error` are distinct failures.
+Only `state: completed` succeeds. Any failed evaluation exits non-zero with
+`success: false`, a code such as `EVAL_COMPILE_ERROR` or `EVAL_RUNTIME_ERROR`, and the
+full result in `data`. `EVAL_RUNTIME_ERROR` and `EVAL_SERIALIZATION_ERROR` mean the code
+already ran, so check for side effects before retrying. CLI v0.22.0 and older exit 0 for
+every state; check `state` there.
 Primitive JSON values preserve their types; Unity objects return reference descriptors.
 Evaluation supports Edit/Play Mode, implicit System/UnityEngine/UnityEditor namespaces,
 and loaded assembly references. Async/await and persistent REPL sessions are unsupported.

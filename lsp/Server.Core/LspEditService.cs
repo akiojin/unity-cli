@@ -32,7 +32,8 @@ public sealed class LspEditService
         if (!File.Exists(full)) return EditResult(false, false, reason: "file_not_found");
         try
         {
-            var handle = await AcquireFileLockAsync(full);
+            var files = EnumerateUnityCsFiles(_rootDir).ToArray();
+            var handle = await _fileLockProvider.AcquireManyAsync(files.Append(full));
             try
             {
             var (text, format) = await LspSourceFile.ReadAsync(full);
@@ -41,30 +42,13 @@ public sealed class LspEditService
             var normalizedNamePath = NormalizeNamePath(namePath);
             var segments = normalizedNamePath.Split('/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
             if (segments.Length == 0) return EditResult(false, false, reason: "invalid_namePath");
-            SyntaxNode cursor = root;
-            for (int i = 0; i < segments.Length - 1; i++)
-            {
-                var seg = segments[i];
-                var next = cursor.DescendantNodes().FirstOrDefault(n => n is ClassDeclarationSyntax c && c.Identifier.ValueText == seg
-                                                                      || n is StructDeclarationSyntax s && s.Identifier.ValueText == seg
-                                                                      || n is InterfaceDeclarationSyntax ii && ii.Identifier.ValueText == seg
-                                                                      || n is EnumDeclarationSyntax en && en.Identifier.ValueText == seg);
-                if (next is null) return EditResult(false, false, reason: "container_not_found");
-                cursor = next;
-            }
             var targetName = segments[^1];
             if (string.Equals(targetName, newName, StringComparison.Ordinal))
             {
                 return EditResult(false, false, reason: "no_change");
             }
-            SyntaxNode? decl = cursor.DescendantNodes().FirstOrDefault(n => n is ClassDeclarationSyntax c && c.Identifier.ValueText == targetName
-                                                                          || n is StructDeclarationSyntax s && s.Identifier.ValueText == targetName
-                                                                          || n is InterfaceDeclarationSyntax ii && ii.Identifier.ValueText == targetName
-                                                                          || n is EnumDeclarationSyntax en && en.Identifier.ValueText == targetName)
-                             ?? cursor.DescendantNodes().FirstOrDefault(n => n is MethodDeclarationSyntax m && m.Identifier.ValueText == targetName
-                                                                          || n is PropertyDeclarationSyntax p && p.Identifier.ValueText == targetName
-                                                                          || n is FieldDeclarationSyntax f && f.Declaration.Variables.Any(v => v.Identifier.ValueText == targetName));
-            if (decl is null) return EditResult(false, false, reason: "symbol_not_found");
+            var (reason, decl) = FindNodeByNamePath(root, normalizedNamePath);
+            if (decl is null) return EditResult(false, false, reason: reason);
 
             // Replace identifier token text (declaration only)
             SyntaxNode newRoot = root;
@@ -212,28 +196,15 @@ public sealed class LspEditService
             }
 
             TrackRenameChanges(full, text, await CSharpSyntaxTree.ParseText(rewrittenFullText).GetRootAsync());
-            foreach (var file in EnumerateUnityCsFiles(_rootDir))
+            foreach (var file in files)
             {
                 // Member rename is limited to the declaration file; type rename updates across workspace
                 if (isMemberDecl && !string.Equals(file, full, StringComparison.OrdinalIgnoreCase)) continue;
                 if (string.Equals(file, full, StringComparison.OrdinalIgnoreCase)) continue;
-                try
-                {
-                    var fileHandle = await AcquireFileLockAsync(file);
-                    try
-                    {
-                        var (src, fileFormat) = await LspSourceFile.ReadAsync(file);
-                        formatByFile[file] = fileFormat;
-                        var t = CSharpSyntaxTree.ParseText(src);
-                        var r = await t.GetRootAsync();
-                        TrackRenameChanges(file, src, r);
-                    }
-                    finally
-                    {
-                        fileHandle.Dispose();
-                    }
-                }
-                catch { }
+                var (src, fileFormat) = await LspSourceFile.ReadAsync(file);
+                formatByFile[file] = fileFormat;
+                originalByFile[file] = src;
+                TrackRenameChanges(file, src, await CSharpSyntaxTree.ParseText(src).GetRootAsync());
             }
             var changed = updatedFiles
                 .Where(kv => !string.Equals(originalByFile[kv.Key], kv.Value, StringComparison.Ordinal))
@@ -245,24 +216,10 @@ public sealed class LspEditService
             var changedFiles = changed.Select(kv => NormalizeRelative(ToRel(kv.Key, _rootDir))).ToArray();
             if (apply)
             {
-                var filesToLock = updatedFiles.Keys
-                    .Where(file => !string.Equals(file, full, StringComparison.OrdinalIgnoreCase))
-                    .OrderBy(k => k, StringComparer.OrdinalIgnoreCase)
-                    .ToArray();
-                var locks = new List<IDisposable>(filesToLock.Length);
-                try
-                {
-                    foreach (var file in filesToLock)
-                    {
-                        locks.Add(await AcquireFileLockAsync(file));
-                    }
-                    foreach (var kv in updatedFiles)
-                        await LspSourceFile.WriteAsync(kv.Key, kv.Value, formatByFile[kv.Key]);
-                }
-                finally
-                {
-                    foreach (var l in locks) l.Dispose();
-                }
+                if (!await UnchangedAsync(originalByFile))
+                    return EditResult(false, false, reason: "file_changed");
+                foreach (var kv in changed)
+                    await LspSourceFile.WriteAsync(kv.Key, kv.Value, formatByFile[kv.Key]);
                 return EditResult(
                     true,
                     true,
@@ -384,12 +341,14 @@ public sealed class LspEditService
             {
                 return EditResult(false, false, diagnostics: diagnostics, reason: "no_change");
             }
+            var changedSymbols = LspSymbolDiff.ChangedSymbols(original, updated);
             if (!apply)
             {
                 return EditResult(
                     true,
                     false,
                     changedFiles: new[] { NormalizeRelative(relative) },
+                    changedSymbols: changedSymbols,
                     diagnostics: diagnostics,
                     diffPreview: BuildDiffPreviewEntries(new[] { (relative, original, updated) }),
                     reason: "preview_only");
@@ -400,6 +359,7 @@ public sealed class LspEditService
                 true,
                 true,
                 changedFiles: new[] { NormalizeRelative(relative) },
+                changedSymbols: changedSymbols,
                 diagnostics: diagnostics);
         }
         finally
@@ -425,12 +385,14 @@ public sealed class LspEditService
         {
             return EditResult(false, false, diagnostics: diagnostics, reason: "no_change");
         }
+        var changedSymbols = LspSymbolDiff.ChangedSymbols(original, normalizedText);
         if (!apply)
         {
             return EditResult(
                     true,
                     false,
                     changedFiles: new[] { NormalizeRelative(relative) },
+                    changedSymbols: changedSymbols,
                     diagnostics: diagnostics,
                     diffPreview: BuildDiffPreviewEntries(new[] { (relative, original, normalizedText) }),
                     reason: "preview_only");
@@ -442,6 +404,7 @@ public sealed class LspEditService
             true,
             true,
             changedFiles: new[] { NormalizeRelative(relative) },
+            changedSymbols: changedSymbols,
             diagnostics: diagnostics);
     }
 
@@ -495,6 +458,9 @@ public sealed class LspEditService
             originals[path],
             desired[path]
         )));
+        var changedSymbols = changed
+            .SelectMany(path => LspSymbolDiff.ChangedSymbols(originals[path], desired[path]))
+            .ToArray();
 
         if (!apply)
         {
@@ -502,29 +468,19 @@ public sealed class LspEditService
                 true,
                 false,
                 changedFiles: changedFiles,
+                changedSymbols: changedSymbols,
                 diagnostics: diagnostics,
                 diffPreview: diffPreview,
                 reason: "preview_only");
         }
 
-        var locks = new List<IDisposable>(changed.Length);
-        try
-        {
-            foreach (var file in changed.OrderBy(path => path, StringComparer.OrdinalIgnoreCase))
-            {
-                locks.Add(await AcquireFileLockAsync(file));
-            }
-            foreach (var file in changed)
-            {
-                await LspSourceFile.WriteAsync(file, desired[file], formats[file]);
-            }
-        }
-        finally
-        {
-            foreach (var entry in locks) entry.Dispose();
-        }
+        using var locks = await _fileLockProvider.AcquireManyAsync(originals.Keys);
+        if (!await UnchangedAsync(originals))
+            return EditResult(false, false, reason: "file_changed");
+        foreach (var file in changed)
+            await LspSourceFile.WriteAsync(file, desired[file], formats[file]);
 
-        return EditResult(true, true, changedFiles: changedFiles, diagnostics: diagnostics);
+        return EditResult(true, true, changedFiles: changedFiles, changedSymbols: changedSymbols, diagnostics: diagnostics);
     }
 
     public async Task<object> ReplaceSymbolBodyAsync(string relative, string namePath, string bodyText, bool apply)
@@ -540,7 +496,8 @@ public sealed class LspEditService
             var root = await tree.GetRootAsync();
             var (_, last) = FindNodeByNamePath(root, normalizedPath);
             if (last is not MethodDeclarationSyntax method) return EditResult(false, false, reason: "symbol_not_found");
-            var block = ParseBlock(bodyText);
+            if (SyntaxFactory.ParseStatement(bodyText) is not BlockSyntax block || block.ContainsDiagnostics)
+                return InvalidFragment("Expected a valid C# method body enclosed in braces.");
             // keep the trivia around the replaced body (e.g. a trailing comment and the newline after `}`)
             var (leading, trailing) = method.Body is { } oldBody
                 ? (oldBody.GetLeadingTrivia(), oldBody.GetTrailingTrivia())
@@ -550,7 +507,9 @@ public sealed class LspEditService
             // handle expression-bodied to block conversion
             var m2 = method.WithExpressionBody(null).WithSemicolonToken(default).WithBody(block);
             var newRoot = root.ReplaceNode(method, m2);
-            var newText = newRoot.ToFullString();
+            var newText = format.ApplyNewlines(newRoot.ToFullString());
+            var failure = ValidateSymbolEdit(text, newText);
+            if (failure != null) return failure;
             if (newText == text) return EditResult(false, false, reason: "no_change");
             if (apply)
             {
@@ -588,70 +547,14 @@ public sealed class LspEditService
             var root = await tree.GetRootAsync();
             var (_, last) = FindNodeByNamePath(root, normalizedPath);
             if (last is null) return EditResult(false, false, reason: "symbol_not_found");
-            // insert members at class/namespace level using Roslyn API
             var member = SyntaxFactory.ParseMemberDeclaration(textToInsert);
-            if (member is null)
-            {
-                // fallback to textual insertion
-                var pos = after ? last.FullSpan.End : last.FullSpan.Start;
-                var newText0 = original.Substring(0, pos) + textToInsert + original.Substring(pos);
-                if (newText0 == original) return EditResult(false, false, reason: "no_change");
-                if (apply)
-                {
-                    await LspSourceFile.WriteAsync(full, newText0, format);
-                    return EditResult(
-                        true,
-                        true,
-                        changedFiles: new[] { NormalizeRelative(relative) },
-                        changedSymbols: new[] { normalizedPath });
-                }
-                return EditResult(
-                    true,
-                    false,
-                    changedFiles: new[] { NormalizeRelative(relative) },
-                    changedSymbols: new[] { normalizedPath },
-                    diffPreview: BuildDiffPreviewEntries(new[] { (relative, original, newText0) }),
-                    reason: "preview_only");
-            }
-            SyntaxNode newRoot;
-            if (last.Parent is ClassDeclarationSyntax cls)
-            {
-                var members = after ? cls.Members.Insert(cls.Members.IndexOf((MemberDeclarationSyntax)last) + 1, member)
-                                    : cls.Members.Insert(cls.Members.IndexOf((MemberDeclarationSyntax)last), member);
-                var cls2 = cls.WithMembers(members);
-                newRoot = root.ReplaceNode(cls, cls2);
-            }
-            else if (last.Parent is NamespaceDeclarationSyntax ns)
-            {
-                var members = after ? ns.Members.Insert(ns.Members.IndexOf((MemberDeclarationSyntax)last) + 1, member)
-                                    : ns.Members.Insert(ns.Members.IndexOf((MemberDeclarationSyntax)last), member);
-                var ns2 = ns.WithMembers(members);
-                newRoot = root.ReplaceNode(ns, ns2);
-            }
-            else
-            {
-                // fallback textual for unsupported contexts
-                var pos = after ? last.FullSpan.End : last.FullSpan.Start;
-                var newText1 = original.Substring(0, pos) + textToInsert + original.Substring(pos);
-                if (newText1 == original) return EditResult(false, false, reason: "no_change");
-                if (apply)
-                {
-                    await LspSourceFile.WriteAsync(full, newText1, format);
-                    return EditResult(
-                        true,
-                        true,
-                        changedFiles: new[] { NormalizeRelative(relative) },
-                        changedSymbols: new[] { normalizedPath });
-                }
-                return EditResult(
-                    true,
-                    false,
-                    changedFiles: new[] { NormalizeRelative(relative) },
-                    changedSymbols: new[] { normalizedPath },
-                    diffPreview: BuildDiffPreviewEntries(new[] { (relative, original, newText1) }),
-                    reason: "preview_only");
-            }
-            var newText = newRoot.ToFullString();
+            if (member == null || member.ContainsDiagnostics)
+                return InvalidFragment("Expected a valid C# member declaration.");
+
+            var position = after ? last.FullSpan.End : last.FullSpan.Start;
+            var newText = format.ApplyNewlines(original.Insert(position, member.ToFullString()));
+            var failure = ValidateSymbolEdit(original, newText);
+            if (failure != null) return failure;
             if (newText == original) return EditResult(false, false, reason: "no_change");
             if (apply)
             {
@@ -676,11 +579,11 @@ public sealed class LspEditService
         }
     }
 
-    private static (SyntaxNode cursor, SyntaxNode? last) FindNodeByNamePath(SyntaxNode root, string namePath)
+    private static (string? reason, SyntaxNode? last) FindNodeByNamePath(SyntaxNode root, string namePath)
     {
         var segs = NormalizeNamePath(namePath)
             .Split('/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        if (segs.Length == 0) return (root, null);
+        if (segs.Length == 0) return ("invalid_namePath", null);
 
         SyntaxNode cursor = root;
         for (int i = 0; i < segs.Length; i++)
@@ -689,11 +592,12 @@ public sealed class LspEditService
             var candidates = FindNamePathCandidates(cursor, seg, i == 0);
             if (candidates.Count != 1)
             {
-                return (cursor, null);
+                return (candidates.Count > 1 ? "ambiguous_symbol" :
+                    i < segs.Length - 1 ? "container_not_found" : "symbol_not_found", null);
             }
             cursor = candidates[0];
         }
-        return (cursor, cursor);
+        return (null, cursor);
     }
 
     private static List<SyntaxNode> FindNamePathCandidates(SyntaxNode cursor, string segment, bool topLevel)
@@ -835,24 +739,45 @@ public sealed class LspEditService
         }
         return true;
     }
-    private static BlockSyntax ParseBlock(string body)
+
+    private static object InvalidFragment(string message) =>
+        EditResult(false, false, diagnostics: new[] { new { severity = "error", message } },
+            reason: "validation_failed");
+
+    private static object? ValidateSymbolEdit(string original, string updated)
     {
-        // Try parse as a block statement first
-        var txt = body ?? string.Empty;
-        SyntaxNode? stmt = null;
-        try { stmt = SyntaxFactory.ParseStatement(txt); } catch { }
-        if (stmt is BlockSyntax b) return b;
-        // Fallback: wrap into method and extract the body
-        var code = $"class C{{ void M() {txt} }}";
-        try
+        // Compare counts because an edit can shift the locations of existing diagnostics.
+        var errors = CollectSyntaxDiagnostics(updated).Where(d => Equals(d["severity"], "error")).ToList();
+        if (errors.Count == 0) return null;
+        foreach (var previous in CollectSyntaxDiagnostics(original))
         {
-            var tree = CSharpSyntaxTree.ParseText(code);
-            var root = tree.GetRoot();
-            var method = root.DescendantNodes().OfType<MethodDeclarationSyntax>().FirstOrDefault();
-            if (method?.Body != null) return method.Body;
+            var index = errors.FindIndex(d => Equals(d["id"], previous["id"]) &&
+                Equals(d["message"], previous["message"]));
+            if (index >= 0) errors.RemoveAt(index);
         }
-        catch { }
-        return SyntaxFactory.Block();
+        return errors.Count == 0 ? null :
+            EditResult(false, false, diagnostics: errors, reason: "validation_failed");
+    }
+
+    private static string RemoveFieldVariable(string original, VariableDeclaratorSyntax variable)
+    {
+        var variables = ((VariableDeclarationSyntax)variable.Parent!).Variables;
+        var index = variables.IndexOf(variable);
+        if (index > 0)
+        {
+            var start = variables.GetSeparator(index - 1).SpanStart;
+            return original.Remove(start, variable.Span.End - start);
+        }
+
+        // Keep comments and line breaks following the first comma with the surviving field.
+        var comma = variables.GetSeparator(0);
+        var end = comma.Span.End;
+        foreach (var trivia in comma.TrailingTrivia)
+        {
+            if (!trivia.IsKind(SyntaxKind.WhitespaceTrivia)) break;
+            end = trivia.Span.End;
+        }
+        return original.Remove(variable.SpanStart, end - variable.SpanStart);
     }
 
     public async Task<object> RemoveSymbolAsync(string relative, string namePath, bool apply, bool failOnRefs, bool removeEmptyFile)
@@ -862,7 +787,9 @@ public sealed class LspEditService
         if (!File.Exists(full)) return EditResult(false, false, reason: "file_not_found");
         try
         {
-            var handle = await AcquireFileLockAsync(full);
+            var files = failOnRefs ? EnumerateUnityCsFiles(_rootDir).ToArray() : Array.Empty<string>();
+            var handle = await _fileLockProvider.AcquireManyAsync(files.Append(full));
+            var snapshots = new Dictionary<string, string>();
             try
             {
             // Locate target declaration first
@@ -872,76 +799,31 @@ public sealed class LspEditService
             var (_, targetNode) = FindNodeByNamePath(root0, normalizedPath);
             if (targetNode is null) return EditResult(false, false, reason: "symbol_not_found");
 
-            // Optional preflight: detect references across workspace (naive but syntax-aware)
+            var lastSeg = normalizedPath[(normalizedPath.LastIndexOf('/') + 1)..];
+            if (targetNode is FieldDeclarationSyntax field && field.Declaration.Variables.Count > 1)
+            {
+                targetNode = field.Declaration.Variables.First(variable => variable.Identifier.ValueText == lastSeg);
+            }
+
             if (failOnRefs)
             {
-                var lastSeg = NormalizeNamePath(normalizedPath).Split('/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).LastOrDefault() ?? "";
-                if (!string.IsNullOrEmpty(lastSeg))
-                {
-                    var declContainers = GetTypeContainerChain(targetNode);
-                    var refs = new List<object>();
-                    void CollectReferences(string file, SyntaxNode syntaxRoot)
-                    {
-                        foreach (var id in syntaxRoot.DescendantTokens().Where(tk => tk.IsKind(SyntaxKind.IdentifierToken) && tk.ValueText == lastSeg))
-                        {
-                            // ignore identifiers within the target span (same file only)
-                            if (string.Equals(file, full, StringComparison.OrdinalIgnoreCase))
-                            {
-                                var span = targetNode.FullSpan;
-                                var pos = id.SpanStart;
-                                if (pos >= span.Start && pos <= span.End) continue;
-                            }
-                            if (ContainerEndsWith(GetTypeContainerChain(id.Parent), declContainers))
-                            {
-                                var sp = id.GetLocation().GetLineSpan();
-                                refs.Add(new { path = ToRel(file, _rootDir), line = sp.StartLinePosition.Line + 1, column = sp.StartLinePosition.Character + 1 });
-                            }
-                        }
-                    }
-                    foreach (var file in EnumerateUnityCsFiles(_rootDir))
-                    {
-                        try
-                        {
-                            if (string.Equals(file, full, StringComparison.OrdinalIgnoreCase))
-                            {
-                                CollectReferences(file, root0);
-                                continue;
-                            }
-                            var fileHandle = await AcquireFileLockAsync(file);
-                            try
-                            {
-                                var src = await File.ReadAllTextAsync(file);
-                                var t = CSharpSyntaxTree.ParseText(src);
-                                var r = await t.GetRootAsync();
-                                CollectReferences(file, r);
-                            }
-                            finally
-                            {
-                                fileHandle.Dispose();
-                            }
-                        }
-                        catch { }
-                    }
-                    if (refs.Count > 0)
-                    {
-                        return EditResult(false, false, diagnostics: refs, reason: "references_found");
-                    }
-                }
+                var check = await CheckRemovalReferencesAsync(full, targetNode, lastSeg, files, snapshots);
+                if (check != null) return check;
             }
 
             // Apply removal
-            var tree = CSharpSyntaxTree.ParseText(original);
-            var root = await tree.GetRootAsync();
-            var (_, last) = FindNodeByNamePath(root, normalizedPath);
-            if (last is null) return EditResult(false, false, reason: "symbol_not_found");
-            var newRoot = root.RemoveNode(last, SyntaxRemoveOptions.KeepExteriorTrivia);
-            var newText = newRoot?.ToFullString() ?? original;
+            var newText = targetNode is VariableDeclaratorSyntax variable
+                ? RemoveFieldVariable(original, variable)
+                : root0.RemoveNode(targetNode, SyntaxRemoveOptions.KeepExteriorTrivia)?.ToFullString() ?? original;
             if (newText == original)
             {
                 return EditResult(false, false, reason: "no_change");
             }
             if (apply)
             {
+                snapshots[full] = original;
+                if (!await UnchangedAsync(snapshots))
+                    return EditResult(false, false, reason: "file_changed");
                 if (removeEmptyFile && string.IsNullOrWhiteSpace(newText))
                 {
                     File.Delete(full);
@@ -977,6 +859,75 @@ public sealed class LspEditService
         }
     }
 
+
+    private static async Task<bool> UnchangedAsync(IReadOnlyDictionary<string, string> snapshots)
+    {
+        foreach (var (file, original) in snapshots)
+        {
+            if (!File.Exists(file) || (await LspSourceFile.ReadAsync(file)).Text != original)
+                return false;
+        }
+        return true;
+    }
+
+    private async Task<object?> CheckRemovalReferencesAsync(string full, SyntaxNode target, string name,
+        IEnumerable<string> lockedFiles, IDictionary<string, string> snapshots)
+    {
+        if (target is FieldDeclarationSyntax field)
+            target = field.Declaration.Variables.First(v => v.Identifier.ValueText == name);
+
+        var trees = new List<SyntaxTree> { target.SyntaxTree };
+        var current = _rootDir;
+        try
+        {
+            foreach (var file in lockedFiles)
+            {
+                if (string.Equals(Path.GetFullPath(file), Path.GetFullPath(full),
+                    OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)) continue;
+                current = file;
+                var (source, _) = await LspSourceFile.ReadAsync(file);
+                snapshots[file] = source;
+                trees.Add(CSharpSyntaxTree.ParseText(source, path: file));
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return EditResult(false, false, reason: "reference_check_incomplete",
+                diagnostics: new[] { new { path = ToRel(current, _rootDir), message = ex.Message } });
+        }
+
+        var compilation = CSharpCompilation.Create("RemovalCheck", trees,
+            new[] { MetadataReference.CreateFromFile(typeof(object).Assembly.Location) });
+        var symbol = compilation.GetSemanticModel(target.SyntaxTree).GetDeclaredSymbol(target);
+        if (symbol == null) return EditResult(false, false, reason: "reference_check_incomplete");
+
+        var references = new List<object>();
+        var unresolved = new List<object>();
+        foreach (var tree in trees)
+        {
+            var model = compilation.GetSemanticModel(tree);
+            foreach (var node in (await tree.GetRootAsync()).DescendantNodes().OfType<SimpleNameSyntax>())
+            {
+                if (node.Identifier.ValueText != name ||
+                    (tree == target.SyntaxTree && target.Span.Contains(node.Span))) continue;
+                var resolved = model.GetSymbolInfo(node).Symbol;
+                if (resolved != null && !SymbolEqualityComparer.Default.Equals(
+                    (resolved is IMethodSymbol method ? method.ReducedFrom ?? method : resolved).OriginalDefinition,
+                    symbol.OriginalDefinition)) continue;
+
+                var position = node.GetLocation().GetLineSpan().StartLinePosition;
+                (resolved == null ? unresolved : references).Add(new
+                {
+                    path = ToRel(tree == target.SyntaxTree ? full : tree.FilePath, _rootDir),
+                    line = position.Line + 1, column = position.Character + 1
+                });
+            }
+        }
+        if (unresolved.Count > 0)
+            return EditResult(false, false, diagnostics: unresolved, reason: "reference_check_incomplete");
+        return references.Count == 0 ? null :
+            EditResult(false, false, diagnostics: references, reason: "references_found");
+    }
 
     private static IEnumerable<string> EnumerateUnityCsFiles(string rootDir)
         => LspWorkspaceUtilities.EnumerateUnityCsFiles(rootDir);

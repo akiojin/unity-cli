@@ -33,6 +33,12 @@ namespace UnityCliBridge.Core
         private static CancellationTokenSource cancellationTokenSource;
         private static Task listenerTask;
         private static bool isProcessingCommand;
+
+        /// <summary>
+        /// True while queued commands are being executed from EditorApplication.update,
+        /// which runs between player frames rather than inside the player loop.
+        /// </summary>
+        internal static bool IsProcessingCommandQueue => isProcessingCommand;
         private static Task pendingCommand;
         private static int exitRequested;
         private static readonly Action ExitEditorOnMainThread = () => EditorApplication.Exit(0);
@@ -41,6 +47,13 @@ namespace UnityCliBridge.Core
         private static int activeClientCount;
         
         
+        /// <summary>
+        /// Whether client connections are logged (Project Settings > Unity CLI Bridge). Off by default:
+        /// every CLI call opens a connection, so the entries would bury the project's own messages.
+        /// Cached because connections are handled off the main thread.
+        /// </summary>
+        internal static volatile bool LogConnections;
+
         private static BridgeStatus _status = BridgeStatus.NotConfigured;
         public static BridgeStatus Status
         {
@@ -49,8 +62,13 @@ namespace UnityCliBridge.Core
             {
                 if (_status != value)
                 {
+                    // Connected comes and goes with the clients; other changes concern the listener.
+                    var isConnectionChange = value == BridgeStatus.Connected || _status == BridgeStatus.Connected;
                     _status = value;
-                    BridgeLogger.Log($"Status changed to: {value}");
+                    if (!isConnectionChange || LogConnections)
+                    {
+                        BridgeLogger.Log($"Status changed to: {value}");
+                    }
                 }
             }
         }
@@ -85,13 +103,15 @@ namespace UnityCliBridge.Core
         
 
         /// <summary>
-        /// Load Project Settings (Project Settings > Unity CLI Bridge) and apply host/port.
+        /// Load Project Settings (Project Settings > Unity CLI Bridge) and apply them.
         /// </summary>
         private static void TryLoadProjectSettingsAndApply()
         {
+            LogConnections = false;
             ApplyProjectSettings(() =>
             {
                 var settings = UnityCliBridgeProjectSettings.instance;
+                LogConnections = settings != null && settings.LogConnections;
                 return (settings != null ? settings.ResolvedUnityHost : "localhost",
                     settings != null ? settings.ResolvedPort : DEFAULT_PORT);
             });
@@ -366,7 +386,7 @@ namespace UnityCliBridge.Core
                 }
 
                 // Start accepting connections asynchronously
-                listenerTask = Task.Run(() => AcceptConnectionsAsync(cancellationTokenSource.Token));
+                listenerTask = Task.Run(() => AcceptConnectionsAsync(listener, cancellationTokenSource.Token));
             }
             catch (SocketException ex)
             {
@@ -416,18 +436,21 @@ namespace UnityCliBridge.Core
         /// <summary>
         /// Accepts incoming TCP connections asynchronously
         /// </summary>
-        private static async Task AcceptConnectionsAsync(CancellationToken cancellationToken)
+        private static async Task AcceptConnectionsAsync(TcpListener listener, CancellationToken cancellationToken)
         {
             while (!cancellationToken.IsCancellationRequested)
             {
                 try
                 {
-                    var tcpClient = await AcceptClientAsync(tcpListener, cancellationToken);
+                    var tcpClient = await AcceptClientAsync(listener, cancellationToken);
                     if (tcpClient != null)
                     {
                         Interlocked.Increment(ref activeClientCount);
                         Status = BridgeStatus.Connected;
-                        BridgeLogger.Log($"Client connected from {tcpClient.Client.RemoteEndPoint}");
+                        if (LogConnections)
+                        {
+                            BridgeLogger.Log($"Client connected from {tcpClient.Client.RemoteEndPoint}");
+                        }
                         
                         // Handle client in a separate task
                         _ = Task.Run(() => HandleClientAsync(tcpClient, cancellationToken));
@@ -606,7 +629,10 @@ namespace UnityCliBridge.Core
                 {
                     Status = BridgeStatus.Disconnected;
                 }
-                BridgeLogger.Log($"Client disconnected: {clientLabel}");
+                if (LogConnections)
+                {
+                    BridgeLogger.Log($"Client disconnected: {clientLabel}");
+                }
             }
         }
         

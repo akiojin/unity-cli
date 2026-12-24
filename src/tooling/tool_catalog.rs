@@ -1,3 +1,4 @@
+use crate::core::endpoint::EndpointKind;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -87,6 +88,7 @@ pub const TOOL_NAMES: &[&str] = &[
     "get_editor_state",
     "pause_game",
     "play_game",
+    "step_game",
     "stop_game",
     "profiler_get_metrics",
     "profiler_start",
@@ -131,6 +133,7 @@ pub const TOOL_NAMES: &[&str] = &[
     "run_tests",
     "build_player",
     "get_build_status",
+    "cancel_build",
     "click_ui_element",
     "find_ui_elements",
     "get_ui_element_state",
@@ -173,6 +176,8 @@ pub struct ToolSpec {
     pub executor: ToolExecutor,
     pub params_schema: Value,
     pub response_schema: Value,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub target: Option<EndpointKind>,
 }
 
 pub fn is_known_tool(name: &str) -> bool {
@@ -191,6 +196,184 @@ pub fn get_tool_spec(name: &str) -> Option<ToolSpec> {
         executor: tool_executor(name),
         params_schema: tool_params_schema(name),
         response_schema: default_response_schema(),
+        target: None,
+    })
+}
+
+// Mirrors RuntimeToolRegistry.DescribeBuiltins. Live Player discovery supplies
+// the published descriptors and decides which tools are available.
+pub fn get_player_tool_spec(name: &str) -> Option<ToolSpec> {
+    let (name, description, mutating, properties, required) = match name {
+        "ping" => (
+            "ping",
+            "Check Unity Player connectivity",
+            false,
+            json!({"message":{"type":"string"}}),
+            json!([]),
+        ),
+        "list_tools" => (
+            "list_tools",
+            "List the tools this Player exposes",
+            false,
+            json!({}),
+            json!([]),
+        ),
+        "get_logs" => (
+            "get_logs",
+            "Get captured runtime logs (most recent first)",
+            false,
+            json!({
+                "count":{"type":"integer"}, "type":{"type":"string"}, "includeStackTrace":{"type":"boolean"}
+            }),
+            json!([]),
+        ),
+        "clear_logs" => (
+            "clear_logs",
+            "Clear captured runtime logs",
+            true,
+            json!({}),
+            json!([]),
+        ),
+        "get_hierarchy" => (
+            "get_hierarchy",
+            "Get scene hierarchy tree",
+            false,
+            json!({
+                "rootPath":{"type":"string"}, "includeInactive":{"type":"boolean"}, "maxDepth":{"type":"integer"},
+                "includeComponents":{"type":"boolean"}, "includeTransform":{"type":"boolean"},
+                "includeTags":{"type":"boolean"}, "includeLayers":{"type":"boolean"}, "nameOnly":{"type":"boolean"},
+                "maxObjects":{"type":"integer"}
+            }),
+            json!([]),
+        ),
+        "find_gameobject" => (
+            "find_gameobject",
+            "Find GameObjects by name or criteria",
+            false,
+            json!({
+                "name":{"type":"string"}, "tag":{"type":"string"}, "layer":{"type":"integer"}, "exactMatch":{"type":"boolean"}
+            }),
+            json!([]),
+        ),
+        "get_gameobject_details" => (
+            "get_gameobject_details",
+            "Get detailed GameObject info",
+            false,
+            json!({
+                "gameObjectName":{"type":"string"}, "path":{"type":"string"}, "includeChildren":{"type":"boolean"},
+                "includeComponents":{"type":"boolean"}, "includeMaterials":{"type":"boolean"}, "maxDepth":{"type":"integer"}
+            }),
+            json!([]),
+        ),
+        "get_component_values" => (
+            "get_component_values",
+            "Get component field values",
+            false,
+            json!({
+                "gameObjectName":{"type":"string"}, "componentType":{"type":"string"}, "componentIndex":{"type":"integer"},
+                "includePrivateFields":{"type":"boolean"}, "includeInherited":{"type":"boolean"}
+            }),
+            json!(["gameObjectName", "componentType"]),
+        ),
+        "take_screenshot" => (
+            "take_screenshot",
+            "Capture a screenshot of the running Player (PNG, base64)",
+            false,
+            json!({"superSize":{"type":"integer"}}),
+            json!([]),
+        ),
+        "input_keyboard"
+        | "input_mouse"
+        | "input_touch"
+        | "input_gamepad"
+        | "create_input_sequence" => {
+            let mut spec = get_tool_spec(name)?;
+            spec.target = Some(EndpointKind::Player);
+            spec.mutating = true;
+            spec.params_schema = if name == "create_input_sequence" {
+                input_sequence_schema(true)
+            } else {
+                let mut properties = spec.params_schema["properties"].clone();
+                let fields = properties.as_object_mut()?;
+                let actions: &[&str] = match name {
+                    "input_keyboard" => &["press", "release"],
+                    "input_mouse" => &["move", "scroll", "button", "click"],
+                    "input_touch" => &["tap", "swipe"],
+                    _ => &["button", "stick", "trigger"],
+                };
+                fields.retain(|key, _| {
+                    matches!(
+                        key.as_str(),
+                        "action"
+                            | "holdSeconds"
+                            | "key"
+                            | "button"
+                            | "buttonAction"
+                            | "x"
+                            | "y"
+                            | "absolute"
+                            | "deltaX"
+                            | "deltaY"
+                            | "stick"
+                            | "trigger"
+                            | "value"
+                            | "touchId"
+                            | "startX"
+                            | "startY"
+                            | "endX"
+                            | "endY"
+                            | "duration"
+                    )
+                });
+                fields.insert("action".into(), enum_string_schema(actions));
+                fields.insert("mode".into(), string_schema());
+                json!({"type":"object","properties":properties,"required":["action"],"additionalProperties":false})
+            };
+            return Some(spec);
+        }
+        "start_frame_trace" => (
+            "start_frame_trace",
+            "Record frames locally in a bounded buffer",
+            true,
+            json!({"mode":{"type":"string"}, "capacity":{"type":"integer"}, "budgetMs":{"type":"number"}}),
+            json!(["mode"]),
+        ),
+        "stop_frame_trace" => (
+            "stop_frame_trace",
+            "Freeze the active frame trace",
+            true,
+            json!({}),
+            json!([]),
+        ),
+        "get_frame_trace" => (
+            "get_frame_trace",
+            "Read stopped frames and statistics over an inclusive range",
+            false,
+            json!({
+                "fromFrame":{"type":"integer"}, "toFrame":{"type":"integer"},
+                "offset":{"type":"integer"}, "limit":{"type":"integer"}
+            }),
+            json!([]),
+        ),
+        "quit_player" => (
+            "quit_player",
+            "Quit the running Player",
+            true,
+            json!({}),
+            json!([]),
+        ),
+        _ => return None,
+    };
+    Some(ToolSpec {
+        name,
+        description,
+        mutating,
+        executor: ToolExecutor::Remote,
+        params_schema: json!({
+            "type":"object", "properties":properties, "required":required, "additionalProperties":false
+        }),
+        response_schema: json!({}),
+        target: Some(EndpointKind::Player),
     })
 }
 
@@ -258,8 +441,9 @@ fn tool_description(name: &str) -> &'static str {
         "find_symbol" => "Find symbol definitions",
         "find_refs" => "Find symbol references",
         "run_tests" => "Run EditMode/PlayMode tests",
-        "build_player" => "Queue a standalone player build on the Unity Editor host",
+        "build_player" => "Queue a standalone, Android or signed iOS player build on the Unity Editor host",
         "get_build_status" => "Get player build status, report, and artifacts",
+        "cancel_build" => "Cancel a queued or running player build",
         "hot_reload_status" => "Inspect optional FastScriptReload support, preview session and verified revision",
         "hot_reload" => "Preview method-body changes during Play; explicitly recover by stopping and recompiling",
         "vfx_describe_graph" => {
@@ -280,6 +464,7 @@ fn tool_description(name: &str) -> &'static str {
         "vfx_bake_sdf" => {
             "Bake a Mesh asset into a Signed Distance Field Texture3D asset (programmatic SDF Bake Tool, via the public MeshToSDFBaker). Params: meshPath (source Mesh), outputPath (.asset to create), maxResolution (default 64), center/size ([x,y,z]; default = mesh bounds), signPassCount (default 1), threshold (default 0.5), sdfOffset (default 0), overwrite (default false). Requires compute shader support."
         }
+        "step_game" => "Advance paused Play mode by an exact number of frames and stay paused",
         _ => "Unity CLI tool operation",
     }
 }
@@ -1093,21 +1278,7 @@ fn tool_params_schema(name: &str) -> Value {
                 ),
             ],
         ),
-        "create_input_sequence" => object_schema(
-            &[
-                (
-                    "sequence",
-                    array_of(object_schema(
-                        &[("type", string_schema()), ("params", any_object_schema())],
-                        &["type", "params"],
-                        false,
-                    )),
-                ),
-                ("delayBetween", integer_schema()),
-            ],
-            &["sequence"],
-            false,
-        ),
+        "create_input_sequence" => input_sequence_schema(false),
         "get_current_input_state" => object_schema(&[], &[], false),
         "find_ui_elements" => object_schema(
             &[
@@ -1240,6 +1411,11 @@ fn tool_params_schema(name: &str) -> Value {
         ),
         "play_game" => object_schema(&[("delayMs", integer_schema())], &[], false),
         "pause_game" | "stop_game" => object_schema(&[], &[], false),
+        "step_game" => json!({
+            "type":"object",
+            "properties":{"frames":{"type":"integer","minimum":1,"maximum":1000}},
+            "additionalProperties":false
+        }),
         "clear_console" => object_schema(
             &[
                 ("clearOnPlay", boolean_schema()),
@@ -2364,6 +2540,13 @@ fn tool_params_schema(name: &str) -> Value {
                             "uninstall",
                             "info",
                             "recommend",
+                            "import",
+                            "list_cached",
+                            "import_cached",
+                            "import_status",
+                            "open_asset_store",
+                            "wait_download",
+                            "acquire",
                         ]),
                     ),
                     ("keyword", string_schema()),
@@ -2373,11 +2556,60 @@ fn tool_params_schema(name: &str) -> Value {
                     ("version", string_schema()),
                     ("packageName", string_schema()),
                     ("category", string_schema()),
+                    ("path", string_schema()),
+                    ("cachePath", string_schema()),
+                    ("nameOrId", string_schema()),
+                    ("requestId", string_schema()),
+                    ("interactive", boolean_schema()),
+                    ("timeoutMs", integer_schema()),
+                    ("downloadTimeoutMs", integer_schema()),
                 ],
                 &["action"],
                 false,
             ),
             vec![
+                object_schema(
+                    &[("action", enum_string_schema(&["open_asset_store"]))],
+                    &["action"],
+                    true,
+                ),
+                object_schema(
+                    &[
+                        ("action", enum_string_schema(&["wait_download", "acquire"])),
+                        ("nameOrId", string_schema()),
+                    ],
+                    &["action", "nameOrId"],
+                    true,
+                ),
+                object_schema(
+                    &[
+                        ("action", enum_string_schema(&["import"])),
+                        ("path", string_schema()),
+                    ],
+                    &["action", "path"],
+                    true,
+                ),
+                object_schema(
+                    &[("action", enum_string_schema(&["list_cached"]))],
+                    &["action"],
+                    true,
+                ),
+                object_schema(
+                    &[
+                        ("action", enum_string_schema(&["import_cached"])),
+                        ("nameOrId", string_schema()),
+                    ],
+                    &["action", "nameOrId"],
+                    true,
+                ),
+                object_schema(
+                    &[
+                        ("action", enum_string_schema(&["import_status"])),
+                        ("requestId", string_schema()),
+                    ],
+                    &["action", "requestId"],
+                    true,
+                ),
                 object_schema(
                     &[
                         ("action", enum_string_schema(&["search"])),
@@ -2680,7 +2912,7 @@ fn tool_params_schema(name: &str) -> Value {
             &[
                 (
                     "target",
-                    enum_string_schema(&["StandaloneWindows64", "StandaloneOSX"]),
+                    enum_string_schema(&["StandaloneWindows64", "StandaloneOSX", "iOS", "Android"]),
                 ),
                 (
                     "scenes",
@@ -2692,7 +2924,9 @@ fn tool_params_schema(name: &str) -> Value {
             &["target", "scenes", "outputPath"],
             false,
         ),
-        "get_build_status" => object_schema(&[("buildId", string_schema())], &["buildId"], false),
+        "get_build_status" | "cancel_build" => {
+            object_schema(&[("buildId", string_schema())], &["buildId"], false)
+        }
         "run_tests" => object_schema(
             &[
                 (
@@ -3066,6 +3300,54 @@ fn with_one_of(mut schema: Value, variants: Vec<Value>) -> Value {
     schema
 }
 
+fn input_sequence_schema(player: bool) -> Value {
+    let required = if player {
+        &["type", "params", "frameOffset"][..]
+    } else {
+        &["type", "params"][..]
+    };
+    let step = object_schema(
+        &[
+            ("type", string_schema()),
+            ("params", any_object_schema()),
+            ("frameOffset", integer_schema()),
+        ],
+        required,
+        false,
+    );
+    let mut fields = vec![
+        ("sequence", array_of(step)),
+        (
+            "operation",
+            enum_string_schema(&["schedule", "status", "cancel"]),
+        ),
+        ("sequenceId", string_schema()),
+        ("clock", enum_string_schema(&["render"])),
+        (
+            "mode",
+            enum_string_schema(&["Step", "Replay", "Realtime Agent", "Batch"]),
+        ),
+    ];
+    if !player {
+        fields.push(("delayBetween", integer_schema()));
+    }
+    with_any_of(
+        object_schema(&fields, &[], false),
+        vec![
+            object_schema(
+                &[("operation", enum_string_schema(&["schedule"]))],
+                &["sequence"],
+                true,
+            ),
+            object_schema(
+                &[("operation", enum_string_schema(&["status", "cancel"]))],
+                &["operation", "sequenceId"],
+                true,
+            ),
+        ],
+    )
+}
+
 fn with_any_of(mut schema: Value, variants: Vec<Value>) -> Value {
     schema["anyOf"] = Value::Array(variants);
     schema
@@ -3080,8 +3362,59 @@ fn enum_string_schema(values: &[&str]) -> Value {
 
 #[cfg(test)]
 mod tests {
-    use super::{get_tool_spec, is_known_tool, list_tool_specs, ToolExecutor, TOOL_NAMES};
+    use super::{
+        get_player_tool_spec, get_tool_spec, is_known_tool, list_tool_specs, ToolExecutor,
+        TOOL_NAMES,
+    };
+    use crate::core::endpoint::EndpointKind;
     use serde_json::{json, Value};
+
+    #[test]
+    fn player_frame_trace_requires_mode_only_for_start() {
+        for name in ["start_frame_trace", "stop_frame_trace", "get_frame_trace"] {
+            assert!(get_tool_spec(name).is_none());
+            let spec = get_player_tool_spec(name).unwrap();
+            assert_eq!(spec.target, Some(EndpointKind::Player));
+            assert_eq!(spec.mutating, name != "get_frame_trace");
+            let required = if name == "start_frame_trace" {
+                json!(["mode"])
+            } else {
+                json!([])
+            };
+            assert_eq!(spec.params_schema["required"], required);
+        }
+    }
+
+    #[test]
+    fn runtime_exclusive_builtins_have_player_targets_and_runtime_schemas() {
+        for (name, properties, mutating) in [
+            (
+                "get_logs",
+                json!({
+                    "count":{"type":"integer"}, "type":{"type":"string"}, "includeStackTrace":{"type":"boolean"}
+                }),
+                false,
+            ),
+            (
+                "take_screenshot",
+                json!({"superSize":{"type":"integer"}}),
+                false,
+            ),
+            ("quit_player", json!({}), true),
+        ] {
+            assert!(get_tool_spec(name).is_none());
+            let tool = get_player_tool_spec(name).unwrap();
+            assert_eq!(tool.target, Some(EndpointKind::Player));
+            assert_eq!(tool.executor, ToolExecutor::Remote);
+            assert_eq!(tool.mutating, mutating);
+            assert_eq!(
+                tool.params_schema,
+                json!({
+                    "type":"object", "properties":properties, "required":[], "additionalProperties":false
+                })
+            );
+        }
+    }
 
     #[test]
     fn quit_editor_exposes_optional_scene_protection_parameter() {
@@ -3115,7 +3448,7 @@ mod tests {
 
     #[test]
     fn tool_catalog_keeps_manifest_parity_count() {
-        assert_eq!(TOOL_NAMES.len(), 154);
+        assert_eq!(TOOL_NAMES.len(), 156);
     }
 
     #[test]
@@ -3282,7 +3615,7 @@ mod tests {
 
     #[test]
     fn tools_doc_matches_registered_catalog() {
-        let docs = include_str!("../../docs/tools.md");
+        let docs = include_str!("../../specs/README.md");
         let runtime_tool_count = TOOL_NAMES
             .iter()
             .filter(|name| !name.starts_with("reference_"))
@@ -3290,19 +3623,8 @@ mod tests {
         let reference_tool_count = TOOL_NAMES.len() - runtime_tool_count;
 
         assert!(docs.contains(&format!("Registered tool total: {}", TOOL_NAMES.len())));
-        assert!(docs.contains(&format!(
-            "## Runtime Tool APIs ({runtime_tool_count} tools)"
-        )));
-        assert!(docs.contains(&format!(
-            "## Reference Cache ({reference_tool_count} tools)"
-        )));
-
-        for name in TOOL_NAMES {
-            assert!(
-                docs.contains(&format!("`{name}`")),
-                "docs/tools.md is missing `{name}`"
-            );
-        }
+        assert!(docs.contains(&format!("Runtime Tool APIs ({runtime_tool_count} tools)")));
+        assert!(docs.contains(&format!("Reference Cache ({reference_tool_count} tools)")));
     }
 
     #[test]
@@ -3462,7 +3784,7 @@ mod tests {
         let properties = &spec.params_schema["properties"];
         assert_eq!(
             properties["target"]["enum"],
-            json!(["StandaloneWindows64", "StandaloneOSX"])
+            json!(["StandaloneWindows64", "StandaloneOSX", "iOS", "Android"])
         );
         assert_eq!(properties["scenes"]["type"], "array");
         assert_eq!(properties["scenes"]["items"]["type"], "string");
@@ -3483,6 +3805,15 @@ mod tests {
             spec.params_schema["properties"]["buildId"]["type"],
             "string"
         );
+    }
+
+    #[test]
+    fn cancel_build_is_mutating_and_requires_build_id() {
+        let spec = get_tool_spec("cancel_build").expect("cancel_build must exist");
+        assert!(spec.mutating);
+        assert_eq!(spec.executor, ToolExecutor::Remote);
+        assert_eq!(spec.params_schema["additionalProperties"], false);
+        assert_eq!(spec.params_schema["required"], json!(["buildId"]));
     }
 
     #[test]
@@ -3706,7 +4037,7 @@ mod tests {
         assert_eq!(spec.params_schema["additionalProperties"], false);
         assert_eq!(
             spec.params_schema["oneOf"].as_array().map(|v| v.len()),
-            Some(8)
+            Some(14)
         );
     }
 

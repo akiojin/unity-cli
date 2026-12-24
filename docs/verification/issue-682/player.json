@@ -1,0 +1,696 @@
+{
+  "record": {
+    "comparison": null,
+    "conditions": {
+      "applicationVersion": "0.1.0",
+      "buildGuid": "da29d830703643cebb1f6f40b31cd0c9",
+      "declaredByGame": {
+        "seedManaged": true,
+        "wallClockIndependent": true
+      },
+      "fixedStepMs": 16.66666753590107,
+      "platform": "OSXPlayer",
+      "unityVersion": "6000.3.30f1"
+    },
+    "equalSpeedEvidence": true,
+    "equalSpeedReason": null,
+    "frame": 240,
+    "frameLimit": 240,
+    "mode": "Replay",
+    "outcome": "completed",
+    "pace": {
+      "elapsedMs": 3985.094291,
+      "maxCatchUp": 1,
+      "simulatedMs": 3983.333541080355
+    },
+    "pendingFrames": 0,
+    "role": "record",
+    "runError": null,
+    "running": false,
+    "seed": 42,
+    "state": {
+      "height": 0.0,
+      "jumps": 1,
+      "position": -0.1497475
+    },
+    "stateHash": "790d4ca19bc5e2bb",
+    "stepInput": null
+  },
+  "replays": [
+    {
+      "comparison": {
+        "baselineFrames": 240,
+        "baselineMode": "Replay",
+        "comparedFrames": 240,
+        "firstDivergence": null,
+        "verdict": "match"
+      },
+      "conditions": {
+        "applicationVersion": "0.1.0",
+        "buildGuid": "da29d830703643cebb1f6f40b31cd0c9",
+        "declaredByGame": {
+          "seedManaged": true,
+          "wallClockIndependent": true
+        },
+        "fixedStepMs": 16.66666753590107,
+        "platform": "OSXPlayer",
+        "unityVersion": "6000.3.30f1"
+      },
+      "equalSpeedEvidence": true,
+      "equalSpeedReason": null,
+      "frame": 240,
+      "frameLimit": 240,
+      "mode": "Replay",
+      "outcome": "completed",
+      "pace": {
+        "elapsedMs": 3984.199042,
+        "maxCatchUp": 1,
+        "simulatedMs": 3983.333541080355
+      },
+      "pendingFrames": 0,
+      "role": "replay",
+      "runError": null,
+      "running": false,
+      "seed": 42,
+      "state": {
+        "height": 0.0,
+        "jumps": 1,
+        "position": -0.1497475
+      },
+      "stateHash": "790d4ca19bc5e2bb",
+      "stepInput": null
+    },
+    {
+      "comparison": {
+        "baselineFrames": 240,
+        "baselineMode": "Replay",
+        "comparedFrames": 240,
+        "firstDivergence": null,
+        "verdict": "match"
+      },
+      "conditions": {
+        "applicationVersion": "0.1.0",
+        "buildGuid": "da29d830703643cebb1f6f40b31cd0c9",
+        "declaredByGame": {
+          "seedManaged": true,
+          "wallClockIndependent": true
+        },
+        "fixedStepMs": 16.66666753590107,
+        "platform": "OSXPlayer",
+        "unityVersion": "6000.3.30f1"
+      },
+      "equalSpeedEvidence": true,
+      "equalSpeedReason": null,
+      "frame": 240,
+      "frameLimit": 240,
+      "mode": "Replay",
+      "outcome": "completed",
+      "pace": {
+        "elapsedMs": 3983.5069580000018,
+        "maxCatchUp": 1,
+        "simulatedMs": 3983.333541080355
+      },
+      "pendingFrames": 0,
+      "role": "replay",
+      "runError": null,
+      "running": false,
+      "seed": 42,
+      "state": {
+        "height": 0.0,
+        "jumps": 1,
+        "position": -0.1497475
+      },
+      "stateHash": "790d4ca19bc5e2bb",
+      "stepInput": null
+    }
+  ],
+  "perturbed": {
+    "comparison": {
+      "baselineFrames": 240,
+      "baselineMode": "Replay",
+      "comparedFrames": 137,
+      "firstDivergence": {
+        "actualHash": "aeaf7c610e5b804c",
+        "expectedHash": "b3bc160ec273d79b",
+        "frame": 137,
+        "kind": "state"
+      },
+      "verdict": "diverged"
+    },
+    "conditions": {
+      "applicationVersion": "0.1.0",
+      "buildGuid": "da29d830703643cebb1f6f40b31cd0c9",
+      "declaredByGame": {
+        "seedManaged": true,
+        "wallClockIndependent": true
+      },
+      "fixedStepMs": 16.66666753590107,
+      "platform": "OSXPlayer",
+      "unityVersion": "6000.3.30f1"
+    },
+    "equalSpeedEvidence": true,
+    "equalSpeedReason": null,
+    "frame": 240,
+    "frameLimit": 240,
+    "mode": "Replay",
+    "outcome": "completed",
+    "pace": {
+      "elapsedMs": 3983.5502910000014,
+      "maxCatchUp": 1,
+      "simulatedMs": 3983.333541080355
+    },
+    "pendingFrames": 0,
+    "role": "replay",
+    "runError": null,
+    "running": false,
+    "seed": 42,
+    "state": {
+      "height": 0.0,
+      "jumps": 1,
+      "position": -0.1496475
+    },
+    "stateHash": "f0df66ca326f6752",
+    "stepInput": null
+  },
+  "stopped": {
+    "comparison": {
+      "baselineFrames": 240,
+      "baselineMode": "Replay",
+      "comparedFrames": 1,
+      "firstDivergence": null,
+      "verdict": "incomplete"
+    },
+    "conditions": {
+      "applicationVersion": "0.1.0",
+      "buildGuid": "da29d830703643cebb1f6f40b31cd0c9",
+      "declaredByGame": {
+        "seedManaged": true,
+        "wallClockIndependent": true
+      },
+      "fixedStepMs": 16.66666753590107,
+      "platform": "OSXPlayer",
+      "unityVersion": "6000.3.30f1"
+    },
+    "equalSpeedEvidence": false,
+    "equalSpeedReason": "The run did not complete",
+    "frame": 1,
+    "frameLimit": 240,
+    "mode": "Replay",
+    "outcome": "stopped",
+    "pace": {
+      "elapsedMs": 11.421709000002013,
+      "maxCatchUp": 1,
+      "simulatedMs": 0.0
+    },
+    "pendingFrames": 0,
+    "role": "replay",
+    "runError": null,
+    "running": false,
+    "seed": 42,
+    "stateHash": "bc2999436fafcf4d",
+    "stepInput": null
+  },
+  "foreignBuild": {
+    "exit": 6,
+    "output": {
+      "command": "raw replay_play",
+      "data": {
+        "code": "CUSTOM_TOOL_FAILED",
+        "details": {
+          "exceptionType": "System.InvalidOperationException",
+          "tool": "replay_play"
+        },
+        "error": "The recording has a different buildGuid. Record again with this build",
+        "id": "1",
+        "status": "error",
+        "success": false,
+        "version": "0.22.0"
+      },
+      "errors": [
+        {
+          "code": "CUSTOM_TOOL_FAILED",
+          "message": "The recording has a different buildGuid. Record again with this build (code: CUSTOM_TOOL_FAILED)"
+        }
+      ],
+      "success": false,
+      "warnings": []
+    }
+  },
+  "steps": [
+    {
+      "comparison": null,
+      "conditions": {
+        "applicationVersion": "0.1.0",
+        "buildGuid": "da29d830703643cebb1f6f40b31cd0c9",
+        "declaredByGame": {
+          "seedManaged": true,
+          "wallClockIndependent": true
+        },
+        "fixedStepMs": 16.66666753590107,
+        "platform": "OSXPlayer",
+        "unityVersion": "6000.3.30f1"
+      },
+      "equalSpeedEvidence": false,
+      "equalSpeedReason": "Step does not run at normal speed",
+      "frame": 0,
+      "frameLimit": 10,
+      "mode": "Step",
+      "outcome": "running",
+      "pace": null,
+      "pendingFrames": 0,
+      "role": "step",
+      "runError": null,
+      "running": true,
+      "seed": 42,
+      "state": {
+        "height": 0.0,
+        "jumps": 0,
+        "position": 0.0
+      },
+      "stateHash": "40d69e0cf0f65c45",
+      "stepInput": null
+    },
+    {
+      "comparison": null,
+      "conditions": {
+        "applicationVersion": "0.1.0",
+        "buildGuid": "da29d830703643cebb1f6f40b31cd0c9",
+        "declaredByGame": {
+          "seedManaged": true,
+          "wallClockIndependent": true
+        },
+        "fixedStepMs": 16.66666753590107,
+        "platform": "OSXPlayer",
+        "unityVersion": "6000.3.30f1"
+      },
+      "equalSpeedEvidence": false,
+      "equalSpeedReason": "Step does not run at normal speed",
+      "frame": 1,
+      "frameLimit": 10,
+      "mode": "Step",
+      "outcome": "running",
+      "pace": null,
+      "pendingFrames": 0,
+      "role": "step",
+      "runError": null,
+      "running": true,
+      "seed": 42,
+      "state": {
+        "height": 0.0805555657,
+        "jumps": 1,
+        "position": 0.002801774
+      },
+      "stateHash": "2055261d0bd47773",
+      "stepInput": {
+        "baseFrame": 39935,
+        "changes": [
+          {
+            "appliedFrame": 39935,
+            "consumedFrame": null,
+            "control": "keyboard/J",
+            "error": null,
+            "index": 0,
+            "inputId": -7,
+            "late": false,
+            "reason": "step",
+            "requestedFrame": 39935
+          }
+        ],
+        "droppedMovements": 0,
+        "held": [
+          "keyboard/J"
+        ],
+        "mode": "Step",
+        "sequenceId": "48a0bc3957b045f498048d255526603c",
+        "status": "completed",
+        "totalSteps": 1,
+        "unexecuted": 0
+      }
+    },
+    {
+      "comparison": null,
+      "conditions": {
+        "applicationVersion": "0.1.0",
+        "buildGuid": "da29d830703643cebb1f6f40b31cd0c9",
+        "declaredByGame": {
+          "seedManaged": true,
+          "wallClockIndependent": true
+        },
+        "fixedStepMs": 16.66666753590107,
+        "platform": "OSXPlayer",
+        "unityVersion": "6000.3.30f1"
+      },
+      "equalSpeedEvidence": false,
+      "equalSpeedReason": "Step does not run at normal speed",
+      "frame": 2,
+      "frameLimit": 10,
+      "mode": "Step",
+      "outcome": "running",
+      "pace": null,
+      "pendingFrames": 0,
+      "role": "step",
+      "runError": null,
+      "running": true,
+      "seed": 42,
+      "state": {
+        "height": 0.158333346,
+        "jumps": 1,
+        "position": -0.0031831048
+      },
+      "stateHash": "aa64dcaa998960dc",
+      "stepInput": {
+        "baseFrame": 40813,
+        "changes": [
+          {
+            "appliedFrame": 40813,
+            "consumedFrame": null,
+            "control": "keyboard/J",
+            "error": null,
+            "index": 0,
+            "inputId": -8,
+            "late": false,
+            "reason": "step",
+            "requestedFrame": 40813
+          }
+        ],
+        "droppedMovements": 0,
+        "held": [],
+        "mode": "Step",
+        "sequenceId": "0550b73117e54b578ceff14cd3febbd9",
+        "status": "completed",
+        "totalSteps": 1,
+        "unexecuted": 0
+      }
+    },
+    {
+      "comparison": null,
+      "conditions": {
+        "applicationVersion": "0.1.0",
+        "buildGuid": "da29d830703643cebb1f6f40b31cd0c9",
+        "declaredByGame": {
+          "seedManaged": true,
+          "wallClockIndependent": true
+        },
+        "fixedStepMs": 16.66666753590107,
+        "platform": "OSXPlayer",
+        "unityVersion": "6000.3.30f1"
+      },
+      "equalSpeedEvidence": false,
+      "equalSpeedReason": "Step does not run at normal speed",
+      "frame": 3,
+      "frameLimit": 10,
+      "mode": "Step",
+      "outcome": "running",
+      "pace": null,
+      "pendingFrames": 0,
+      "role": "step",
+      "runError": null,
+      "running": true,
+      "seed": 42,
+      "state": {
+        "height": 0.233333364,
+        "jumps": 1,
+        "position": -0.009424467
+      },
+      "stateHash": "c799c5a67aaa6a6c",
+      "stepInput": null
+    },
+    {
+      "comparison": null,
+      "conditions": {
+        "applicationVersion": "0.1.0",
+        "buildGuid": "da29d830703643cebb1f6f40b31cd0c9",
+        "declaredByGame": {
+          "seedManaged": true,
+          "wallClockIndependent": true
+        },
+        "fixedStepMs": 16.66666753590107,
+        "platform": "OSXPlayer",
+        "unityVersion": "6000.3.30f1"
+      },
+      "equalSpeedEvidence": false,
+      "equalSpeedReason": "Step does not run at normal speed",
+      "frame": 4,
+      "frameLimit": 10,
+      "mode": "Step",
+      "outcome": "running",
+      "pace": null,
+      "pendingFrames": 0,
+      "role": "step",
+      "runError": null,
+      "running": true,
+      "seed": 42,
+      "state": {
+        "height": 0.3055556,
+        "jumps": 1,
+        "position": -0.009045063
+      },
+      "stateHash": "38f1a951a070e1d1",
+      "stepInput": null
+    }
+  ],
+  "stepFinal": {
+    "comparison": null,
+    "conditions": {
+      "applicationVersion": "0.1.0",
+      "buildGuid": "da29d830703643cebb1f6f40b31cd0c9",
+      "declaredByGame": {
+        "seedManaged": true,
+        "wallClockIndependent": true
+      },
+      "fixedStepMs": 16.66666753590107,
+      "platform": "OSXPlayer",
+      "unityVersion": "6000.3.30f1"
+    },
+    "equalSpeedEvidence": false,
+    "equalSpeedReason": "Step does not run at normal speed",
+    "frame": 10,
+    "frameLimit": 10,
+    "mode": "Step",
+    "outcome": "completed",
+    "pace": null,
+    "pendingFrames": 0,
+    "role": "step",
+    "runError": null,
+    "running": false,
+    "seed": 42,
+    "state": {
+      "height": 0.6805557,
+      "jumps": 1,
+      "position": 0.151009277
+    },
+    "stateHash": "495f7501b7fd0e72",
+    "stepInput": {
+      "baseFrame": 42669,
+      "changes": [
+        {
+          "appliedFrame": 42671,
+          "consumedFrame": null,
+          "control": "keyboard/D",
+          "error": null,
+          "index": 0,
+          "inputId": -9,
+          "late": false,
+          "reason": "step",
+          "requestedFrame": 42671
+        },
+        {
+          "appliedFrame": 42673,
+          "consumedFrame": null,
+          "control": "keyboard/D",
+          "error": null,
+          "index": 1,
+          "inputId": -10,
+          "late": false,
+          "reason": "step",
+          "requestedFrame": 42673
+        }
+      ],
+      "droppedMovements": 0,
+      "held": [],
+      "mode": "Step",
+      "sequenceId": "0ce7fdcf3dbc4e738de3cff9e2f142f1",
+      "status": "completed",
+      "totalSteps": 2,
+      "unexecuted": 0
+    }
+  },
+  "stepFrames": [
+    {
+      "frame": 1,
+      "input": {
+        "jump": 1.0,
+        "move": 0.0
+      },
+      "renderFrame": 39935,
+      "stateHash": "2055261d0bd47773"
+    },
+    {
+      "frame": 2,
+      "input": {
+        "jump": 0.0,
+        "move": 0.0
+      },
+      "renderFrame": 40813,
+      "stateHash": "aa64dcaa998960dc"
+    },
+    {
+      "frame": 3,
+      "input": {
+        "jump": 0.0,
+        "move": 0.0
+      },
+      "renderFrame": 41687,
+      "stateHash": "c799c5a67aaa6a6c"
+    },
+    {
+      "frame": 4,
+      "input": {
+        "jump": 0.0,
+        "move": 0.0
+      },
+      "renderFrame": 42610,
+      "stateHash": "38f1a951a070e1d1"
+    },
+    {
+      "frame": 5,
+      "input": {
+        "jump": 0.0,
+        "move": 0.0
+      },
+      "renderFrame": 42669,
+      "stateHash": "bcf879be3d6ebd20"
+    },
+    {
+      "frame": 6,
+      "input": {
+        "jump": 0.0,
+        "move": 0.0
+      },
+      "renderFrame": 42670,
+      "stateHash": "0518d5f80fb5cad1"
+    },
+    {
+      "frame": 7,
+      "input": {
+        "jump": 0.0,
+        "move": 1.0
+      },
+      "renderFrame": 42671,
+      "stateHash": "bc6e1f845be25105"
+    },
+    {
+      "frame": 8,
+      "input": {
+        "jump": 0.0,
+        "move": 1.0
+      },
+      "renderFrame": 42672,
+      "stateHash": "541b806b4329d7e5"
+    },
+    {
+      "frame": 9,
+      "input": {
+        "jump": 0.0,
+        "move": 0.0
+      },
+      "renderFrame": 42673,
+      "stateHash": "b7e949e1cf77a6bc"
+    },
+    {
+      "frame": 10,
+      "input": {
+        "jump": 0.0,
+        "move": 0.0
+      },
+      "renderFrame": 42674,
+      "stateHash": "495f7501b7fd0e72"
+    }
+  ],
+  "replayOfStep": {
+    "comparison": {
+      "baselineFrames": 10,
+      "baselineMode": "Step",
+      "comparedFrames": 10,
+      "firstDivergence": null,
+      "verdict": "match"
+    },
+    "conditions": {
+      "applicationVersion": "0.1.0",
+      "buildGuid": "da29d830703643cebb1f6f40b31cd0c9",
+      "declaredByGame": {
+        "seedManaged": true,
+        "wallClockIndependent": true
+      },
+      "fixedStepMs": 16.66666753590107,
+      "platform": "OSXPlayer",
+      "unityVersion": "6000.3.30f1"
+    },
+    "equalSpeedEvidence": true,
+    "equalSpeedReason": null,
+    "frame": 10,
+    "frameLimit": 10,
+    "mode": "Replay",
+    "outcome": "completed",
+    "pace": {
+      "elapsedMs": 150.6038750000007,
+      "maxCatchUp": 1,
+      "simulatedMs": 150.00000782310963
+    },
+    "pendingFrames": 0,
+    "role": "replay",
+    "runError": null,
+    "running": false,
+    "seed": 42,
+    "state": {
+      "height": 0.6805557,
+      "jumps": 1,
+      "position": 0.151009277
+    },
+    "stateHash": "495f7501b7fd0e72",
+    "stepInput": null
+  },
+  "afterRestart": {
+    "comparison": {
+      "baselineFrames": 240,
+      "baselineMode": "Replay",
+      "comparedFrames": 240,
+      "firstDivergence": null,
+      "verdict": "match"
+    },
+    "conditions": {
+      "applicationVersion": "0.1.0",
+      "buildGuid": "da29d830703643cebb1f6f40b31cd0c9",
+      "declaredByGame": {
+        "seedManaged": true,
+        "wallClockIndependent": true
+      },
+      "fixedStepMs": 16.66666753590107,
+      "platform": "OSXPlayer",
+      "unityVersion": "6000.3.30f1"
+    },
+    "equalSpeedEvidence": true,
+    "equalSpeedReason": null,
+    "frame": 240,
+    "frameLimit": 240,
+    "mode": "Replay",
+    "outcome": "completed",
+    "pace": {
+      "elapsedMs": 3983.499417,
+      "maxCatchUp": 1,
+      "simulatedMs": 3983.333541080355
+    },
+    "pendingFrames": 0,
+    "role": "replay",
+    "runError": null,
+    "running": false,
+    "seed": 42,
+    "state": {
+      "height": 0.0,
+      "jumps": 1,
+      "position": -0.1497475
+    },
+    "stateHash": "790d4ca19bc5e2bb",
+    "stepInput": null
+  }
+}

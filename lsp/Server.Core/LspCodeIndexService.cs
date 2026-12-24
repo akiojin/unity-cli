@@ -15,7 +15,7 @@ public sealed class LspCodeIndexService
         _rootDir = rootDir;
     }
 
-    public async Task<object> BuildAsync(string? outputPath)
+    public async Task<object> BuildAsync(string? outputPath, string scope = "all", bool excludePackageCache = false)
     {
         try
         {
@@ -25,28 +25,24 @@ public sealed class LspCodeIndexService
             }
 
             var entries = new List<CodeIndexEntry>();
-            foreach (var file in LspWorkspaceUtilities.EnumerateUnityCsFiles(_rootDir))
+            var indexedFiles = 0;
+            var skipped = new List<object>();
+            foreach (var file in LspWorkspaceUtilities.EnumerateUnityCsFiles(_rootDir, scope))
             {
+                if (excludePackageCache && LspPathUtilities.ToRel(file, _rootDir).StartsWith("Library/PackageCache/", StringComparison.OrdinalIgnoreCase))
+                    continue;
                 try
                 {
-                    var text = await File.ReadAllTextAsync(file);
+                    var text = await File.ReadAllTextAsync(file, new UTF8Encoding(false, true));
                     var tree = CSharpSyntaxTree.ParseText(text);
                     var root = await tree.GetRootAsync();
                     var relative = LspPathUtilities.ToRel(file, _rootDir);
                     _symbolCollector.CollectSymbols(root, new Stack<string>(), entries, relative);
+                    indexedFiles++;
                 }
                 catch (Exception ex)
                 {
-                    entries.Add(new CodeIndexEntry
-                    {
-                        Name = Path.GetFileName(file),
-                        Kind = "file_error",
-                        NamePath = Path.GetFileName(file),
-                        File = LspPathUtilities.ToRel(file, _rootDir),
-                        Line = 0,
-                        Column = 0,
-                        Summary = ex.Message
-                    });
+                    skipped.Add(new { path = LspPathUtilities.ToRel(file, _rootDir), reason = ex.Message });
                 }
             }
 
@@ -70,7 +66,10 @@ public sealed class LspCodeIndexService
 
             return new
             {
-                success = true,
+                success = skipped.Count == 0,
+                indexedFiles,
+                indexedSymbols = entries.Count,
+                skipped,
                 count = entries.Count,
                 outputPath = target.Replace('\\', '/')
             };

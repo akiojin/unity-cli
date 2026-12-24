@@ -18,7 +18,11 @@ public sealed class CodeIndexServiceTests
         try
         {
             var service = new LspCodeIndexService(root);
-            await service.BuildAsync(null);
+            Directory.CreateDirectory(Path.Combine(root, "Library", "PackageCache"));
+            await File.WriteAllTextAsync(Path.Combine(root, "Library", "PackageCache", "P.cs"), "class P {}");
+            var result = JsonSerializer.SerializeToElement(await service.BuildAsync(null, "assets", true));
+            Assert.Equal(1, result.GetProperty("indexedFiles").GetInt32());
+            Assert.Equal(2, result.GetProperty("indexedSymbols").GetInt32());
 
             var indexPath = Path.Combine(root, ".unity", "code-index.json");
             Assert.True(File.Exists(indexPath));

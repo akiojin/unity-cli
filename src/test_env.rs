@@ -34,6 +34,8 @@ impl<'a> TestEnvironment<'a> {
         }
         for key in [
             "UNITY_CLI_HOST",
+            "UNITY_CLI_DEVICE",
+            "UNITY_CLI_TARGET",
             "UNITY_CLI_PORT",
             "UNITY_CLI_UNITYD_PORT",
             "UNITY_CLI_LSPD_PORT",
@@ -41,6 +43,7 @@ impl<'a> TestEnvironment<'a> {
             "UNITY_PROJECT_ROOT",
             "UNITY_CLI_ALLOW_UNAUTHENTICATED",
             "UNITY_CLI_AUTH_TOKEN_FILE",
+            "UNITY_CLI_ASSET_STORE_CACHE_PATH",
         ] {
             environment.previous.push((key, std::env::var_os(key)));
             std::env::remove_var(key);

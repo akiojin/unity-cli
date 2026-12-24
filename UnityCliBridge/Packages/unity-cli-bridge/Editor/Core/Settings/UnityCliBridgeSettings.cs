@@ -7,9 +7,10 @@ using UnityCliBridge.Logging;
 namespace UnityCliBridge.Core.Settings
 {
     /// <summary>
-    /// Lightweight settings loader for Unity CLI Bridge. Reads ProjectSettings/UnityCliBridgeSettings.json if present,
-    /// otherwise falls back to safe defaults. Settings are small and VCS-friendly; indexes live under Library/.
+    /// Compatibility loader for callers that explicitly read ProjectSettings/UnityCliBridgeSettings.json.
+    /// The bridge reads connection settings separately from UnityCliBridgeSettings.asset.
     /// </summary>
+    [Obsolete("Legacy JSON settings have no effect on unity-cli search, editing or indexing.")]
     public class UnityCliBridgeSettings
     {
         public TokenBudgetSettings tokenBudget = new TokenBudgetSettings();

@@ -63,6 +63,7 @@ namespace UnityCliBridge.Helpers
             return false;
         }
 
+        [Obsolete("Legacy path check. This method does not control unity-cli writes.")]
         public static bool IsAllowedWritePath(string path, string[] allowedExtensions, bool allowAssets, bool allowEmbeddedPackages)
         {
             path = Normalize(path);

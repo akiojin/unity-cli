@@ -97,10 +97,7 @@ pub fn fetch_selected(
         ));
     }
     if ensure_git_available().is_err() {
-        return download_zip(
-            &format!("https://github.com/Unity-Technologies/UnityCsReference/archive/{sha}.zip"),
-            dest,
-        );
+        return download_zip(&archive_url_for_commit(sha), dest);
     }
     git_output(git_command().arg("init").arg("--").arg(dest), "init")?;
     git_output(
@@ -168,18 +165,6 @@ fn git_output(command: &mut Command, operation: &str) -> Result<String> {
         .with_context(|| format!("git {operation} returned invalid UTF-8"))
 }
 
-pub fn build_clone_args(url: &str, branch: &str, dest: &Path, depth: u32) -> Vec<String> {
-    vec![
-        "--depth".to_string(),
-        depth.to_string(),
-        "--single-branch".to_string(),
-        "--branch".to_string(),
-        branch.to_string(),
-        url.to_string(),
-        dest.display().to_string(),
-    ]
-}
-
 pub fn require_license_accepted(flag: bool) -> Result<()> {
     if flag {
         return Ok(());
@@ -214,46 +199,8 @@ fn github_token() -> Option<String> {
     None
 }
 
-pub fn run_clone(
-    url: &str,
-    branch: &str,
-    dest: &Path,
-    depth: u32,
-    accept_license: bool,
-) -> Result<()> {
-    require_license_accepted(accept_license)?;
-    if ensure_git_available().is_ok() {
-        return run_clone_via_git(url, branch, dest, depth);
-    }
-    // git binary unavailable: fall back to archive download.
-    fetch_via_zip(branch, dest)
-}
-
-fn run_clone_via_git(url: &str, branch: &str, dest: &Path, depth: u32) -> Result<()> {
-    let mut cmd = authenticated_git();
-    cmd.arg("clone");
-    for arg in build_clone_args(url, branch, dest, depth) {
-        cmd.arg(arg);
-    }
-    let status = cmd
-        .status()
-        .with_context(|| format!("failed to spawn git clone for {url}"))?;
-    if !status.success() {
-        return Err(anyhow!("git clone exited with status {status}"));
-    }
-    Ok(())
-}
-
-/// Branch -> GitHub archive zip URL.
-pub fn archive_url_for_branch(branch: &str) -> String {
-    format!(
-        "https://github.com/Unity-Technologies/UnityCsReference/archive/refs/heads/{branch}.zip"
-    )
-}
-
-pub fn fetch_via_zip(branch: &str, dest: &Path) -> Result<()> {
-    let url = archive_url_for_branch(branch);
-    download_zip(&url, dest)
+fn archive_url_for_commit(sha: &str) -> String {
+    format!("https://github.com/Unity-Technologies/UnityCsReference/archive/{sha}.zip")
 }
 
 fn download_zip(url: &str, dest: &Path) -> Result<()> {
@@ -342,6 +289,7 @@ fn strip_prefix<'a>(name: &'a str, prefix: &str) -> Option<&'a str> {
 mod tests {
     use super::*;
     use std::env;
+    #[cfg(windows)]
     use std::path::PathBuf;
     use std::sync::Mutex;
 
@@ -585,24 +533,6 @@ mod tests {
     }
 
     #[test]
-    fn build_clone_args_emits_shallow_single_branch() {
-        let dest = PathBuf::from("/tmp/unity-cs-reference/2023.2.20f1");
-        let args = build_clone_args(UNITY_CS_REFERENCE_URL, "2023.2/staging", &dest, 1);
-        assert_eq!(
-            args,
-            vec![
-                "--depth".to_string(),
-                "1".to_string(),
-                "--single-branch".to_string(),
-                "--branch".to_string(),
-                "2023.2/staging".to_string(),
-                UNITY_CS_REFERENCE_URL.to_string(),
-                dest.display().to_string(),
-            ]
-        );
-    }
-
-    #[test]
     fn license_required_when_flag_false_and_env_unset() {
         let _guard = env_lock().lock().unwrap_or_else(|p| p.into_inner());
         let _env = EnvVarGuard::unset("UNITY_CLI_ACCEPT_LICENSE");
@@ -699,21 +629,28 @@ mod tests {
     }
 
     #[test]
-    fn run_clone_rejects_when_license_not_accepted() {
+    fn fetch_selected_rejects_when_license_not_accepted() {
         let _guard = env_lock().lock().unwrap_or_else(|p| p.into_inner());
         let _env = EnvVarGuard::unset("UNITY_CLI_ACCEPT_LICENSE");
-        let dest = PathBuf::from("/tmp/unity-cli-reference-clone-license-guard");
-        let err = run_clone(UNITY_CS_REFERENCE_URL, "2023.2/staging", &dest, 1, false).unwrap_err();
+        let dest = tempfile::tempdir().unwrap();
+        let selected = super::super::version::RefSelection {
+            source_ref: "refs/heads/6000.0".to_owned(),
+            commit_sha: "a".repeat(40),
+            exact_match: false,
+            selection_reason: "matching branch".to_owned(),
+        };
+        let err =
+            fetch_selected(UNITY_CS_REFERENCE_URL, &selected, dest.path(), false).unwrap_err();
         assert!(format!("{err:#}").contains("Unity Companion License"));
     }
 
     #[test]
-    fn archive_url_uses_unity_cs_reference_org() {
-        let url = archive_url_for_branch("2023.2/staging");
-        assert!(url.starts_with(
-            "https://github.com/Unity-Technologies/UnityCsReference/archive/refs/heads/"
-        ));
-        assert!(url.ends_with("/2023.2/staging.zip"));
+    fn archive_url_pins_selected_commit() {
+        let sha = "0123456789abcdef0123456789abcdef01234567";
+        assert_eq!(
+            archive_url_for_commit(sha),
+            format!("https://github.com/Unity-Technologies/UnityCsReference/archive/{sha}.zip")
+        );
     }
 
     fn build_sample_zip() -> Vec<u8> {

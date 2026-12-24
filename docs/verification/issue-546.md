@@ -20,7 +20,8 @@ and verification evidence; no Bridge C#, wire IDs or matrix infrastructure chang
 | AC-4 | Current-source batchmode results and compressed logs in [compile.json](issue-546/compile.json); validated against every Bridge C# source hash |
 | AC-5 | Diff is limited to the guard, its required lint step, this evidence and required Work records |
 
-The guard exempts only `Packages/unity-cli-bridge/Editor/Helpers/ObjectIdentity.cs`.
+The guard exempts only `Packages/unity-cli-bridge/Runtime/Helpers/ObjectIdentity.cs`
+(moved from `Editor/Helpers/` in Issue #577 so the Player runtime bridge shares it).
 An unrelated file with the same name is checked. It scans source text, including
 inactive preprocessor branches, and ignores Unity's generated root caches
 (`Library`, `Temp`, `Obj`, `Logs`, `UserSettings`). Whitespace and multiline calls

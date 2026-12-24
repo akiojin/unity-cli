@@ -7,6 +7,20 @@ namespace UnityCliBridge.Tests
 {
     public class ConsoleAndProjectSettingsHandlerTests
     {
+        [TestCase("compact")]
+        [TestCase("plain")]
+        [TestCase("json")]
+        [TestCase("detailed")]
+        public void ConsoleGroupsBeforeFormatting(string format)
+        {
+            UnityEngine.Debug.Log("group-test-635");
+            var options = new JObject { ["groupBy"] = "type", ["format"] = format, ["filterText"] = "group-test-635" };
+            var result = JObject.FromObject(ConsoleHandler.ReadConsole(options));
+            Assert.IsNotNull(result["groupedLogs"]?["Log"]);
+            options["sinceTimestamp"] = "2026-01-01T00:00:00Z";
+            Assert.IsFalse(JObject.FromObject(ConsoleHandler.ReadConsole(options)).Value<bool>("success"));
+        }
+
         [Test]
         public void ReadConsole_WithCount_ReturnsCollectionShape()
         {

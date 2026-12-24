@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import time
 
 
 def process_alive(pid):
@@ -37,8 +38,24 @@ def process_alive(pid):
 
 
 def auth_fields(port, editors_dir=None, pid=None):
+    # The Editor rewrites its lockfile on every heartbeat by replacing the file.
+    # On Windows a reader can hit that instant and fail to open or parse it, which
+    # would send a request without credentials (UNAUTHORIZED). Read again briefly
+    # before concluding that no Editor matches.
+    for attempt in range(20):
+        matches, unreadable = _matching_tokens(port, editors_dir, pid)
+        if matches or not unreadable:
+            break
+        time.sleep(0.025)
+    if len(matches) > 1:
+        raise RuntimeError("Multiple live Editor authentication files match the endpoint")
+    return {"authToken": matches[0]} if matches else {}
+
+
+def _matching_tokens(port, editors_dir, pid):
     folder = Path(editors_dir or os.environ.get("UNITY_CLI_EDITORS_DIR", Path.home() / ".unity-cli/editors"))
     matches = []
+    unreadable = False
     for path in folder.glob("*.json"):
         try:
             lock = json.loads(path.read_text())
@@ -55,7 +72,6 @@ def auth_fields(port, editors_dir=None, pid=None):
                 continue
             matches.append(token)
         except (OSError, ValueError, TypeError):
+            unreadable = True
             continue
-    if len(matches) > 1:
-        raise RuntimeError("Multiple live Editor authentication files match the endpoint")
-    return {"authToken": matches[0]} if matches else {}
+    return matches, unreadable

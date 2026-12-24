@@ -26,6 +26,21 @@ https://github.com/akiojin/unity-cli.git?path=UnityCliBridge/Packages/unity-cli-
 - Type-safe value conversion for common Unity types (Vector2/3, Color, Quaternion, enums).
 - Extensible editor handlers designed for CLI/TCP command execution.
 
+## Project settings
+
+Use **Project Settings → Unity CLI Bridge** to set the host and port. Unity stores
+`unityHost` and `port` in `ProjectSettings/UnityCliBridgeSettings.asset`.
+
+Turn on **Log connections** there (`logConnections`, off by default) to debug a
+connection: the Console then shows every client connecting and disconnecting.
+
+The deprecated `UnityCliBridgeSettings.Load()` still reads
+`ProjectSettings/UnityCliBridgeSettings.json` when called explicitly. The CLI
+ignores `tokenBudget`, `searchDefaults`, `writePolicy` and `storePath`.
+Do not rely on that file to restrict writes. The legacy helpers
+`CSharpTextFilter` and `PathPolicy.IsAllowedWritePath` are also deprecated.
+Check for custom callers before removing an existing JSON file.
+
 ## Directory Structure
 
 - `Editor/`: CLI command handlers and editor-side logic.

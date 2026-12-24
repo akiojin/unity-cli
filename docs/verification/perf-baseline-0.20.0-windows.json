@@ -1,0 +1,776 @@
+{
+  "schema_version": 1,
+  "measured_tree": "develop 1350544 plus the v0.20.0 version bump and the Windows gate adaptation (the commits that add this file)",
+  "host": "Intel Core i9-14900K (32 logical processors), Windows 11 Pro 10.0.26300, AMD64, RDP desktop session",
+  "command": "UNITY_CLI_PERF_REGRESSION_PERCENT=20 python scripts/e2e-matrix.py --suites perf --perf-focus both --unity-cli target/release/unity-cli.exe --editor \"C:/Program Files/Unity/Hub/Editor/6000.3.30f1/Editor/Unity.exe\" --editor \"C:/Program Files/Unity/Hub/Editor/6000.6.12f1/Editor/Unity.exe\" --output <evidence>",
+  "calibration_status": "Complete measurements, no discarded cycles or samples. The run used calibration-only placeholder limits for the Windows keys, so its PASS status is not a gate result.",
+  "start_condition": "Started after six consecutive 10 s windows below 10% total CPU; nothing aborted or filtered the run afterwards.",
+  "budget_policy": "Issue #394 formula. Max across both Unity versions per focus/operation. Frontmost p50 = max measured p50 x 1.5; background p50 = max(max measured p50 x 1.5, max calibration p95). All p95 budgets = max measured p95 x 2. editor_eval_windows: p50 x 1.5, p95 x 2. Round up to 5 ms. Relative history gate remains 20%.",
+  "two_phase": "None declared for Windows: one run per condition cannot show two phases. Background p50 stayed within 5 ms of frontmost for single-request operations.",
+  "runs": [
+    {
+      "started_at": "2026-12-07T04:41:50.478501+00:00",
+      "finished_at": "2026-12-07T04:43:23.490532+00:00",
+      "conditions": {
+        "os": "10.0.26300",
+        "arch": "AMD64",
+        "unity": "6000.3.30f1",
+        "focus": "frontmost",
+        "sample": "CLI spawn-to-exit; warm unityd; transitions include state polling",
+        "enterPlayModeOptionsEnabled": true,
+        "enterPlayModeOptions": "DisableDomainReload",
+        "gameViewEnterPlayModeBehavior": "PlayUnfocused",
+        "backgroundScreenshot": "starts background; may activate target Editor via GameView.Focus",
+        "suite_version": 3
+      },
+      "measurements_complete": true,
+      "discarded_focus_cycles": 0,
+      "results": {
+        "editor_state": {
+          "n": 30,
+          "p50_ms": 36.537,
+          "p95_ms": 42.856,
+          "min_ms": 33.041,
+          "max_ms": 43.582
+        },
+        "hierarchy": {
+          "n": 30,
+          "p50_ms": 37.631,
+          "p95_ms": 49.401,
+          "min_ms": 35.568,
+          "max_ms": 51.018
+        },
+        "find_gameobject": {
+          "n": 30,
+          "p50_ms": 36.053,
+          "p95_ms": 39.49,
+          "min_ms": 33.026,
+          "max_ms": 41.695
+        },
+        "transform": {
+          "n": 30,
+          "p50_ms": 38.184,
+          "p95_ms": 39.772,
+          "min_ms": 33.868,
+          "max_ms": 39.99
+        },
+        "position": {
+          "n": 30,
+          "p50_ms": 36.435,
+          "p95_ms": 41.475,
+          "min_ms": 32.321,
+          "max_ms": 41.694
+        },
+        "create_cube": {
+          "n": 30,
+          "p50_ms": 36.855,
+          "p95_ms": 41.263,
+          "min_ms": 32.563,
+          "max_ms": 41.695
+        },
+        "add_component": {
+          "n": 30,
+          "p50_ms": 43.007,
+          "p95_ms": 47.357,
+          "min_ms": 39.637,
+          "max_ms": 47.364
+        },
+        "remove_component": {
+          "n": 30,
+          "p50_ms": 44.502,
+          "p95_ms": 54.42,
+          "min_ms": 38.242,
+          "max_ms": 54.957
+        },
+        "delete_gameobject": {
+          "n": 30,
+          "p50_ms": 40.331,
+          "p95_ms": 49.839,
+          "min_ms": 37.192,
+          "max_ms": 52.044
+        },
+        "scene_info": {
+          "n": 30,
+          "p50_ms": 36.955,
+          "p95_ms": 43.62,
+          "min_ms": 33.115,
+          "max_ms": 45.034
+        },
+        "scene_save": {
+          "n": 30,
+          "p50_ms": 129.606,
+          "p95_ms": 141.91,
+          "min_ms": 122.54,
+          "max_ms": 177.456
+        },
+        "console": {
+          "n": 30,
+          "p50_ms": 37.853,
+          "p95_ms": 43.121,
+          "min_ms": 33.099,
+          "max_ms": 43.164
+        },
+        "screenshot": {
+          "n": 30,
+          "p50_ms": 116.076,
+          "p95_ms": 124.359,
+          "min_ms": 103.002,
+          "max_ms": 128.866
+        },
+        "material_search": {
+          "n": 30,
+          "p50_ms": 40.331,
+          "p95_ms": 49.933,
+          "min_ms": 37.863,
+          "max_ms": 51.168
+        },
+        "asset_copy": {
+          "n": 30,
+          "p50_ms": 101.245,
+          "p95_ms": 108.929,
+          "min_ms": 96.642,
+          "max_ms": 113.878
+        },
+        "asset_move": {
+          "n": 30,
+          "p50_ms": 92.014,
+          "p95_ms": 96.429,
+          "min_ms": 87.732,
+          "max_ms": 97.559
+        },
+        "asset_delete": {
+          "n": 30,
+          "p50_ms": 87.102,
+          "p95_ms": 93.385,
+          "min_ms": 82.421,
+          "max_ms": 93.927
+        },
+        "import_settings": {
+          "n": 30,
+          "p50_ms": 37.311,
+          "p95_ms": 39.115,
+          "min_ms": 33.351,
+          "max_ms": 44.885
+        },
+        "material_modify": {
+          "n": 30,
+          "p50_ms": 60.332,
+          "p95_ms": 102.962,
+          "min_ms": 56.19,
+          "max_ms": 136.294
+        },
+        "time_settings": {
+          "n": 30,
+          "p50_ms": 36.885,
+          "p95_ms": 43.292,
+          "min_ms": 32.233,
+          "max_ms": 43.342
+        },
+        "read_csharp": {
+          "n": 30,
+          "p50_ms": 33.291,
+          "p95_ms": 36.047,
+          "min_ms": 29.333,
+          "max_ms": 36.258
+        },
+        "play_until_ready": {
+          "n": 30,
+          "p50_ms": 747.438,
+          "p95_ms": 766.633,
+          "min_ms": 738.888,
+          "max_ms": 801.999
+        },
+        "stop_until_ready": {
+          "n": 30,
+          "p50_ms": 535.778,
+          "p95_ms": 552.238,
+          "min_ms": 519.54,
+          "max_ms": 568.217
+        }
+      }
+    },
+    {
+      "started_at": "2026-12-07T04:43:23.491575+00:00",
+      "finished_at": "2026-12-07T04:45:11.611877+00:00",
+      "conditions": {
+        "os": "10.0.26300",
+        "arch": "AMD64",
+        "unity": "6000.3.30f1",
+        "focus": "background",
+        "sample": "CLI spawn-to-exit; warm unityd; transitions include state polling",
+        "enterPlayModeOptionsEnabled": true,
+        "enterPlayModeOptions": "DisableDomainReload",
+        "gameViewEnterPlayModeBehavior": "PlayUnfocused",
+        "backgroundScreenshot": "starts background; may activate target Editor via GameView.Focus",
+        "suite_version": 3
+      },
+      "measurements_complete": true,
+      "discarded_focus_cycles": 0,
+      "results": {
+        "editor_state": {
+          "n": 30,
+          "p50_ms": 38.034,
+          "p95_ms": 46.077,
+          "min_ms": 34.398,
+          "max_ms": 47.243
+        },
+        "hierarchy": {
+          "n": 30,
+          "p50_ms": 41.033,
+          "p95_ms": 47.102,
+          "min_ms": 36.1,
+          "max_ms": 47.244
+        },
+        "find_gameobject": {
+          "n": 30,
+          "p50_ms": 37.103,
+          "p95_ms": 44.856,
+          "min_ms": 33.909,
+          "max_ms": 46.884
+        },
+        "transform": {
+          "n": 30,
+          "p50_ms": 40.643,
+          "p95_ms": 47.85,
+          "min_ms": 35.752,
+          "max_ms": 48.516
+        },
+        "position": {
+          "n": 30,
+          "p50_ms": 38.275,
+          "p95_ms": 45.301,
+          "min_ms": 33.423,
+          "max_ms": 46.972
+        },
+        "create_cube": {
+          "n": 30,
+          "p50_ms": 38.742,
+          "p95_ms": 46.0,
+          "min_ms": 33.399,
+          "max_ms": 49.461
+        },
+        "add_component": {
+          "n": 30,
+          "p50_ms": 40.774,
+          "p95_ms": 47.225,
+          "min_ms": 34.975,
+          "max_ms": 48.116
+        },
+        "remove_component": {
+          "n": 30,
+          "p50_ms": 38.377,
+          "p95_ms": 45.873,
+          "min_ms": 32.104,
+          "max_ms": 46.817
+        },
+        "delete_gameobject": {
+          "n": 30,
+          "p50_ms": 38.115,
+          "p95_ms": 47.708,
+          "min_ms": 33.97,
+          "max_ms": 50.326
+        },
+        "scene_info": {
+          "n": 30,
+          "p50_ms": 37.974,
+          "p95_ms": 45.867,
+          "min_ms": 33.762,
+          "max_ms": 48.51
+        },
+        "scene_save": {
+          "n": 30,
+          "p50_ms": 182.497,
+          "p95_ms": 198.938,
+          "min_ms": 138.646,
+          "max_ms": 204.982
+        },
+        "console": {
+          "n": 30,
+          "p50_ms": 37.896,
+          "p95_ms": 40.761,
+          "min_ms": 35.044,
+          "max_ms": 42.996
+        },
+        "screenshot": {
+          "n": 30,
+          "p50_ms": 111.807,
+          "p95_ms": 130.3,
+          "min_ms": 99.058,
+          "max_ms": 134.026
+        },
+        "material_search": {
+          "n": 30,
+          "p50_ms": 39.818,
+          "p95_ms": 41.691,
+          "min_ms": 35.34,
+          "max_ms": 41.733
+        },
+        "asset_copy": {
+          "n": 30,
+          "p50_ms": 101.097,
+          "p95_ms": 103.055,
+          "min_ms": 96.909,
+          "max_ms": 105.02
+        },
+        "asset_move": {
+          "n": 30,
+          "p50_ms": 92.911,
+          "p95_ms": 96.345,
+          "min_ms": 89.069,
+          "max_ms": 98.29
+        },
+        "asset_delete": {
+          "n": 30,
+          "p50_ms": 87.577,
+          "p95_ms": 90.877,
+          "min_ms": 83.524,
+          "max_ms": 92.865
+        },
+        "import_settings": {
+          "n": 30,
+          "p50_ms": 37.184,
+          "p95_ms": 38.939,
+          "min_ms": 32.12,
+          "max_ms": 39.018
+        },
+        "material_modify": {
+          "n": 30,
+          "p50_ms": 62.263,
+          "p95_ms": 69.217,
+          "min_ms": 56.299,
+          "max_ms": 70.122
+        },
+        "time_settings": {
+          "n": 30,
+          "p50_ms": 37.564,
+          "p95_ms": 38.875,
+          "min_ms": 31.741,
+          "max_ms": 39.184
+        },
+        "read_csharp": {
+          "n": 30,
+          "p50_ms": 33.796,
+          "p95_ms": 34.919,
+          "min_ms": 29.347,
+          "max_ms": 35.076
+        },
+        "play_until_ready": {
+          "n": 30,
+          "p50_ms": 762.339,
+          "p95_ms": 788.194,
+          "min_ms": 750.278,
+          "max_ms": 820.211
+        },
+        "stop_until_ready": {
+          "n": 30,
+          "p50_ms": 542.141,
+          "p95_ms": 559.476,
+          "min_ms": 528.776,
+          "max_ms": 566.073
+        }
+      }
+    },
+    {
+      "started_at": "2026-12-07T04:47:55.787810+00:00",
+      "finished_at": "2026-12-07T04:49:12.093414+00:00",
+      "conditions": {
+        "os": "10.0.26300",
+        "arch": "AMD64",
+        "unity": "6000.6.12f1",
+        "focus": "frontmost",
+        "sample": "CLI spawn-to-exit; warm unityd; transitions include state polling",
+        "enterPlayModeOptionsEnabled": true,
+        "enterPlayModeOptions": "DisableDomainReload",
+        "gameViewEnterPlayModeBehavior": "PlayUnfocused",
+        "backgroundScreenshot": "starts background; may activate target Editor via GameView.Focus",
+        "suite_version": 3
+      },
+      "measurements_complete": true,
+      "discarded_focus_cycles": 0,
+      "results": {
+        "editor_state": {
+          "n": 30,
+          "p50_ms": 35.156,
+          "p95_ms": 39.819,
+          "min_ms": 32.188,
+          "max_ms": 47.386
+        },
+        "hierarchy": {
+          "n": 30,
+          "p50_ms": 36.741,
+          "p95_ms": 41.734,
+          "min_ms": 33.986,
+          "max_ms": 56.413
+        },
+        "find_gameobject": {
+          "n": 30,
+          "p50_ms": 36.37,
+          "p95_ms": 50.068,
+          "min_ms": 31.877,
+          "max_ms": 255.393
+        },
+        "transform": {
+          "n": 30,
+          "p50_ms": 37.734,
+          "p95_ms": 46.073,
+          "min_ms": 34.016,
+          "max_ms": 55.945
+        },
+        "position": {
+          "n": 30,
+          "p50_ms": 35.755,
+          "p95_ms": 39.145,
+          "min_ms": 32.413,
+          "max_ms": 42.328
+        },
+        "create_cube": {
+          "n": 30,
+          "p50_ms": 37.168,
+          "p95_ms": 46.697,
+          "min_ms": 33.346,
+          "max_ms": 50.902
+        },
+        "add_component": {
+          "n": 30,
+          "p50_ms": 45.301,
+          "p95_ms": 53.53,
+          "min_ms": 42.558,
+          "max_ms": 131.303
+        },
+        "remove_component": {
+          "n": 30,
+          "p50_ms": 49.28,
+          "p95_ms": 51.278,
+          "min_ms": 38.303,
+          "max_ms": 53.063
+        },
+        "delete_gameobject": {
+          "n": 30,
+          "p50_ms": 40.88,
+          "p95_ms": 53.923,
+          "min_ms": 35.911,
+          "max_ms": 60.245
+        },
+        "scene_info": {
+          "n": 30,
+          "p50_ms": 37.169,
+          "p95_ms": 43.975,
+          "min_ms": 34.602,
+          "max_ms": 44.189
+        },
+        "scene_save": {
+          "n": 30,
+          "p50_ms": 165.346,
+          "p95_ms": 184.205,
+          "min_ms": 157.598,
+          "max_ms": 191.691
+        },
+        "console": {
+          "n": 30,
+          "p50_ms": 36.177,
+          "p95_ms": 40.485,
+          "min_ms": 33.691,
+          "max_ms": 40.753
+        },
+        "screenshot": {
+          "n": 30,
+          "p50_ms": 104.021,
+          "p95_ms": 130.567,
+          "min_ms": 90.692,
+          "max_ms": 141.382
+        },
+        "material_search": {
+          "n": 30,
+          "p50_ms": 38.662,
+          "p95_ms": 47.695,
+          "min_ms": 33.424,
+          "max_ms": 48.658
+        },
+        "asset_copy": {
+          "n": 30,
+          "p50_ms": 107.821,
+          "p95_ms": 112.813,
+          "min_ms": 104.826,
+          "max_ms": 114.501
+        },
+        "asset_move": {
+          "n": 30,
+          "p50_ms": 101.552,
+          "p95_ms": 113.675,
+          "min_ms": 97.722,
+          "max_ms": 127.945
+        },
+        "asset_delete": {
+          "n": 30,
+          "p50_ms": 100.217,
+          "p95_ms": 111.977,
+          "min_ms": 94.862,
+          "max_ms": 113.764
+        },
+        "import_settings": {
+          "n": 30,
+          "p50_ms": 40.091,
+          "p95_ms": 45.486,
+          "min_ms": 36.338,
+          "max_ms": 47.29
+        },
+        "material_modify": {
+          "n": 30,
+          "p50_ms": 63.359,
+          "p95_ms": 183.888,
+          "min_ms": 57.941,
+          "max_ms": 204.068
+        },
+        "time_settings": {
+          "n": 30,
+          "p50_ms": 39.087,
+          "p95_ms": 44.44,
+          "min_ms": 35.393,
+          "max_ms": 45.727
+        },
+        "read_csharp": {
+          "n": 30,
+          "p50_ms": 33.83,
+          "p95_ms": 35.646,
+          "min_ms": 30.375,
+          "max_ms": 36.437
+        },
+        "play_until_ready": {
+          "n": 30,
+          "p50_ms": 466.415,
+          "p95_ms": 620.807,
+          "min_ms": 454.814,
+          "max_ms": 625.612
+        },
+        "stop_until_ready": {
+          "n": 30,
+          "p50_ms": 288.446,
+          "p95_ms": 299.106,
+          "min_ms": 247.443,
+          "max_ms": 304.579
+        }
+      }
+    },
+    {
+      "started_at": "2026-12-07T04:49:12.094059+00:00",
+      "finished_at": "2026-12-07T04:50:40.263575+00:00",
+      "conditions": {
+        "os": "10.0.26300",
+        "arch": "AMD64",
+        "unity": "6000.6.12f1",
+        "focus": "background",
+        "sample": "CLI spawn-to-exit; warm unityd; transitions include state polling",
+        "enterPlayModeOptionsEnabled": true,
+        "enterPlayModeOptions": "DisableDomainReload",
+        "gameViewEnterPlayModeBehavior": "PlayUnfocused",
+        "backgroundScreenshot": "starts background; may activate target Editor via GameView.Focus",
+        "suite_version": 3
+      },
+      "measurements_complete": true,
+      "discarded_focus_cycles": 0,
+      "results": {
+        "editor_state": {
+          "n": 30,
+          "p50_ms": 35.509,
+          "p95_ms": 36.552,
+          "min_ms": 32.527,
+          "max_ms": 37.29
+        },
+        "hierarchy": {
+          "n": 30,
+          "p50_ms": 36.577,
+          "p95_ms": 38.136,
+          "min_ms": 33.289,
+          "max_ms": 38.964
+        },
+        "find_gameobject": {
+          "n": 30,
+          "p50_ms": 35.764,
+          "p95_ms": 37.91,
+          "min_ms": 31.89,
+          "max_ms": 38.087
+        },
+        "transform": {
+          "n": 30,
+          "p50_ms": 37.483,
+          "p95_ms": 39.489,
+          "min_ms": 34.886,
+          "max_ms": 39.821
+        },
+        "position": {
+          "n": 30,
+          "p50_ms": 35.772,
+          "p95_ms": 37.741,
+          "min_ms": 32.341,
+          "max_ms": 38.01
+        },
+        "create_cube": {
+          "n": 30,
+          "p50_ms": 36.411,
+          "p95_ms": 38.163,
+          "min_ms": 33.666,
+          "max_ms": 38.252
+        },
+        "add_component": {
+          "n": 30,
+          "p50_ms": 36.117,
+          "p95_ms": 37.494,
+          "min_ms": 33.155,
+          "max_ms": 37.8
+        },
+        "remove_component": {
+          "n": 30,
+          "p50_ms": 36.164,
+          "p95_ms": 37.202,
+          "min_ms": 32.431,
+          "max_ms": 38.063
+        },
+        "delete_gameobject": {
+          "n": 30,
+          "p50_ms": 36.693,
+          "p95_ms": 37.847,
+          "min_ms": 32.901,
+          "max_ms": 37.979
+        },
+        "scene_info": {
+          "n": 30,
+          "p50_ms": 35.799,
+          "p95_ms": 37.124,
+          "min_ms": 32.334,
+          "max_ms": 37.49
+        },
+        "scene_save": {
+          "n": 30,
+          "p50_ms": 156.228,
+          "p95_ms": 184.881,
+          "min_ms": 149.106,
+          "max_ms": 188.656
+        },
+        "console": {
+          "n": 30,
+          "p50_ms": 37.652,
+          "p95_ms": 39.712,
+          "min_ms": 34.526,
+          "max_ms": 40.291
+        },
+        "screenshot": {
+          "n": 30,
+          "p50_ms": 113.718,
+          "p95_ms": 136.622,
+          "min_ms": 100.345,
+          "max_ms": 136.681
+        },
+        "material_search": {
+          "n": 30,
+          "p50_ms": 40.47,
+          "p95_ms": 49.41,
+          "min_ms": 36.354,
+          "max_ms": 49.673
+        },
+        "asset_copy": {
+          "n": 30,
+          "p50_ms": 108.213,
+          "p95_ms": 125.099,
+          "min_ms": 103.66,
+          "max_ms": 126.322
+        },
+        "asset_move": {
+          "n": 30,
+          "p50_ms": 99.483,
+          "p95_ms": 107.95,
+          "min_ms": 95.887,
+          "max_ms": 125.028
+        },
+        "asset_delete": {
+          "n": 30,
+          "p50_ms": 95.086,
+          "p95_ms": 97.954,
+          "min_ms": 92.665,
+          "max_ms": 98.429
+        },
+        "import_settings": {
+          "n": 30,
+          "p50_ms": 36.372,
+          "p95_ms": 39.332,
+          "min_ms": 33.0,
+          "max_ms": 39.889
+        },
+        "material_modify": {
+          "n": 30,
+          "p50_ms": 59.58,
+          "p95_ms": 62.731,
+          "min_ms": 55.432,
+          "max_ms": 64.431
+        },
+        "time_settings": {
+          "n": 30,
+          "p50_ms": 37.264,
+          "p95_ms": 39.27,
+          "min_ms": 35.235,
+          "max_ms": 39.564
+        },
+        "read_csharp": {
+          "n": 30,
+          "p50_ms": 32.943,
+          "p95_ms": 34.707,
+          "min_ms": 29.281,
+          "max_ms": 34.863
+        },
+        "play_until_ready": {
+          "n": 30,
+          "p50_ms": 444.494,
+          "p95_ms": 450.201,
+          "min_ms": 440.797,
+          "max_ms": 571.596
+        },
+        "stop_until_ready": {
+          "n": 30,
+          "p50_ms": 273.434,
+          "p95_ms": 280.908,
+          "min_ms": 269.368,
+          "max_ms": 281.206
+        }
+      }
+    }
+  ],
+  "editor_eval": [
+    {
+      "timestamp": "2026-12-07T04:45:17Z",
+      "unity": "6000.3.30f1",
+      "unity_cli_version": "unity-cli 0.20.0",
+      "editor_frontmost": {
+        "editor": 100,
+        "other": 0
+      },
+      "discarded_focus_lost_samples": 0,
+      "first_call_ms": 46.6,
+      "eval": {
+        "n": 100,
+        "p50_ms": 35.24,
+        "p95_ms": 38.43,
+        "mean_ms": 35.87,
+        "min_ms": 31.47,
+        "max_ms": 78.02
+      }
+    },
+    {
+      "timestamp": "2026-12-07T04:50:46Z",
+      "unity": "6000.6.12f1",
+      "unity_cli_version": "unity-cli 0.20.0",
+      "editor_frontmost": {
+        "editor": 100,
+        "other": 0
+      },
+      "discarded_focus_lost_samples": 0,
+      "first_call_ms": 53.8,
+      "eval": {
+        "n": 100,
+        "p50_ms": 35.97,
+        "p95_ms": 49.03,
+        "mean_ms": 37.36,
+        "min_ms": 31.87,
+        "max_ms": 59.81
+      }
+    }
+  ]
+}

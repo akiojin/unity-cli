@@ -25,6 +25,7 @@ namespace UnityCliBridge.Handlers
         private static FieldInfo _fileField;
         private static FieldInfo _lineField;
         private static FieldInfo _instanceIdField;
+        private static FieldInfo _stackTraceStartField;
 
         // UnityEditor.ConsoleWindow.Mode / LogMessageFlags (UnityCsReference).
         // Severity is encoded in these bits, never in the message or stacktrace text.
@@ -83,6 +84,7 @@ namespace UnityCliBridge.Handlers
                 _fileField = logEntryType.GetField("file", instanceFlags);
                 _lineField = logEntryType.GetField("line", instanceFlags);
                 _instanceIdField = logEntryType.GetField("instanceID", instanceFlags);
+                _stackTraceStartField = logEntryType.GetField("callstackTextStartUTF16", instanceFlags);
             }
             catch (Exception ex)
             {
@@ -198,20 +200,16 @@ namespace UnityCliBridge.Handlers
                     logTypes = new List<string> { "Log", "Warning", "Error", "Assert", "Exception" };
                 }
 
-                // Parse timestamps
-                DateTime? sinceTime = null;
-                DateTime? untilTime = null;
-                if (!string.IsNullOrEmpty(sinceTimestamp))
+                // Unity's reflected LogEntry provides no reliable occurrence time.
+                if (!string.IsNullOrEmpty(sinceTimestamp) || !string.IsNullOrEmpty(untilTimestamp) || groupBy == "time")
                 {
-                    sinceTime = DateTime.Parse(sinceTimestamp);
-                }
-                if (!string.IsNullOrEmpty(untilTimestamp))
-                {
-                    untilTime = DateTime.Parse(untilTimestamp);
+                    return new { success = false, error = "timestamp_filter_unsupported",
+                        message = "Unity console entries do not expose occurrence timestamps." };
                 }
 
-                // Collect logs
-                var logs = new List<object>();
+                var logs = new List<(string message, string stack, string type, string file, int line)>();
+                object Format((string message, string stack, string type, string file, int line) log)
+                    => CreateLogEntry(log.message, log.stack, log.type, log.file, log.line, format);
                 var statistics = new Dictionary<string, int>
                 {
                     { "errors", 0 },
@@ -261,25 +259,15 @@ namespace UnityCliBridge.Handlers
                         if (!logTypes.Contains(logTypeString))
                             continue;
 
-                        // Filter by text
+                        // Filter by text, stack trace included (as the Console window's search does)
                         if (!string.IsNullOrEmpty(filterText) && 
                             message.IndexOf(filterText, StringComparison.OrdinalIgnoreCase) < 0)
                             continue;
 
-                        // Extract stack trace only for returned entries
-                        string stackTrace = null;
-                        if (includeStackTrace)
-                        {
-                            stackTrace = ExtractStackTrace(message);
-                            if (!string.IsNullOrEmpty(stackTrace))
-                            {
-                                message = message.Split(new[] { '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries)[0];
-                            }
-                        }
+                        int? traceStart = _stackTraceStartField?.GetValue(logEntryInstance) as int?;
+                        string stackTrace = SplitStackTrace(ref message, traceStart);
 
-                        // Create log entry based on format
-                        object logEntry = CreateLogEntry(message, stackTrace, logTypeString, file, line, format);
-                        logs.Add(logEntry);
+                        logs.Add((message, includeStackTrace ? stackTrace : null, logTypeString, file, line));
                     }
 
                     // Reverse if oldest first
@@ -297,7 +285,8 @@ namespace UnityCliBridge.Handlers
                 object result;
                 if (groupBy != "none")
                 {
-                    var groupedLogs = GroupLogs(logs, groupBy);
+                    var groupedLogs = logs.GroupBy(log => groupBy == "type" ? log.type : log.file ?? "unknown")
+                        .ToDictionary(group => group.Key, group => group.Select(Format).ToList());
                     result = new
                     {
                         success = true,
@@ -313,7 +302,7 @@ namespace UnityCliBridge.Handlers
                     result = new
                     {
                         success = true,
-                        logs = logs,
+                        logs = logs.Select(Format).ToList(),
                         count = logs.Count,
                         totalCaptured = (int)_getCountMethod.Invoke(null, null),
                         statistics = statistics
@@ -334,19 +323,25 @@ namespace UnityCliBridge.Handlers
         }
 
         /// <summary>
-        /// Creates a log entry object based on the specified format
+        /// Creates a log entry object based on the specified format.
+        /// A null stackTrace means it was not requested; an empty one means Unity recorded none.
         /// </summary>
         private static object CreateLogEntry(string message, string stackTrace, string logType, string file, int line, string format)
         {
             switch (format)
             {
                 case "compact":
-                    return new
+                    var compact = new Dictionary<string, object>
                     {
-                        message = message,
-                        logType = logType,
-                        formattedCompact = $"[{logType}] {message}"
+                        { "message", message },
+                        { "logType", logType },
+                        { "formattedCompact", $"[{logType}] {message}" }
                     };
+                    if (stackTrace != null)
+                    {
+                        compact["stackTrace"] = stackTrace;
+                    }
+                    return compact;
 
                 case "plain":
                     return message;
@@ -359,56 +354,14 @@ namespace UnityCliBridge.Handlers
                         { "message", message },
                         { "logType", logType },
                         { "file", file },
-                        { "line", line },
-                        { "timestamp", DateTime.UtcNow.ToString("o") }
+                        { "line", line }
                     };
-                    if (!string.IsNullOrEmpty(stackTrace))
+                    if (stackTrace != null)
                     {
                         entry["stackTrace"] = stackTrace;
                     }
                     return entry;
             }
-        }
-
-        /// <summary>
-        /// Groups logs by specified criteria
-        /// </summary>
-        private static Dictionary<string, List<object>> GroupLogs(List<object> logs, string groupBy)
-        {
-            var grouped = new Dictionary<string, List<object>>();
-
-            foreach (var log in logs)
-            {
-                string key = "unknown";
-                
-                if (log is Dictionary<string, object> dict)
-                {
-                    switch (groupBy)
-                    {
-                        case "type":
-                            key = dict.ContainsKey("logType") ? dict["logType"].ToString() : "unknown";
-                            break;
-                        case "file":
-                            key = dict.ContainsKey("file") ? dict["file"].ToString() : "unknown";
-                            break;
-                        case "time":
-                            // Group by hour for simplicity
-                            if (dict.ContainsKey("timestamp") && DateTime.TryParse(dict["timestamp"].ToString(), out DateTime time))
-                            {
-                                key = time.ToString("yyyy-MM-dd HH:00");
-                            }
-                            break;
-                    }
-                }
-
-                if (!grouped.ContainsKey(key))
-                {
-                    grouped[key] = new List<object>();
-                }
-                grouped[key].Add(log);
-            }
-
-            return grouped;
         }
 
         /// <summary>
@@ -445,38 +398,45 @@ namespace UnityCliBridge.Handlers
         }
 
         /// <summary>
-        /// Extracts stack trace from a log message
+        /// Splits Unity's entry text: leaves every line of the logged message in <paramref name="text"/>
+        /// and returns the stack trace, or an empty string when there is none.
         /// </summary>
-        private static string ExtractStackTrace(string fullMessage)
+        /// <param name="traceStart">Where Unity says the trace starts; null if this Editor does not expose it.</param>
+        private static string SplitStackTrace(ref string text, int? traceStart)
         {
-            if (string.IsNullOrEmpty(fullMessage))
-                return null;
+            // Unity's offset points at the line break before the trace, or at the end of the text.
+            // Zero is only valid for an empty message; otherwise the offset was never set.
+            bool isValid = traceStart > 0 && traceStart <= text.Length ||
+                           traceStart == 0 && text.StartsWith("\n", StringComparison.Ordinal);
+            int start = isValid ? traceStart.Value : GuessStackTraceStart(text);
 
-            string[] lines = fullMessage.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+            string stackTrace = text.Substring(start).Trim('\r', '\n');
+            text = text.Substring(0, start);
+            return stackTrace;
+        }
 
-            if (lines.Length <= 1)
-                return null;
-
-            int stackStartIndex = -1;
-            for (int i = 1; i < lines.Length; ++i)
+        /// <summary>
+        /// Fallback for Editors without the native offset: finds the line break before the first line,
+        /// after the first one, that looks like a stack frame. Returns the text length if none does.
+        /// </summary>
+        private static int GuessStackTraceStart(string text)
+        {
+            int lineBreak = text.IndexOf('\n');
+            while (lineBreak >= 0)
             {
-                string trimmedLine = lines[i].TrimStart();
-                if (trimmedLine.StartsWith("at ") ||
-                    trimmedLine.StartsWith("UnityEngine.") ||
-                    trimmedLine.StartsWith("UnityEditor.") ||
-                    trimmedLine.Contains("(at "))
+                int next = text.IndexOf('\n', lineBreak + 1);
+                string line = text.Substring(lineBreak + 1, (next < 0 ? text.Length : next) - lineBreak - 1).TrimStart();
+                if (line.StartsWith("at ", StringComparison.Ordinal) ||
+                    line.StartsWith("UnityEngine.", StringComparison.Ordinal) ||
+                    line.StartsWith("UnityEditor.", StringComparison.Ordinal) ||
+                    line.Contains("(at "))
                 {
-                    stackStartIndex = i;
-                    break;
+                    return lineBreak > 0 && text[lineBreak - 1] == '\r' ? lineBreak - 1 : lineBreak;
                 }
+                lineBreak = next;
             }
 
-            if (stackStartIndex > 0)
-            {
-                return string.Join("\n", lines.Skip(stackStartIndex));
-            }
-
-            return null;
+            return text.Length;
         }
     }
 }

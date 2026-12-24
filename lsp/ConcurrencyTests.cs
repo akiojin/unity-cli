@@ -6,6 +6,34 @@ using Xunit;
 
 public sealed class ConcurrencyTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OppositeWorkspaceEditsComplete(bool rename)
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var assets = Directory.CreateDirectory(Path.Combine(root.FullName, "Assets"));
+            foreach (var name in new[] { "A", "B" })
+                File.WriteAllText(Path.Combine(assets.FullName, name + ".cs"), $"class {name} {{}}");
+            var locks = new UnityCli.Lsp.Core.LspFileLockProvider();
+            var service = new UnityCli.Lsp.Core.LspEditService(root.FullName, locks);
+            Task<object> Edit(string name) => rename
+                ? service.RenameByNamePathAsync($"Assets/{name}.cs", name, name + "New", true)
+                : service.RemoveSymbolAsync($"Assets/{name}.cs", name, true, true, false);
+            Task<object> a, b;
+            using (await locks.AcquireAsync(Path.Combine(assets.FullName, "A.cs")))
+            {
+                a = Edit("A");
+                b = Edit("B");
+            }
+            var results = await Task.WhenAll(a, b).WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.All(results, result => Assert.True(System.Text.Json.JsonSerializer.SerializeToElement(result).GetProperty("applied").GetBoolean()));
+        }
+        finally { root.Delete(true); }
+    }
+
     private static void UpdateMax(ref int max, int value)
     {
         int initial;

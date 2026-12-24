@@ -13,12 +13,13 @@ Usage (Editor open, Bridge listening on the port):
   cargo build --release
   python3 scripts/bench-eval.py --port 6400 --iterations 100 --out eval.json
 
-  # Gate: Editor frontmost (macOS), budget from perf-budgets.json
+  # Gate: Editor frontmost (macOS; Windows: --budget editor_eval_windows), budget from perf-budgets.json
   python3 scripts/bench-eval.py --port 6400 --require-frontmost --activate --budget editor_eval
 
 With `--budget KEY` the run exits 1 when p50/p95 exceed the entry KEY of
 perf-budgets.json (see `--budgets`). Budgets are defined for the Editor as the
-frontmost app; a background Editor is throttled by the OS.
+frontmost app; a background Editor is throttled by the OS. Windows uses its own
+entry (`editor_eval_windows`); the macOS entry is never applied to a Windows run.
 """
 
 from __future__ import annotations
@@ -73,8 +74,77 @@ def over_budget(summary: dict, budget: dict) -> list[str]:
     ]
 
 
+def os_version() -> str:
+    """macOS product version ("26.5") or the Windows build ("10.0.26300"); part of the history conditions."""
+    return platform.mac_ver()[0] or platform.version()
+
+
+def _user32():
+    import ctypes
+    from ctypes import wintypes
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    for function in (user32.GetForegroundWindow, user32.GetShellWindow, user32.GetWindow):
+        function.restype = wintypes.HWND
+    user32.GetWindow.argtypes = [wintypes.HWND, wintypes.UINT]
+    user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    for function in (user32.SetForegroundWindow, user32.IsIconic, user32.IsWindowVisible,
+                     user32.GetWindowTextLengthW):
+        function.argtypes = [wintypes.HWND]
+    user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+    return user32
+
+
+def _window_pid(user32, hwnd) -> int | None:
+    import ctypes
+    from ctypes import wintypes
+    pid = wintypes.DWORD()
+    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    return pid.value or None
+
+
+def _windows_main_window(user32, pid: int):
+    """Topmost visible, titled, unowned top-level window of the process (the Editor main window)."""
+    import ctypes
+    from ctypes import wintypes
+    found = []
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def visit(hwnd, _):
+        if (user32.IsWindowVisible(hwnd) and not user32.GetWindow(hwnd, 4)  # GW_OWNER
+                and user32.GetWindowTextLengthW(hwnd) and _window_pid(user32, hwnd) == pid):
+            found.append(hwnd)
+            return False
+        return True
+
+    user32.EnumWindows(visit, 0)
+    if not found:
+        raise RuntimeError(f"process {pid} has no visible top-level window")
+    return found[0]
+
+
+def windows_set_foreground(user32, hwnd) -> None:
+    if user32.IsIconic(hwnd):
+        user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+    user32.SetForegroundWindow(hwnd)
+    time.sleep(0.2)
+    if user32.GetForegroundWindow() == hwnd:
+        return
+    # Windows refuses a foreground change from a process that did not receive the last input.
+    # A synthetic Alt tap lifts that lock; it is sent outside every timed interval.
+    user32.keybd_event(0x12, 0, 0, 0)
+    user32.keybd_event(0x12, 0, 2, 0)
+    user32.SetForegroundWindow(hwnd)
+    time.sleep(0.2)
+    if user32.GetForegroundWindow() != hwnd:
+        raise RuntimeError(f"Windows refused to bring window {hwnd} to the foreground")
+
+
 def frontmost_pid() -> int | None:
-    """PID of the macOS frontmost app; None where it cannot be determined."""
+    """PID of the frontmost app (macOS) or foreground window (Windows); None where it cannot be determined."""
+    if platform.system() == "Windows":
+        user32 = _user32()
+        hwnd = user32.GetForegroundWindow()
+        return _window_pid(user32, hwnd) if hwnd else None
     if platform.system() != "Darwin":
         return None
     try:
@@ -87,16 +157,39 @@ def frontmost_pid() -> int | None:
 
 def listener_pid(port: int) -> int:
     """PID of the process listening on the Bridge port (the Editor under test)."""
-    out = subprocess.run(["lsof", "-nP", f"-iTCP:{port}", "-sTCP:LISTEN", "-t"], capture_output=True, text=True, timeout=10).stdout.split()
+    if platform.system() == "Windows":
+        rows = subprocess.run(["netstat.exe", "-ano", "-p", "TCP"], capture_output=True, text=True,
+                              errors="replace", timeout=10).stdout.splitlines()
+        out = [parts[4] for row in rows if len(parts := row.split()) == 5 and parts[0] == "TCP"
+               and parts[1].rsplit(":", 1)[-1] == str(port) and parts[3] == "LISTENING"]
+    else:
+        out = subprocess.run(["lsof", "-nP", f"-iTCP:{port}", "-sTCP:LISTEN", "-t"], capture_output=True, text=True, timeout=10).stdout.split()
     if len(set(out)) != 1:
         raise RuntimeError(f"expected exactly one listener on port {port}, found {out}")
     return int(out[0])
 
 
 def activate(pid: int) -> None:
-    script = f'tell application "System Events" to set frontmost of (first process whose unix id is {pid}) to true'
-    subprocess.run(["osascript", "-e", script], check=True, capture_output=True, timeout=30)
+    if platform.system() == "Windows":
+        user32 = _user32()
+        windows_set_foreground(user32, _windows_main_window(user32, pid))
+    else:
+        script = f'tell application "System Events" to set frontmost of (first process whose unix id is {pid}) to true'
+        subprocess.run(["osascript", "-e", script], check=True, capture_output=True, timeout=30)
     time.sleep(0.5)
+
+
+def activate_shell() -> None:
+    """Background condition: Finder (macOS) or the Explorer desktop (Windows) becomes frontmost."""
+    if platform.system() == "Windows":
+        user32 = _user32()
+        shell = user32.GetShellWindow()
+        if not shell:
+            raise RuntimeError("no Explorer desktop window; an interactive desktop session is required")
+        windows_set_foreground(user32, shell)
+    else:
+        subprocess.run(["osascript", "-e", 'tell application "Finder" to activate'],
+                       check=True, capture_output=True, timeout=15)
 
 
 def run_once(argv: list[str], env: dict, timeout_s: float) -> tuple[float, str]:
@@ -121,7 +214,7 @@ def main() -> int:
     parser.add_argument("--budgets", default=str(ROOT / "perf-budgets.json"))
     parser.add_argument("--budget", help="budget entry to enforce, e.g. editor_eval")
     parser.add_argument("--require-frontmost", action="store_true",
-                        help="macOS: fail unless the Editor listening on --port is the frontmost app at every sample")
+                        help="macOS/Windows: fail unless the Editor listening on --port is the frontmost app at every sample")
     parser.add_argument("--activate", action="store_true",
                         help="with --require-frontmost: bring the Editor back to the front when another app took "
                              "focus, and re-measure samples during which focus changed")

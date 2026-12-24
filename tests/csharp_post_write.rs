@@ -89,6 +89,16 @@ impl Fixture {
         let output = command.output().unwrap();
         let envelope: Value = serde_json::from_slice(&output.stdout).unwrap();
         let payload = envelope["data"].clone();
+        if let Some(message) = payload["error"]["message"].as_str() {
+            // The envelope must report the same failure as the payload.
+            let code = payload["error"]["code"].as_str().unwrap();
+            assert_eq!(envelope["errors"][0]["code"], code);
+            assert_eq!(
+                envelope["errors"][0]["message"],
+                format!("{message} (code: {code})"),
+                "{envelope}"
+            );
+        }
         assert_eq!(
             output.status.code(),
             Some(if payload["success"] == false { 6 } else { 0 }),
@@ -236,6 +246,29 @@ fn compilation_read_reconnects_after_domain_reload_without_rewriting() {
     assert_eq!(response["compileState"]["errorCount"], 0);
     let requests = server.join().unwrap();
     assert_eq!(requests.len(), 3);
+    assert_eq!(requests[1]["type"], "get_compilation_state");
+    assert_eq!(requests[2]["type"], "get_compilation_state");
+}
+
+#[test]
+fn compilation_read_retries_after_reload_rotates_the_token_without_rewriting() {
+    // Issue #600: a Domain Reload gives the Editor a new token. A read that
+    // presented the previous one is rejected, not executed; only it is retried.
+    let fixture = Fixture::new();
+    let (port, server) = bridge(vec![
+        json!({"status":"success","result":{"message":"refreshed"}}),
+        json!({"status":"error","code":"UNAUTHORIZED","error":"Missing or invalid authentication token"}),
+        json!({"status":"success","result":{"isCompiling":false,"isUpdating":false,"errorCount":0}}),
+    ]);
+    let response = fixture.call("write_csharp_file", &write_params(), port);
+    assert_eq!(response["success"], true, "{response}");
+    assert_eq!(response["applied"], true);
+    assert!(response.get("error").is_none(), "{response}");
+    assert_eq!(response["compileState"]["errorCount"], 0);
+    assert_eq!(fixture.writes(), 1);
+    let requests = server.join().unwrap();
+    assert_eq!(requests.len(), 3);
+    assert_eq!(requests[0]["type"], "refresh_assets");
     assert_eq!(requests[1]["type"], "get_compilation_state");
     assert_eq!(requests[2]["type"], "get_compilation_state");
 }

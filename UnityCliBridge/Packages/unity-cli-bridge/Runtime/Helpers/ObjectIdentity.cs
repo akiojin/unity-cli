@@ -2,6 +2,11 @@ using UnityEngine;
 
 namespace UnityCliBridge.Helpers
 {
+    /// <summary>
+    /// The one place allowed to call the legacy identity APIs. It lives in the
+    /// shared Runtime assembly so the Editor bridge and the Player runtime
+    /// bridge (Issue #577) project the same wire IDs.
+    /// </summary>
     internal static class ObjectIdentity
     {
         /// <summary>Returns the legacy integer ID used by the CLI wire contract.</summary>
@@ -28,8 +33,13 @@ namespace UnityCliBridge.Helpers
             foreach (var candidate in Resources.FindObjectsOfTypeAll<Object>())
                 if (candidate != null && GetInstanceId(candidate) == instanceId) return candidate;
             return null;
-#else
+#elif UNITY_EDITOR
             return UnityEditor.EditorUtility.InstanceIDToObject(instanceId);
+#else
+            // Players have no InstanceIDToObject, so scan like 6000.5+ does.
+            foreach (var candidate in Resources.FindObjectsOfTypeAll<Object>())
+                if (candidate != null && GetInstanceId(candidate) == instanceId) return candidate;
+            return null;
 #endif
         }
     }

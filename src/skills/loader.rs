@@ -100,25 +100,31 @@ fn split_frontmatter(raw: &str) -> (&str, &str) {
 }
 
 fn parse_frontmatter(raw_yaml: &str) -> Result<Frontmatter> {
-    let mut fm = Frontmatter {
-        raw_yaml: raw_yaml.to_string(),
-        ..Default::default()
-    };
+    let mut fm = Frontmatter::default();
     if raw_yaml.trim().is_empty() {
         return Ok(fm);
     }
-    let value: serde_yml::Value =
-        serde_yml::from_str(raw_yaml).with_context(|| "frontmatter is not valid YAML")?;
+    let mut value: serde_norway::Value =
+        serde_norway::from_str(raw_yaml).with_context(|| "frontmatter is not valid YAML")?;
+    // serde_norway keeps `<<` as a plain key until merges are applied.
+    value
+        .apply_merge()
+        .with_context(|| "frontmatter has an invalid YAML merge key")?;
     let mapping = value
         .as_mapping()
         .ok_or_else(|| anyhow!("frontmatter is not a YAML mapping"))?;
-    // serde_yml 0.0.13 accepts empty keys that the previous parser rejected.
-    if mapping.keys().any(|key| key.is_empty()) {
+    // `: value` parses as a null key and `"": value` as an empty string key.
+    if mapping
+        .keys()
+        .any(|key| key.is_null() || key.as_str().is_some_and(str::is_empty))
+    {
         return Err(anyhow!("frontmatter contains an empty YAML key"));
     }
 
     for (key, val) in mapping {
-        let key_str = key.as_str();
+        let Some(key_str) = key.as_str() else {
+            continue;
+        };
         match key_str {
             "name" => fm.name = val.as_str().map(|s| s.to_string()),
             "description" => fm.description = val.as_str().map(|s| s.to_string()),
@@ -135,10 +141,12 @@ fn parse_frontmatter(raw_yaml: &str) -> Result<Frontmatter> {
     Ok(fm)
 }
 
-fn parse_metadata(meta: &serde_yml::Mapping) -> Metadata {
+fn parse_metadata(meta: &serde_norway::Mapping) -> Metadata {
     let mut out = Metadata::default();
     for (key, val) in meta {
-        let key_str = key.as_str();
+        let Some(key_str) = key.as_str() else {
+            continue;
+        };
         match key_str {
             "author" => out.author = val.as_str().map(|s| s.to_string()),
             "version" => {
@@ -157,7 +165,7 @@ fn parse_metadata(meta: &serde_yml::Mapping) -> Metadata {
     out
 }
 
-fn string_array(value: &serde_yml::Value) -> Vec<String> {
+fn string_array(value: &serde_norway::Value) -> Vec<String> {
     value
         .as_sequence()
         .map(|seq| {
@@ -276,5 +284,40 @@ mod tests {
         fs::write(refs.join("a.md"), "A").unwrap();
         let collected = collect_references(tmp.path()).unwrap();
         assert_eq!(collected, vec![refs.join("a.md")]);
+    }
+
+    #[test]
+    fn parse_frontmatter_keeps_values_across_yaml_syntax() {
+        let raw = "base: &base\n  author: a\n1: ignored\ntrue: ignored\nname: 'it''s'\ndescription: >-\n  first\n  second\nuser-invocable: true\nmetadata:\n  <<: *base\n  2: ignored\n  version: 1.0\n  triggers: [a, 1, true, null, \"b\"]\n";
+        let fm = parse_frontmatter(raw).unwrap();
+        assert_eq!(fm.name.as_deref(), Some("it's"));
+        assert_eq!(fm.description.as_deref(), Some("first second"));
+        assert_eq!(fm.user_invocable, Some(true));
+        assert_eq!(fm.metadata.author.as_deref(), Some("a"));
+        assert_eq!(fm.metadata.version.as_deref(), Some("1"));
+        assert_eq!(fm.metadata.triggers, vec!["a", "b"]);
+
+        // YAML 1.1 booleans stay strings, and a lone valueless key is still a mapping.
+        let fm = parse_frontmatter("user-invocable: yes").unwrap();
+        assert_eq!(fm.user_invocable, None);
+        assert!(parse_frontmatter("name:").unwrap().name.is_none());
+    }
+
+    #[test]
+    fn parse_frontmatter_rejects_invalid_yaml() {
+        for raw in [
+            "name: a\nname: b",
+            "metadata:\n  author: a\n  author: b",
+            "\"\": x",
+            "null: x",
+            "name: `a`",
+            "name: @a",
+            "name: [1,",
+            "name: *missing",
+            "metadata:\n  <<: 1",
+            "name: a\n...\nname: b",
+        ] {
+            assert!(parse_frontmatter(raw).is_err(), "accepted {raw:?}");
+        }
     }
 }

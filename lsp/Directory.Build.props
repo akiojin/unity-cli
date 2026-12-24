@@ -1,5 +1,7 @@
 <Project>
   <PropertyGroup>
     <SelfContained>false</SelfContained>
+    <BaseIntermediateOutputPath>obj/$(MSBuildProjectName)/</BaseIntermediateOutputPath>
+    <DefaultItemExcludes>$(DefaultItemExcludes);obj/**;**/obj/**</DefaultItemExcludes>
   </PropertyGroup>
 </Project>

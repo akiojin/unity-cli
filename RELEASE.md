@@ -8,66 +8,52 @@ the accompanying frontmost eval gate. Follow the commands and evidence checklist
 in [Benchmark Policy](docs/development.md#benchmark-policy). Do not substitute
 unit tests or a PASS from before the last product/benchmark change.
 
-Then run the publish script from the repository root:
+Run **Actions → Version Release → Run workflow** once. Select `develop`,
+choose `patch`, `minor` or `major`, and fill in `perf_gate` with the PASS
+evidence, including the command, Unity versions, counts and log summary.
+The workflow copies the attestation to the sync PR. It does not run the Editor matrix.
+
+For the same dispatch from an authenticated shell, export the evidence as
+`PERF_GATE` and run `./scripts/publish.sh patch`. Use only one entrypoint.
+To preview the next version locally without writing files, creating a tag or dispatching a run,
+fetch the tags in an up-to-date checkout and run:
 
 ```bash
-./scripts/publish.sh patch
+node scripts/release/update-versions.mjs --bump patch --dry-run
 ```
 
-`scripts/publish.sh` is the release entrypoint. It:
+## Workflow setup
 
-1. Verifies the working tree is clean
-2. Bumps the workspace version with `npm version <major|minor|patch>`
-3. Syncs the Cargo crate, Unity package, and LSP versions
-4. Runs `cargo test`, `dotnet test lsp/Server.Tests.csproj` on .NET 10, and `cargo publish --dry-run`
-5. Commits the version sync, creates `vX.Y.Z`, and runs `cargo publish`
-6. Pushes the release commit and tag
-
-After the push, GitHub Actions `release.yml` builds the release binaries, generates managed-binary manifests, and uploads the GitHub Release assets.
-
-## Tag Convention
-
-All release tags use the format `vX.Y.Z` (for example `v0.2.3`).
+- Before the first dispatch, land the workflow on the default branch (`main`)
+  through a `develop` to `main` PR. This sync does not publish a release.
+- The repository secret `PERSONAL_ACCESS_TOKEN` must allow direct pushes to
+  protected `develop`, tag creation, PR management and auto-merge. Its pushes
+  trigger both downstream workflows. Keep repository auto-merge enabled.
+- Configure `CARGO_REGISTRY_TOKEN` for crates.io. Homebrew and winget use
+  `HOMEBREW_TAP_TOKEN` and `WINGET_TOKEN` respectively when available.
 
 ## Release Workflow Details
 
-### `scripts/publish.sh`
+### `.github/workflows/version-release.yml`
 
-Usage:
+The workflow reads the current version from `Cargo.toml` on `develop` and
+rejects a duplicate stable tag. It includes the history of `main` in the release
+commit only if that leaves the tested source unchanged. If a merge would change
+files, reconcile the branches and repeat the performance gate before retrying.
 
-```bash
-./scripts/publish.sh <major|minor|patch> [--tags-only|--no-push] [--remote <name>]
-```
-
-Checks performed before publish:
-
-| Step | Description                                                   |
-| ---- | ------------------------------------------------------------- |
-| 1    | Git working tree is clean (no uncommitted or untracked files) |
-| 2    | `node` is available for the version bump                      |
-| 3    | `cargo test` passes                                           |
-| 4    | `dotnet test lsp/Server.Tests.csproj` passes                  |
-| 5    | `cargo publish --dry-run` succeeds                            |
-| 6    | `cargo publish` succeeds                                      |
-
-The script then creates the annotated tag `vX.Y.Z` and pushes the commit and tag to the selected remote.
+The release script updates Cargo and its lockfile, both package manifests and
+the installer pins in all seven READMEs. It prepends git-cliff notes since the
+previous stable version to `CHANGELOG.md`. An atomic push sends the
+`chore(release): vX.Y.Z` commit to `develop` and its annotated tag together.
+The last job creates or updates the `develop` to `main` PR and enables auto-merge.
 
 ### `.github/workflows/release.yml`
 
-Triggered by:
-
-- Pushes to `main` whose commit message contains `chore(release):`
-- Manual dispatch from the GitHub Actions UI
-
-Jobs:
-
-| Job                            | Description                                                                                                   |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------- |
-| `create-tag`                   | Creates the release tag if it does not exist yet                                                              |
-| `build`                        | Matrix build for `unity-cli` release binaries                                                                 |
-| `build-lsp`                    | Matrix build for the bundled C# LSP binaries                                                                  |
-| `upload-release` manifest step | Generates `unity-cli-manifest.json` and `csharp-lsp-manifest.json` with RID-specific URLs and SHA-256 digests |
-| `upload-release`               | Uploads all built artifacts to the GitHub Release                                                             |
+Pushing a stable `vX.Y.Z` tag starts publication. The workflow verifies the
+tag against Cargo and both package manifests, including the OpenUPM bridge,
+and runs skill lint with the locked dependencies. It publishes to crates.io,
+builds the CLI and LSP binaries, uploads manifests and SHA256SUMS to GitHub
+Releases, and updates the configured package channels. RC tags are excluded.
 
 Release artifacts include:
 
@@ -82,64 +68,66 @@ Release artifacts include:
 - `csharp-lsp-win-x64`
 - `csharp-lsp-manifest.json`
 
-## Step-by-Step Release Checklist
+### `.github/workflows/release-rc.yml`
 
-1. Ensure the release changes are merged and the working tree is clean
-2. Run the [performance matrix](docs/development.md#benchmark-policy) and require
-   both versions and both focus conditions to PASS with the 20% regression threshold. Record commands, versions,
-   pass/fail counts and log summaries in the release PR.
-3. Run:
+Triggered by every push to `develop` (and by manual dispatch from `develop`).
+It publishes a GitHub **prerelease** so a build of `develop` can be tried
+before the stable release.
 
-   ```bash
-   ./scripts/publish.sh patch
-   ```
+- Tag: `vX.Y.Z-rc.N`. `X.Y.Z` is the current `Cargo.toml` version; `N` is one
+  more than the highest existing `vX.Y.Z-rc.*` tag
+  (`scripts/release/next-rc-tag.sh`), starting at 1.
+- Assets: the same binaries, managed-binary manifests and `SHA256SUMS` as a
+  stable release. The CLI binaries report `X.Y.Z-rc.N`: the build job sets
+  `UNITY_CLI_BUILD_VERSION`, which `src/core/bridge.rs` compiles in.
+- The tag points at a commit made only for the tag
+  (`scripts/release/create-rc-tag.sh`): the built `develop` commit plus the
+  bridge `package.json` version set to `X.Y.Z-rc.N`. The version files on
+  `develop` are not changed, and the tag commit is not on `develop`.
+- The tag and the prerelease are created at the end, after every build
+  succeeded, so a failed run leaves nothing behind and does not use up a number.
+- Not published to crates.io, Homebrew or winget. A prerelease is never
+  `releases/latest`, so `install.sh`, `install.ps1` and self-update keep using
+  the latest stable release.
+- `Cargo.toml` on `develop` keeps the last released version until the next
+  bump, so candidates built after `vX.Y.Z` shipped are still named
+  `vX.Y.Z-rc.N`.
 
-4. Verify the [Release workflow](../../actions/workflows/release.yml) succeeds
-5. Verify the crate appears on crates.io
-6. Verify the [GitHub Release](../../releases) page contains the expected assets
+#### Installing a release candidate
 
-## Troubleshooting
+OpenUPM carries stable bridge versions only, and the CLI requires the bridge to
+have exactly its own version. A release-candidate CLI therefore installs the
+bridge from its own tag:
 
-### `publish.sh` fails with "working tree is not clean"
+1. Install the CLI from the prerelease:
+   `curl -fsSL https://raw.githubusercontent.com/akiojin/unity-cli/main/scripts/install.sh | UNITY_CLI_VERSION=vX.Y.Z-rc.N sh`
+   (PowerShell: set `$env:UNITY_CLI_VERSION = 'vX.Y.Z-rc.N'` before
+   `install.ps1`). `unity-cli --version` prints `X.Y.Z-rc.N`.
+2. Run `unity-cli --output json setup --launch-editor` in the Unity project, or
+   `unity-cli bridge upgrade` when the bridge is already declared. Both write
+   `https://github.com/akiojin/unity-cli.git?path=UnityCliBridge/Packages/unity-cli-bridge#vX.Y.Z-rc.N`
+   to `Packages/manifest.json` instead of the OpenUPM pin; `bridge status`
+   reports `source: git`.
+3. `unity-cli system ping` reports `versionCheck.status: match`, because the
+   bridge package in the tag is `X.Y.Z-rc.N` as well.
 
-Commit or remove the pending changes, then rerun:
+A release-candidate CLI does not auto-update (self-update and daemon startup
+keep it). To return to the stable release, run the installer without
+`UNITY_CLI_VERSION` (or `unity-cli cli install`), then
+`unity-cli bridge upgrade`, which pins the OpenUPM version again. Candidates
+published before this flow existed (up to `v0.21.1-rc.5`) report the stable
+version and have the stable bridge version in their tag.
 
-```bash
-git status --short
-./scripts/publish.sh patch
-```
+## Verification and recovery
 
-### `publish.sh` fails with `dotnet test`
+1. Check that the release commit and tag point to the same revision and that
+   both Release and Release Candidate started.
+2. Verify the [Release workflow](../../actions/workflows/release.yml), the
+   [GitHub Release](../../releases) assets and the version on crates.io.
+3. Check the sync PR and its auto-merge status. Merging it does not publish again.
 
-Install the required .NET SDK and rerun:
-
-```bash
-dotnet --info
-./scripts/publish.sh patch
-```
-
-### `cargo publish` fails with authentication error
-
-Log in to crates.io on the release machine:
-
-```bash
-cargo login
-./scripts/publish.sh patch
-```
-
-### GitHub Actions release workflow fails
-
-- Check the [Actions tab](../../actions/workflows/release.yml) for logs
-- Re-run the failed workflow from GitHub Actions after fixing the issue
-- If assets are missing, verify the release tag exists on the remote
-
-### Tag already exists
-
-If the release tag was created locally but not pushed successfully:
-
-```bash
-git tag -d vX.Y.Z
-./scripts/publish.sh patch
-```
-
-If the crate was already published to crates.io, you must bump the version before retrying.
+After the atomic push, retry only failed jobs. For a failed sync retry
+`sync-main` in Version Release. For failed builds or publication retry the
+failed jobs in Release after resolving their cause. Check crates.io before
+retrying a publish. A new Version Release run increments the version again.
+Never move an existing release tag.

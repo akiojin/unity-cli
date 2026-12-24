@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
@@ -14,87 +16,109 @@ public sealed class LspSymbolCollector
     }
 
     public void CollectSymbols(SyntaxNode node, Stack<string> scope, List<CodeIndexEntry> output, string relativePath)
+        => Walk(node, scope, (name, kind, declaration) =>
+            LspCodeIndexModels.AddEntry(name, kind, declaration, scope, output, relativePath));
+
+    /// <summary>
+    /// The declaration node behind every symbol, keyed by the same name path
+    /// that <see cref="CollectEntries"/> reports.
+    /// </summary>
+    public List<(string NamePath, SyntaxNode Node)> CollectDeclarations(SyntaxNode root)
+    {
+        var declarations = new List<(string NamePath, SyntaxNode Node)>();
+        var scope = new Stack<string>();
+        Walk(root, scope, (name, _, declaration) =>
+        {
+            if (!string.IsNullOrWhiteSpace(name))
+            {
+                declarations.Add((LspPathUtilities.NormalizeNamePath(string.Join('/', scope.Reverse().Append(name))), declaration));
+            }
+        });
+        return declarations;
+    }
+
+    private static void Walk(SyntaxNode node, Stack<string> scope, Action<string, string, SyntaxNode> emit)
     {
         switch (node)
         {
             case CompilationUnitSyntax compilationUnit:
                 foreach (var member in compilationUnit.Members)
                 {
-                    CollectSymbols(member, scope, output, relativePath);
+                    Walk(member, scope, emit);
                 }
                 break;
             case FileScopedNamespaceDeclarationSyntax fileNs:
                 foreach (var member in fileNs.Members)
                 {
-                    CollectSymbols(member, scope, output, relativePath);
+                    Walk(member, scope, emit);
                 }
                 break;
             case NamespaceDeclarationSyntax ns:
                 foreach (var member in ns.Members)
                 {
-                    CollectSymbols(member, scope, output, relativePath);
+                    Walk(member, scope, emit);
                 }
                 break;
             case ClassDeclarationSyntax cls:
-                LspCodeIndexModels.AddEntry(cls.Identifier.ValueText, "class", cls, scope, output, relativePath);
+                emit(cls.Identifier.ValueText, "class", cls);
                 scope.Push(cls.Identifier.ValueText);
                 foreach (var member in cls.Members)
                 {
-                    CollectSymbols(member, scope, output, relativePath);
+                    Walk(member, scope, emit);
                 }
                 scope.Pop();
                 break;
             case StructDeclarationSyntax st:
-                LspCodeIndexModels.AddEntry(st.Identifier.ValueText, "struct", st, scope, output, relativePath);
+                emit(st.Identifier.ValueText, "struct", st);
                 scope.Push(st.Identifier.ValueText);
                 foreach (var member in st.Members)
                 {
-                    CollectSymbols(member, scope, output, relativePath);
+                    Walk(member, scope, emit);
                 }
                 scope.Pop();
                 break;
             case InterfaceDeclarationSyntax iface:
-                LspCodeIndexModels.AddEntry(iface.Identifier.ValueText, "interface", iface, scope, output, relativePath);
+                emit(iface.Identifier.ValueText, "interface", iface);
                 scope.Push(iface.Identifier.ValueText);
                 foreach (var member in iface.Members)
                 {
-                    CollectSymbols(member, scope, output, relativePath);
+                    Walk(member, scope, emit);
                 }
                 scope.Pop();
                 break;
             case EnumDeclarationSyntax en:
-                LspCodeIndexModels.AddEntry(en.Identifier.ValueText, "enum", en, scope, output, relativePath);
+                emit(en.Identifier.ValueText, "enum", en);
                 foreach (var member in en.Members)
                 {
-                    LspCodeIndexModels.AddEntry(member.Identifier.ValueText, "enumMember", member, scope, output, relativePath);
+                    emit(member.Identifier.ValueText, "enumMember", member);
                 }
                 break;
             case MethodDeclarationSyntax method:
-                LspCodeIndexModels.AddEntry(method.Identifier.ValueText, "method", method, scope, output, relativePath);
+                emit(method.Identifier.ValueText, "method", method);
                 break;
             case ConstructorDeclarationSyntax ctor:
-                LspCodeIndexModels.AddEntry(ctor.Identifier.ValueText, "constructor", ctor, scope, output, relativePath);
+                emit(ctor.Identifier.ValueText, "constructor", ctor);
                 break;
             case PropertyDeclarationSyntax property:
-                LspCodeIndexModels.AddEntry(property.Identifier.ValueText, "property", property, scope, output, relativePath);
+                emit(property.Identifier.ValueText, "property", property);
                 break;
             case EventDeclarationSyntax ev:
-                LspCodeIndexModels.AddEntry(ev.Identifier.ValueText, "event", ev, scope, output, relativePath);
+                emit(ev.Identifier.ValueText, "event", ev);
                 break;
             case EventFieldDeclarationSyntax ef:
                 foreach (var variable in ef.Declaration.Variables)
                 {
-                    LspCodeIndexModels.AddEntry(variable.Identifier.ValueText, "event", variable, scope, output, relativePath);
+                    emit(variable.Identifier.ValueText, "event", variable);
                 }
                 break;
             case FieldDeclarationSyntax field:
                 foreach (var variable in field.Declaration.Variables)
                 {
-                    LspCodeIndexModels.AddEntry(variable.Identifier.ValueText, "field", variable, scope, output, relativePath);
+                    emit(variable.Identifier.ValueText, "field", variable);
                 }
                 break;
             case DelegateDeclarationSyntax del:
-                LspCodeIndexModels.AddEntry(del.Identifier.ValueText, "delegate", del, scope, output, relativePath);
+                emit(del.Identifier.ValueText, "delegate", del);
                 break;
         }
     }
