@@ -43,6 +43,47 @@ without automatically resending through the daemon fallback path.
   Explicit scene and asset changes take effect immediately; undo and rollback
   are the snippet's responsibility.
 
+## Deferred work in a background Editor
+
+`EditorApplication.delayCall` may not run while the Editor is in the background
+or minimized. The callback stays queued until the Editor becomes active again.
+If a snippet has to defer work, use an `EditorApplication.update` callback that
+unsubscribes itself on its first call:
+
+```csharp
+SessionState.EraseString("deferred");
+EditorApplication.CallbackFunction once = null;
+once = () =>
+{
+    EditorApplication.update -= once;
+    try
+    {
+        // Deferred work goes here.
+        SessionState.SetString("deferred", "done");
+    }
+    catch (Exception e)
+    {
+        SessionState.SetString("deferred", "failed: " + e.Message);
+    }
+};
+EditorApplication.update += once;
+```
+
+Run it with `--mode statements`. The callback runs after the eval call has
+returned, so its result, logs and exceptions are not in the response. Check the
+outcome with a second call:
+
+```bash
+unity-cli editor eval 'SessionState.GetString("deferred", "not run yet")' --output json
+```
+
+A Domain Reload before the callback runs discards it.
+
+- To quit the Editor, use `editor close` instead of scheduling
+  `EditorApplication.Exit`.
+- If `capture_screenshot` returns `GAME_VIEW_NOT_FOCUSED`, pass
+  `includeUI: false` for a camera-only capture without UI.
+
 ## Results
 
 Each result has `requestId`, `state`, `value`, `logs`, `diagnostics`, and
