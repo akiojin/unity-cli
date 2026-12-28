@@ -2,79 +2,6 @@ use std::path::PathBuf;
 
 use clap::{ArgAction, Args, Parser, Subcommand, ValueEnum};
 
-#[cfg(test)]
-mod test_command_tests {
-    use super::*;
-
-    #[test]
-    fn package_commands_accept_local_and_cached_imports() {
-        for args in [
-            vec!["package", "import", "C:/packages/small.unitypackage"],
-            vec!["package", "cache-list", "--cache-path", "C:/cache"],
-            vec![
-                "package",
-                "cache-import",
-                "Small",
-                "--cache-path",
-                "C:/cache",
-            ],
-            vec!["package", "import-status", "request-123"],
-            vec!["package", "asset-store-open"],
-            vec!["package", "asset-store-open", "12345"],
-            vec![
-                "package",
-                "asset-store-wait",
-                "Small",
-                "--download-timeout-ms",
-                "1000",
-            ],
-            vec![
-                "package",
-                "asset-store-import",
-                "12345",
-                "--cache-path",
-                "C:/cache",
-            ],
-        ] {
-            assert!(Cli::try_parse_from(std::iter::once("unity-cli").chain(args)).is_ok());
-        }
-    }
-
-    #[test]
-    fn asset_store_download_timeout_is_bounded() {
-        for timeout in ["0", "-1", "86400001", "invalid"] {
-            assert!(Cli::try_parse_from([
-                "unity-cli",
-                "package",
-                "asset-store-wait",
-                "Small",
-                "--download-timeout-ms",
-                timeout
-            ])
-            .is_err());
-        }
-    }
-
-    #[test]
-    fn test_command_accepts_report_output_without_changing_global_output() {
-        use clap::{CommandFactory, FromArgMatches};
-        let matches = Cli::command()
-            .mut_arg("output", |arg| arg.global(false))
-            .try_get_matches_from([
-                "unity-cli",
-                "test",
-                "--mode",
-                "editmode",
-                "--report",
-                "junit",
-                "--output",
-                "r.xml",
-            ]);
-        assert!(matches.is_ok(), "{matches:?}");
-        assert!(Cli::from_arg_matches(&matches.unwrap()).is_ok());
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum TargetKind {
     Editor,
@@ -717,4 +644,77 @@ pub enum ReferenceCommand {
         #[arg(long, default_value_t = false)]
         dry_run: bool,
     },
+}
+
+#[cfg(test)]
+mod test_command_tests {
+    use super::*;
+
+    #[test]
+    fn package_commands_accept_local_and_cached_imports() {
+        for args in [
+            vec!["package", "import", "C:/packages/small.unitypackage"],
+            vec!["package", "cache-list", "--cache-path", "C:/cache"],
+            vec![
+                "package",
+                "cache-import",
+                "Small",
+                "--cache-path",
+                "C:/cache",
+            ],
+            vec!["package", "import-status", "request-123"],
+            vec!["package", "asset-store-open"],
+            vec!["package", "asset-store-open", "12345"],
+            vec![
+                "package",
+                "asset-store-wait",
+                "Small",
+                "--download-timeout-ms",
+                "1000",
+            ],
+            vec![
+                "package",
+                "asset-store-import",
+                "12345",
+                "--cache-path",
+                "C:/cache",
+            ],
+        ] {
+            assert!(Cli::try_parse_from(std::iter::once("unity-cli").chain(args)).is_ok());
+        }
+    }
+
+    #[test]
+    fn asset_store_download_timeout_is_bounded() {
+        for timeout in ["0", "-1", "86400001", "invalid"] {
+            assert!(Cli::try_parse_from([
+                "unity-cli",
+                "package",
+                "asset-store-wait",
+                "Small",
+                "--download-timeout-ms",
+                timeout
+            ])
+            .is_err());
+        }
+    }
+
+    #[test]
+    fn test_command_accepts_report_output_without_changing_global_output() {
+        use clap::{CommandFactory, FromArgMatches};
+        let matches = Cli::command()
+            .mut_arg("output", |arg| arg.global(false))
+            .try_get_matches_from([
+                "unity-cli",
+                "test",
+                "--mode",
+                "editmode",
+                "--report",
+                "junit",
+                "--output",
+                "r.xml",
+            ]);
+        assert!(matches.is_ok(), "{matches:?}");
+        assert!(Cli::from_arg_matches(&matches.unwrap()).is_ok());
+    }
 }
