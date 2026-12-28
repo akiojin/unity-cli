@@ -409,6 +409,7 @@ pub fn parse_editor_command_line(pid: u32, command_line: &str) -> Option<EditorP
     // Bridge. They may briefly outlive the main Editor after headless tests.
     if command_line
         .split_whitespace()
+        .map(|arg| arg.trim_matches('"'))
         .any(|arg| arg.eq_ignore_ascii_case("-adb2") || arg.starts_with("AssetImportWorker"))
     {
         return None;
@@ -433,9 +434,10 @@ pub fn parse_editor_command_line(pid: u32, command_line: &str) -> Option<EditorP
 
 /// Reads the value after `flag` (case-insensitive) from a flattened command
 /// line. Values may contain spaces, so the value ends at the next ` -option`.
+/// Unity quotes the flags too when it relaunches itself on Windows.
 fn argument_value(command_line: &str, flag: &str) -> Option<String> {
     let pattern = format!(
-        r#"(?i)(?:^|\s){}\s+(?:"([^"]*)"|(.+?))(?:\s+-[A-Za-z]|$)"#,
+        r#"(?i)(?:^|\s)"?{}"?\s+(?:"([^"]*)"|(.+?))(?:\s+"?-[A-Za-z]|$)"#,
         regex::escape(flag)
     );
     let captures = Regex::new(&pattern).ok()?.captures(command_line)?;
@@ -722,7 +724,33 @@ Safe Mode: Only loading a subset of assemblies\n";
     }
 
     #[test]
+    fn recognizes_the_quoted_arguments_of_a_relaunched_editor() {
+        // Unity quotes every argument when it relaunches itself on Windows, for
+        // example through EditorApplication.OpenProject.
+        let editor = parse_editor_command_line(
+            8,
+            r#""C:\Program Files\Unity\Hub\Editor\6000.3.28f1\Editor\Unity.exe" "-projectpath" "C:\Work\My Game" "-logFile" "C:\Logs\e.log""#,
+        )
+        .expect("relaunched editor");
+        assert_eq!(editor.project_path.as_deref(), Some(r"C:\Work\My Game"));
+        assert_eq!(editor.log_file.as_deref(), Some(r"C:\Logs\e.log"));
+
+        let unquoted_value =
+            parse_editor_command_line(8, r#"Unity.exe -projectPath C:\Work\My Game "-batchmode""#)
+                .expect("editor");
+        assert_eq!(
+            unquoted_value.project_path.as_deref(),
+            Some(r"C:\Work\My Game")
+        );
+    }
+
+    #[test]
     fn editor_import_workers_are_not_reusable_editors() {
+        assert!(parse_editor_command_line(
+            123,
+            r#"Unity.exe "-adb2" "-name" "AssetImportWorker0" "-projectPath" "C:\Work\Game""#
+        )
+        .is_none());
         assert!(parse_editor_command_line(123,
             "/Applications/Unity/Hub/Editor/6000.3.25f1/Unity.app/Contents/MacOS/Unity -adb2 -batchMode -name AssetImportWorker0 -projectPath /tmp/test-project -parentPid 12").is_none());
     }
