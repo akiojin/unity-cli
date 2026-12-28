@@ -42,16 +42,81 @@ impl EndpointKind {
     }
 }
 
+/// Why an endpoint was selected. Logged at `-v` to diagnose routing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SelectionRule {
+    PortFlag,
+    PortEnv,
+    HostFlag,
+    /// `doctor` reads the port from the project's Bridge settings.
+    ProjectSettings,
+    /// A path from the caller: `--project-path`, or the project that `setup`,
+    /// `doctor`, `editor` and `test` work on.
+    ProjectPath,
+    ProjectRootEnv,
+    ActiveInstance,
+    CurrentDir,
+    OnlyRunning,
+    Default,
+}
+
+impl SelectionRule {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::PortFlag => "--port",
+            Self::PortEnv => "UNITY_CLI_PORT",
+            Self::HostFlag => "--host",
+            Self::ProjectSettings => "project settings",
+            Self::ProjectPath => "project path",
+            Self::ProjectRootEnv => "UNITY_PROJECT_ROOT",
+            Self::ActiveInstance => "instances set-active",
+            Self::CurrentDir => "current directory",
+            Self::OnlyRunning => "only running instance",
+            Self::Default => "default endpoint",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResolvedEndpoint {
     pub host: String,
     pub port: u16,
     pub kind: EndpointKind,
+    pub rule: SelectionRule,
+    /// Project path and pid, when the rule selected a lockfile.
+    pub process: Option<(String, u32)>,
 }
 
 impl ResolvedEndpoint {
-    fn new(host: String, port: u16, kind: EndpointKind) -> Self {
-        Self { host, port, kind }
+    fn new(host: String, port: u16, kind: EndpointKind, rule: SelectionRule) -> Self {
+        Self {
+            host,
+            port,
+            kind,
+            rule,
+            process: None,
+        }
+    }
+
+    /// Diagnostic text for `-v`. It uses only what the selection already
+    /// loaded, and never the auth token.
+    fn describe(&self) -> String {
+        let mut text = format!(
+            "{} endpoint {}:{} via {}",
+            self.kind.as_str(),
+            self.host,
+            self.port,
+            self.rule.as_str()
+        );
+        if let Some((project, pid)) = &self.process {
+            text.push_str(&format!(" (project={project}, pid={pid})"));
+        }
+        text
+    }
+
+    fn logged(self) -> Self {
+        tracing::debug!("{}", self.describe());
+        self
     }
 }
 
@@ -79,6 +144,16 @@ pub fn resolve_endpoint(
 /// Like [`resolve_endpoint`], but for an explicitly requested target kind.
 /// An explicit `--target` (carried in `target`) wins over `UNITY_CLI_TARGET`.
 pub fn resolve_endpoint_targeted(
+    host_override: Option<String>,
+    port_override: Option<u16>,
+    project_path_override: Option<PathBuf>,
+    target: EndpointKind,
+) -> Result<ResolvedEndpoint> {
+    select_endpoint(host_override, port_override, project_path_override, target)
+        .map(ResolvedEndpoint::logged)
+}
+
+fn select_endpoint(
     host_override: Option<String>,
     port_override: Option<u16>,
     project_path_override: Option<PathBuf>,
@@ -117,11 +192,15 @@ fn resolve_player_endpoint_with(
 ) -> Result<ResolvedEndpoint> {
     let live: Vec<DiscoveredPlayer> = players.iter().filter(|p| p.is_live()).cloned().collect();
     let project_path = project_path_override
-        .or_else(|| crate::core::config::read_env(&["UNITY_PROJECT_ROOT"]).map(PathBuf::from));
-    if let Some(project_path) = project_path {
+        .map(|path| (path, SelectionRule::ProjectPath))
+        .or_else(|| {
+            crate::core::config::read_env(&["UNITY_PROJECT_ROOT"])
+                .map(|root| (PathBuf::from(root), SelectionRule::ProjectRootEnv))
+        });
+    if let Some((project_path, rule)) = project_path {
         let matches = player_discovery::select_players_for_path(players, &project_path);
         return match matches.as_slice() {
-            [player] => Ok(endpoint_of_player(player)),
+            [player] => Ok(endpoint_of_player(player, rule)),
             [] => Err(PlayerTargetError::NotFound {
                 message: format!(
                     "No running Unity Player found for project path {}. Start a Development Build with UNITY_CLI_RUNTIME defined.",
@@ -136,13 +215,13 @@ fn resolve_player_endpoint_with(
     if let Some(cwd) = cwd {
         let matches = player_discovery::select_players_for_path(players, cwd);
         match matches.as_slice() {
-            [player] => return Ok(endpoint_of_player(player)),
+            [player] => return Ok(endpoint_of_player(player, SelectionRule::CurrentDir)),
             [] => {}
             many => return Err(ambiguous_player(&cwd.display().to_string(), many)),
         }
     }
     match live.as_slice() {
-        [player] => Ok(endpoint_of_player(player)),
+        [player] => Ok(endpoint_of_player(player, SelectionRule::OnlyRunning)),
         [] => Err(PlayerTargetError::NotFound {
             message: "No running Unity Player found. Start a Development Build with UNITY_CLI_RUNTIME defined, or pass --port.".into(),
             candidates: live,
@@ -159,12 +238,16 @@ fn resolve_player_endpoint_with(
     }
 }
 
-fn endpoint_of_player(player: &DiscoveredPlayer) -> ResolvedEndpoint {
-    ResolvedEndpoint::new(
-        player.lock.host.clone(),
-        player.lock.port,
-        EndpointKind::Player,
-    )
+fn endpoint_of_player(player: &DiscoveredPlayer, rule: SelectionRule) -> ResolvedEndpoint {
+    ResolvedEndpoint {
+        process: Some((player.lock.project_path.clone(), player.lock.pid)),
+        ..ResolvedEndpoint::new(
+            player.lock.host.clone(),
+            player.lock.port,
+            EndpointKind::Player,
+            rule,
+        )
+    }
 }
 
 fn ambiguous_player(target: &str, matches: &[&DiscoveredPlayer]) -> anyhow::Error {
@@ -187,7 +270,7 @@ pub fn resolve_endpoint_for_project(
     project_path: &Path,
 ) -> Result<ResolvedEndpoint> {
     if let Some(endpoint) = explicit_endpoint(host_override.clone(), port_override) {
-        return Ok(endpoint);
+        return Ok(endpoint.logged());
     }
     resolve_endpoint_for_project_with(
         host_override,
@@ -195,6 +278,25 @@ pub fn resolve_endpoint_for_project(
         project_path,
         &editor_discovery::discover(),
     )
+    .map(ResolvedEndpoint::logged)
+}
+
+/// Resolves the Editor for `doctor` on the port in the project's Bridge settings.
+pub fn resolve_endpoint_for_settings_port(
+    host_override: Option<String>,
+    port: u16,
+) -> ResolvedEndpoint {
+    ResolvedEndpoint::new(
+        explicit_host(host_override),
+        port,
+        EndpointKind::Editor,
+        SelectionRule::ProjectSettings,
+    )
+    .logged()
+}
+
+fn explicit_host(host_override: Option<String>) -> String {
+    host_override.map_or_else(default_host, |value| value.trim().to_string())
 }
 
 fn resolve_endpoint_for_project_with(
@@ -210,9 +312,9 @@ fn resolve_endpoint_for_project_with(
         editors,
         None,
     ) {
-        Err(error) if matches!(error.downcast_ref(), Some(TargetError::NotFound { .. })) => Ok(
-            ResolvedEndpoint::new(default_host(), default_port(), EndpointKind::Editor),
-        ),
+        Err(error) if matches!(error.downcast_ref(), Some(TargetError::NotFound { .. })) => {
+            Ok(default_endpoint())
+        }
         result => result,
     }
 }
@@ -232,11 +334,15 @@ fn resolve_endpoint_with(
 
     let from_flag = project_path_override.is_some();
     let project_path = project_path_override
-        .or_else(|| crate::core::config::read_env(&["UNITY_PROJECT_ROOT"]).map(PathBuf::from));
-    if let Some(project_path) = project_path {
+        .map(|path| (path, SelectionRule::ProjectPath))
+        .or_else(|| {
+            crate::core::config::read_env(&["UNITY_PROJECT_ROOT"])
+                .map(|root| (PathBuf::from(root), SelectionRule::ProjectRootEnv))
+        });
+    if let Some((project_path, rule)) = project_path {
         let matches = editor_discovery::select_for_path(editors, &project_path);
         match matches.as_slice() {
-            [editor] => return Ok(endpoint_of(editor)),
+            [editor] => return Ok(endpoint_of(editor, rule)),
             [] if !from_flag && live.is_empty() => {}
             [] => {
                 return Err(TargetError::NotFound {
@@ -257,25 +363,22 @@ fn resolve_endpoint_with(
             active_host,
             active_port,
             EndpointKind::Editor,
+            SelectionRule::ActiveInstance,
         ));
     }
 
     if let Some(cwd) = cwd {
         let matches = editor_discovery::select_for_path(editors, cwd);
         match matches.as_slice() {
-            [editor] => return Ok(endpoint_of(editor)),
+            [editor] => return Ok(endpoint_of(editor, SelectionRule::CurrentDir)),
             [] => {}
             many => return Err(ambiguous(&cwd.display().to_string(), many)),
         }
     }
 
     match live.as_slice() {
-        [editor] => Ok(endpoint_of(editor)),
-        [] => Ok(ResolvedEndpoint::new(
-            default_host(),
-            default_port(),
-            EndpointKind::Editor,
-        )),
+        [editor] => Ok(endpoint_of(editor, SelectionRule::OnlyRunning)),
+        [] => Ok(default_endpoint()),
         _ => Err(TargetError::Ambiguous {
             message: format!(
                 "{} Unity Editors are running and none contains the current directory. Pass --project-path <path> (or run inside a project) to choose one.",
@@ -299,29 +402,42 @@ pub(crate) fn explicit_endpoint(
     host_override: Option<String>,
     port_override: Option<u16>,
 ) -> Option<ResolvedEndpoint> {
-    let host = host_override.map(|value| value.trim().to_string());
-    let port = port_override.or_else(|| crate::core::config::read_env_u16("UNITY_CLI_PORT"));
-    match (host, port) {
-        // default_host() reads UNITY_CLI_HOST, so it still pairs with a port.
-        (host, Some(port)) => Some(ResolvedEndpoint::new(
-            host.unwrap_or_else(default_host),
-            port,
+    let (port, rule) = if let Some(port) = port_override {
+        (port, SelectionRule::PortFlag)
+    } else if let Some(port) = crate::core::config::read_env_u16("UNITY_CLI_PORT") {
+        (port, SelectionRule::PortEnv)
+    } else if host_override.is_some() {
+        (default_port(), SelectionRule::HostFlag)
+    } else {
+        return None;
+    };
+    // explicit_host() reads UNITY_CLI_HOST, so it still pairs with a port.
+    Some(ResolvedEndpoint::new(
+        explicit_host(host_override),
+        port,
+        EndpointKind::Editor,
+        rule,
+    ))
+}
+
+fn endpoint_of(editor: &DiscoveredEditor, rule: SelectionRule) -> ResolvedEndpoint {
+    ResolvedEndpoint {
+        process: Some((editor.lock.project_path.clone(), editor.lock.pid)),
+        ..ResolvedEndpoint::new(
+            editor.lock.host.clone(),
+            editor.lock.port,
             EndpointKind::Editor,
-        )),
-        (Some(host), None) => Some(ResolvedEndpoint::new(
-            host,
-            default_port(),
-            EndpointKind::Editor,
-        )),
-        (None, None) => None,
+            rule,
+        )
     }
 }
 
-fn endpoint_of(editor: &DiscoveredEditor) -> ResolvedEndpoint {
+fn default_endpoint() -> ResolvedEndpoint {
     ResolvedEndpoint::new(
-        editor.lock.host.clone(),
-        editor.lock.port,
+        default_host(),
+        default_port(),
         EndpointKind::Editor,
+        SelectionRule::Default,
     )
 }
 
@@ -338,7 +454,9 @@ fn ambiguous(target: &str, matches: &[&DiscoveredEditor]) -> anyhow::Error {
 
 #[cfg(test)]
 mod tests {
-    use super::{resolve_endpoint, resolve_endpoint_for_project_with, resolve_endpoint_with};
+    use super::{
+        resolve_endpoint, resolve_endpoint_for_project_with, resolve_endpoint_with, SelectionRule,
+    };
     use crate::core::editor_discovery::tests::{dead_pid, live_pid, write_lock};
     use crate::core::editor_discovery::{discover, DiscoveredEditor, TargetError};
     use std::path::{Path, PathBuf};
@@ -670,6 +788,112 @@ mod tests {
         let value = resolve_endpoint_with(None, None, None, &env.editors(), Some(&a)).unwrap();
 
         assert_eq!(value.port, 6499);
+    }
+
+    #[test]
+    fn explicit_endpoints_report_their_rule() {
+        let _env = Isolated::new();
+        let rule = |host: Option<&str>, port| {
+            super::explicit_endpoint(host.map(str::to_string), port)
+                .unwrap()
+                .rule
+        };
+
+        assert_eq!(rule(None, Some(7000)), SelectionRule::PortFlag);
+        assert_eq!(rule(Some("h"), Some(7000)), SelectionRule::PortFlag);
+        assert_eq!(rule(Some("h"), None), SelectionRule::HostFlag);
+        std::env::set_var("UNITY_CLI_PORT", "7777");
+        assert_eq!(rule(None, None), SelectionRule::PortEnv);
+        assert_eq!(rule(Some("h"), None), SelectionRule::PortEnv);
+        assert_eq!(rule(None, Some(7000)), SelectionRule::PortFlag);
+
+        let settings = super::resolve_endpoint_for_settings_port(Some(" h ".to_string()), 6410);
+        assert_eq!(settings.rule, SelectionRule::ProjectSettings);
+        assert_eq!((settings.host.as_str(), settings.port), ("h", 6410));
+    }
+
+    #[test]
+    fn editor_selection_reports_its_rule() {
+        let env = Isolated::new();
+        let (a, b) = (env.project("A"), env.project("B"));
+        env.lock(&a, 6400);
+        let one = env.editors();
+        env.lock(&b, 6401);
+        let two = env.editors();
+        let outside = env.dir.path();
+        let rule = |path: Option<&PathBuf>, editors: &[DiscoveredEditor], cwd: &Path| {
+            resolve_endpoint_with(None, None, path.cloned(), editors, Some(cwd))
+                .unwrap()
+                .rule
+        };
+
+        assert_eq!(rule(Some(&b), &two, outside), SelectionRule::ProjectPath);
+        assert_eq!(rule(None, &two, &a), SelectionRule::CurrentDir);
+        assert_eq!(rule(None, &one, outside), SelectionRule::OnlyRunning);
+        assert_eq!(rule(None, &[], outside), SelectionRule::Default);
+        let unopened = resolve_endpoint_for_project_with(None, None, &b, &one).unwrap();
+        assert_eq!(unopened.rule, SelectionRule::Default);
+
+        std::fs::write(
+            env.dir.path().join("instances.json"),
+            r#"{"active_id":"127.0.0.1:6499","entries":[]}"#,
+        )
+        .unwrap();
+        let active = resolve_endpoint_with(None, None, None, &two, Some(&a)).unwrap();
+        assert_eq!(active.rule, SelectionRule::ActiveInstance);
+        assert_eq!(active.process, None);
+
+        std::env::set_var("UNITY_PROJECT_ROOT", &b);
+        assert_eq!(rule(None, &two, outside), SelectionRule::ProjectRootEnv);
+        assert_eq!(rule(Some(&a), &two, outside), SelectionRule::ProjectPath);
+    }
+
+    #[test]
+    fn player_selection_reports_its_rule() {
+        use super::{resolve_endpoint_targeted, resolve_player_endpoint_with, EndpointKind};
+        use crate::core::player_discovery::discover_players_in;
+        use crate::core::player_discovery::tests::write_player_lock;
+        let env = Isolated::new();
+        let project = env.project("Game");
+        let dir = env.dir.path().join("players");
+        std::fs::create_dir_all(&dir).unwrap();
+        write_player_lock(&dir, live_pid(), &project, 6410, now());
+        let players = discover_players_in(&dir, now());
+        let rule = |path: Option<&PathBuf>, cwd: &Path| {
+            resolve_player_endpoint_with(path.cloned(), &players, Some(cwd))
+                .unwrap()
+                .rule
+        };
+
+        assert_eq!(rule(Some(&project), &dir), SelectionRule::ProjectPath);
+        assert_eq!(rule(None, &project), SelectionRule::CurrentDir);
+        assert_eq!(rule(None, &dir), SelectionRule::OnlyRunning);
+        std::env::set_var("UNITY_PROJECT_ROOT", &project);
+        assert_eq!(rule(None, &dir), SelectionRule::ProjectRootEnv);
+
+        let device = resolve_endpoint_targeted(None, Some(7000), None, EndpointKind::Device);
+        assert_eq!(
+            device.unwrap().describe(),
+            "device endpoint 127.0.0.1:7000 via --port"
+        );
+    }
+
+    #[test]
+    fn describe_names_the_project_and_pid_of_a_selected_editor() {
+        let env = Isolated::new();
+        let a = env.project("A");
+        env.lock(&a, 6402);
+
+        let value = resolve_endpoint_with(None, None, Some(a), &env.editors(), None).unwrap();
+
+        let (project, pid) = value.process.clone().unwrap();
+        assert_eq!(pid, live_pid());
+        assert_eq!(
+            value.describe(),
+            format!(
+                "editor endpoint 127.0.0.1:6402 via project path (project={project}, pid={pid})"
+            )
+        );
     }
 
     #[test]
