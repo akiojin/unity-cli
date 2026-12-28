@@ -915,7 +915,7 @@ async fn run_doctor(cli: &Cli, args: &DoctorArgs) -> Result<Value> {
         }
         (None, Some(port)) => {
             let endpoint =
-                crate::core::endpoint::resolve_endpoint(cli.host.clone(), Some(port), None)?;
+                crate::core::endpoint::resolve_endpoint_for_settings_port(cli.host.clone(), port);
             (endpoint.host, port, "projectSettings")
         }
         (None, None) => {

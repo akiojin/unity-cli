@@ -134,6 +134,16 @@ Commands pick the target Editor in this order:
 `UNITY_CLI_HOST` without `UNITY_CLI_PORT` does not skip steps 2–5. `--host`
 alone still does.
 
+Add `-v` to see on stderr which endpoint was selected and why:
+
+```text
+DEBUG editor endpoint 127.0.0.1:6402 via project path (project=/work/B, pid=4243)
+```
+
+`project path` is `--project-path`, or the project that `setup`, `doctor`,
+`editor` or `test` works on. The project and pid appear only when a lockfile
+selected the endpoint.
+
 If several Editors are running and none of these selects one, the command fails
 before contacting any Editor with `AMBIGUOUS_EDITOR` (exit code 6) and lists the
 candidates:
@@ -304,6 +314,15 @@ heartbeat が入ります。ドメインリロード中は状態 `reloading` で
 
 `UNITY_CLI_PORT` を伴わない `UNITY_CLI_HOST` では 2〜5 は省略されません。`--host` のみの
 指定では従来どおり省略されます。
+
+`-v` を付けると、選択した接続先とその理由を stderr に表示します。
+
+```text
+DEBUG editor endpoint 127.0.0.1:6402 via project path (project=/work/B, pid=4243)
+```
+
+`project path` は `--project-path`、または `setup` / `doctor` / `editor` / `test` の対象
+プロジェクトです。プロジェクトと pid は、lockfile から接続先を選択した場合だけ表示します。
 
 複数の Editor が起動していてどれにも決まらない場合、どの Editor にも接続せずに
 `AMBIGUOUS_EDITOR`（終了コード 6）で失敗し、候補（`projectPath`、`port`、`pid` など）を
