@@ -19,9 +19,9 @@
     "@commitlint/config-conventional": "^21.3.0",
     "@eslint/js": "^10.0.1",
     "@google/gemini-cli": "^0.74.1",
-    "@openai/codex": "^0.179.0",
+    "@openai/codex": "^0.180.0",
     "eslint": "^10.17.0",
-    "globals": "^17.15.0",
+    "globals": "^17.15.1",
     "husky": "^9.1.7",
     "markdownlint-cli": "^0.50.1",
     "prettier": "^3.10.3"
